@@ -3,7 +3,16 @@ import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/re
 import { Hint } from '@prosperokit/ui/primitives'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-import { cycleView, dimensions, type Layout, moveTab, orderedTabs } from '@/components/shelf/layout'
+import {
+  cycleSort,
+  cycleView,
+  defaults,
+  dimensions,
+  gamesForTab,
+  type Layout,
+  moveTab,
+  orderedTabs,
+} from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { Cover } from '@/components/shelf/library-view'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
@@ -24,12 +33,15 @@ function TabsPage() {
   const selected = tabs.includes(current) ? current : 'all'
   const hidden = preferences.hidden.includes(selected)
   const layout = preferences.views[selected] ?? 'Shelf'
-  const examples = selected === 'all' ? games : games.filter((g) => g.system === selected)
-  usePadButton('l1', () => save(moveTab(ids, preferences, selected, -1)))
-  usePadButton('r1', () => save(moveTab(ids, preferences, selected, 1)))
-  usePadButton('square', () => save(cycleView(preferences, selected)))
+  const examples = gamesForTab(games, selected, preferences)
+  const [onReset, setOnReset] = useState(false)
+  const [reset, setReset] = useState(false)
+  usePadButton('options', () => !onReset && save(cycleSort(preferences, selected)))
+  usePadButton('l1', () => !onReset && save(moveTab(ids, preferences, selected, -1)))
+  usePadButton('r1', () => !onReset && save(moveTab(ids, preferences, selected, 1)))
+  usePadButton('square', () => !onReset && save(cycleView(preferences, selected)))
   usePadButton('triangle', () => {
-    if (selected === 'all') return
+    if (onReset || selected === 'all') return
     save({
       ...preferences,
       hidden: hidden
@@ -70,7 +82,10 @@ function TabsPage() {
               key={id}
               autoFocus={id === selected}
               testID={`edit-tab-${id}`}
-              onFocus={() => setCurrent(id)}
+              onFocus={() => {
+                setReset(false)
+                setCurrent(id)
+              }}
               onPress={() => askName(id)}
               className="h-[84px] flex-row items-center gap-5 rounded-lg px-6 transition-all duration-150 focus:bg-ps-selection"
             >
@@ -106,13 +121,45 @@ function TabsPage() {
               )}
             </Pressable>
           ))}
+          <Pressable
+            testID="reset-tabs"
+            onFocus={() => setOnReset(true)}
+            onBlur={() => {
+              setOnReset(false)
+              setReset(false)
+            }}
+            onPress={() => {
+              if (!reset) {
+                setReset(true)
+                return
+              }
+              save({ ...defaults, pinned: preferences.pinned })
+              void update({ tabNames: {} })
+              setReset(false)
+              toast('Tab names, order, visibility, sorting and views restored.')
+            }}
+            className="h-[76px] justify-center rounded-lg px-6 focus:bg-ps-selection"
+          >
+            {({ focused }) => (
+              <Text
+                className={
+                  focused ? 'text-base text-ps-on-selection' : 'text-base text-ps-text-muted'
+                }
+              >
+                {reset ? 'Press again to restore all tab defaults' : 'Restore default tabs'}
+              </Text>
+            )}
+          </Pressable>
         </ScrollView>
         <View className="flex-1 gap-6 pt-4">
           <Text numberOfLines={1} className="text-xl font-light text-white">
             {shelfName(selected, names)} · {examples.length}
+            {names[selected] ? `   (${defaultShelfName(selected)})` : ''}
           </Text>
           <Preview games={examples} layout={layout} />
-          <Text className="text-2xl font-light text-white">{layout}</Text>
+          <Text className="text-2xl font-light text-white">
+            {layout} · {preferences.sorting[selected] ?? 'Default'} order
+          </Text>
           <Text className="text-base text-ps-text-muted">{descriptions[layout]}</Text>
           <Text className="text-sm text-ps-text-muted">
             {selected === 'all'
@@ -125,16 +172,24 @@ function TabsPage() {
       </View>
       <View className="flex-row justify-end">
         <Hint
-          items={[
-            { button: 'l1', label: 'Move left' },
-            { button: 'r1', label: 'Move right' },
-            { button: 'square', label: 'Change view' },
-            ...(selected === 'all'
-              ? []
-              : [{ button: 'triangle' as const, label: hidden ? 'Show' : 'Hide' }]),
-            { button: 'cross', label: 'Rename' },
-            { button: 'circle', label: 'Back' },
-          ]}
+          items={
+            onReset
+              ? [
+                  { button: 'cross', label: reset ? 'Confirm' : 'Restore defaults' },
+                  { button: 'circle', label: 'Back' },
+                ]
+              : [
+                  { button: 'l1', label: 'Move left' },
+                  { button: 'r1', label: 'Move right' },
+                  { button: 'square', label: 'Change view' },
+                  { button: 'options', label: 'Sort' },
+                  ...(selected === 'all'
+                    ? []
+                    : [{ button: 'triangle' as const, label: hidden ? 'Show' : 'Hide' }]),
+                  { button: 'cross', label: 'Rename' },
+                  { button: 'circle', label: 'Back' },
+                ]
+          }
         />
       </View>
     </View>

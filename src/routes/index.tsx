@@ -15,7 +15,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { FlatShelf } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
-import { cycleView, dimensions, navigate, orderedTabs } from '@/components/shelf/layout'
+import {
+  cycleView,
+  dimensions,
+  gamesForTab,
+  navigate,
+  orderedTabs,
+} from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { StageView } from '@/components/shelf/stage-view'
@@ -53,10 +59,7 @@ function ShelfPage() {
   const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
   const layout = preferences.views[shelf] ?? 'Shelf'
   const browsing = layout !== 'Shelf'
-  const onShelf = useMemo(
-    () => (shelf === 'all' ? games : games.filter((g) => g.system === shelf)),
-    [games, shelf],
-  )
+  const onShelf = useMemo(() => gamesForTab(games, shelf, preferences), [games, shelf, preferences])
 
   // Stays in the same spot when the game that was there is gone.
   const at = useRef(0)
@@ -357,6 +360,19 @@ function ShelfPage() {
       {mode === 'panel' && game ? (
         <GamePanel
           game={game}
+          pinned={preferences.pinned.includes(game.id)}
+          onPin={() => {
+            const pinned = preferences.pinned.includes(game.id)
+            setPlace({ shelf, game: game.id })
+            save({
+              ...preferences,
+              pinned: pinned
+                ? preferences.pinned.filter((id) => id !== game.id)
+                : [...preferences.pinned, game.id],
+            })
+            setMode('shelf')
+            toast(pinned ? 'Unpinned from the front.' : 'Pinned to the front of your tabs.')
+          }}
           canPlay={canPlay(game)}
           coverKey={settings.steamGridDbKey}
           returnFocusTo={shelfRef}

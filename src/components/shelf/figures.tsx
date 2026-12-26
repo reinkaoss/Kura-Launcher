@@ -2,7 +2,6 @@ import { Text, View } from '@prosperokit/react'
 import type { Game } from '@/lib/games'
 import { lastPlayed, playTime } from '@/lib/stats'
 import { isTile } from '@/lib/systems'
-
 import { useStats } from '@/lib/use-stats'
 
 export function Figures({ game }: { game: Game }) {

@@ -64,8 +64,8 @@ export function LibraryView({
   const start = windowStart(layout, index, games.length)
   const compact = layout === 'Compact'
   const list = layout === 'List'
-  const width = compact ? 150 : 260
-  const gap = compact ? 25 : 33
+  const width = compact ? 150 : 238
+  const gap = compact ? 25 : 60
   const visible = games.slice(start, start + columns * rows)
   return (
     <View className="flex-1 px-[96px] pt-3">
@@ -139,7 +139,7 @@ export function LibraryView({
                     <Cover
                       game={item}
                       width={width}
-                      height={compact ? 200 : 304}
+                      height={compact ? 200 : 310}
                       active={item.id === game.id && focused}
                     />
                     {!compact ? (

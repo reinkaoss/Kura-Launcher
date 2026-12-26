@@ -2,7 +2,17 @@ import * as native from '@prosperokit/native/client'
 import { FocusScope, type NativeHandle, ScrollView, Text, View } from '@prosperokit/react'
 import { Hint, Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { useQuery } from '@tanstack/react-query'
-import { Eye, EyeOff, Gamepad2, Image as ImageIcon, Pencil, Play, RotateCcw } from 'lucide'
+import {
+  Eye,
+  EyeOff,
+  Gamepad2,
+  Image as ImageIcon,
+  Pencil,
+  Pin,
+  PinOff,
+  Play,
+  RotateCcw,
+} from 'lucide'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { MenuRow, MenuSeparator } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toast'
@@ -17,6 +27,8 @@ interface GamePanelProps {
   game: Game
   /** Whether pressing play would do anything. */
   canPlay: boolean
+  pinned: boolean
+  onPin: () => void
   coverKey: string
   returnFocusTo: RefObject<NativeHandle | null>
   onClose: () => void
@@ -80,6 +92,8 @@ export function GamePanel(props: GamePanelProps) {
 function Menu({
   game,
   canPlay,
+  pinned,
+  onPin,
   from,
   onPlay,
   onEdit,
@@ -122,6 +136,9 @@ function Menu({
         onPress={() => onPage('cover')}
       >
         Cover
+      </MenuRow>
+      <MenuRow testID="menu-pin" icon={pinned ? PinOff : Pin} onPress={onPin}>
+        {pinned ? 'Unpin from front' : 'Pin to front'}
       </MenuRow>
       <MenuSeparator />
       <MenuRow

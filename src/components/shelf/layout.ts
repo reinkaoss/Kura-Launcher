@@ -1,7 +1,9 @@
 import { z } from 'zod'
-import type { ShelfId } from '@/lib/games'
+import type { Game, ShelfId } from '@/lib/games'
 import { SYSTEM_IDS } from '@/lib/systems'
+import { compareTitles } from '@/lib/titles'
 
+const sorts = ['Default', 'A–Z', 'Z–A', 'System'] as const
 export const layouts = ['Shelf', 'Gallery', 'Compact', 'List'] as const
 export type Layout = (typeof layouts)[number]
 export const dimensions = {
@@ -13,6 +15,8 @@ export const dimensions = {
 
 const tab = z.enum(['all', ...SYSTEM_IDS])
 export const layoutSchema = z.object({
+  pinned: z.array(z.string()).catch([]),
+  sorting: z.record(z.string(), z.enum(sorts)).catch({}),
   order: z.array(tab).catch([]),
   hidden: z.array(tab).catch([]),
   views: z.record(z.string(), z.enum(layouts)).catch({}),
@@ -61,4 +65,24 @@ export function windowStart(layout: Layout, index: number, count: number) {
   return (
     Math.max(0, Math.min(row - Math.floor(rows / 2), Math.ceil(count / columns) - rows)) * columns
   )
+}
+
+export function cycleSort(prefs: Preferences, id: ShelfId) {
+  const current = prefs.sorting[id] ?? 'Default'
+  const next = sorts[(sorts.indexOf(current) + 1) % sorts.length] ?? 'Default'
+  return { ...prefs, sorting: { ...prefs.sorting, [id]: next } }
+}
+
+export function gamesForTab(games: Game[], id: ShelfId, prefs: Preferences) {
+  const items = id === 'all' ? games : games.filter((g) => g.system === id)
+  const sort = prefs.sorting[id] ?? 'Default'
+  if (sort === 'Default' && !prefs.pinned.length) return items
+  const pinned = new Set(prefs.pinned)
+  return [...items].sort((a, b) => {
+    const priority = Number(pinned.has(b.id)) - Number(pinned.has(a.id))
+    if (priority || sort === 'Default') return priority
+    if (sort === 'System' && a.system !== b.system)
+      return SYSTEM_IDS.indexOf(a.system) - SYSTEM_IDS.indexOf(b.system)
+    return compareTitles(a.title, b.title) * (sort === 'Z–A' ? -1 : 1)
+  })
 }
