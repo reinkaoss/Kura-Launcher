@@ -242,7 +242,15 @@ function ShelfPage() {
     : []
 
   return (
-    <View className="flex-1">
+    <View
+      className="flex-1"
+      onBack={(e) => {
+        if (!idle) return
+        e.preventDefault()
+        e.stopPropagation()
+        shelfRef.current?.focus()
+      }}
+    >
       {three ? (
         <StageView onReady={() => setStarted(true)} />
       ) : plain ? (
@@ -252,6 +260,8 @@ function ShelfPage() {
         shelves={shelves}
         current={shelf}
         names={settings.tabNames}
+        onSearch={() => router.navigate({ to: '/search' })}
+        onProfile={() => router.navigate({ to: '/profile' })}
         onSettings={() => router.navigate({ to: '/settings' })}
       />
       <View className="flex-1">
@@ -259,7 +269,7 @@ function ShelfPage() {
           <GameInfo
             game={game}
             details={[
-              game.stock ? 'PlayStation app' : system(game.system).name,
+              game.stock ? 'PlayStation app' : '',
               game.stock || game.installed || !onConsole ? '' : 'Not installed',
               game.hidden ? 'Hidden' : '',
             ]
@@ -270,8 +280,20 @@ function ShelfPage() {
             onMore={() => idle && setMode('panel')}
           />
         ) : null}
+        {game && mode !== 'panel' ? (
+          <View className="absolute left-[548px] top-[350px] h-[64px] w-[602px] flex-row items-center gap-4">
+            <View className="rounded-md bg-white px-3 py-1">
+              <Text className="text-sm font-bold text-ps-on-selection">
+                {system(game.system).short}
+              </Text>
+            </View>
+            <Text numberOfLines={1} className="flex-1 text-xl font-normal text-white">
+              {game.title}
+            </Text>
+          </View>
+        ) : null}
         {game ? null : (
-          <Text testID="empty" className="px-[96px] pt-[24px] text-xl text-ps-text-muted">
+          <Text testID="empty" className="px-[96px] pt-[160px] text-2xl font-light text-ps-text">
             {!ready
               ? 'Looking for your games…'
               : shelf === 'media'
@@ -283,6 +305,8 @@ function ShelfPage() {
         <Pressable
           ref={shelfRef}
           testID="shelf"
+          nextFocusLeft={shelfRef}
+          nextFocusRight={shelfRef}
           autoFocus
           className="absolute bottom-0 left-0 right-0 top-[420px]"
           onKey={onKey}

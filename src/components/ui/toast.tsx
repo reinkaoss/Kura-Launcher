@@ -98,7 +98,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   const { icon, color } = variantIcon(variant)
   const title =
     typeof item.title === 'string' ? (
-      <Text className="text-base font-semibold text-ps-text">{item.title}</Text>
+      <Text className="text-base font-normal text-ps-text">{item.title}</Text>
     ) : (
       item.title
     )
@@ -119,7 +119,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   )
 }
 
-/** Top-right stack in the overlay layer; never takes focus. Mount once near the app root. */
+/** Lower-left stack in the overlay layer; never takes focus. Mount once near the app root. */
 export function Toaster({
   className,
   testID = 'toaster',
@@ -133,7 +133,7 @@ export function Toaster({
       <View
         focusable={false}
         testID={testID}
-        className={cn('absolute right-12 top-12 w-[560px] gap-4', className)}
+        className={cn('absolute left-[96px] bottom-[36px] w-[720px] gap-4', className)}
       >
         {stack.map((item) => (
           <ToastCard key={item.id} item={item} />

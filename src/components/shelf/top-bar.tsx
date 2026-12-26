@@ -2,10 +2,17 @@ import { Pressable, Text, View } from '@prosperokit/react'
 import { formatClock, useClock } from '@prosperokit/ui'
 import { ButtonGlyph, UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
-import { Settings } from 'lucide'
+import { type IconNode, Settings } from 'lucide'
 import type { ShelfId } from '@/lib/games'
 import { system } from '@/lib/systems'
+import { useProfile } from '@/lib/use-profile'
 import { cn } from '@/lib/utils'
+import { Avatar } from './avatar'
+
+export const lens: IconNode = [
+  ['circle', { cx: '10', cy: '10', r: '7.25' }],
+  ['path', { d: 'M15.2 15.2 21.5 21.5' }],
+]
 
 /** Tabs that fit beside the clock. */
 const ROOM = 7
@@ -15,10 +22,10 @@ export const NAME_LENGTH = 18
 
 /** The widest a tab is drawn, and a guess at what each letter of its name takes. */
 const TAB_WIDTH = 260
-const LETTER_WIDTH = 16
+const LETTER_WIDTH = 20
 const GAP = 32
 /** What the tabs can take between L1 and R1, on a screen 1920 wide. */
-const TABS_WIDTH = 1300
+const TABS_WIDTH = 1080
 
 export function defaultShelfName(id: ShelfId): string {
   return id === 'all' ? 'All games' : system(id).short
@@ -70,30 +77,46 @@ interface TopBarProps {
   current: ShelfId
   /** Your own names for the tabs, from the settings. */
   names: Record<string, string>
+  onSearch: () => void
+  onProfile: () => void
   onSettings: () => void
 }
 
-export function TopBar({ shelves, current, names, onSettings }: TopBarProps) {
+export function TopBar({ shelves, current, names, onSearch, onProfile, onSettings }: TopBarProps) {
   const now = useClock()
+  const profile = useProfile()
   return (
-    <View className="h-[108px] flex-row items-center gap-8 px-[96px]">
-      <View className="flex-1 flex-row items-center gap-8 overflow-hidden">
+    <View className="h-[120px] flex-row items-center gap-6 px-[96px]">
+      <View className="flex-1 flex-row items-center gap-7 overflow-hidden">
         {shelves.length > 1 ? <ButtonGlyph button="l1" size={40} /> : null}
         {tabsFor(shelves, current, names).map((id) => (
-          <Text
+          <View
             key={id}
-            testID={`tab-${id}`}
-            numberOfLines={1}
-            className={cn(
-              'max-w-[260px] text-lg',
-              id === current ? 'font-semibold text-ps-text' : 'text-ps-text-muted',
-            )}
+            className={id === current ? 'rounded-full border-2 border-white/60 px-6 py-2' : ''}
           >
-            {shelfName(id, names)}
-          </Text>
+            <Text
+              testID={`tab-${id}`}
+              numberOfLines={1}
+              className={cn(
+                'max-w-[260px] text-xl',
+                id === current ? 'font-bold text-white' : 'font-light text-white/80',
+              )}
+            >
+              {shelfName(id, names)}
+            </Text>
+          </View>
         ))}
         {shelves.length > 1 ? <ButtonGlyph button="r1" size={40} /> : null}
       </View>
+      <Pressable
+        testID="open-search"
+        onPress={onSearch}
+        className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection"
+      >
+        {({ focused }) => (
+          <UiIcon icon={lens} size={36} color={focused ? colors.onSelection : colors.text} />
+        )}
+      </Pressable>
       <Pressable
         testID="open-settings"
         onPress={onSettings}
@@ -103,7 +126,14 @@ export function TopBar({ shelves, current, names, onSettings }: TopBarProps) {
           <UiIcon icon={Settings} size={34} color={focused ? colors.onSelection : colors.text} />
         )}
       </Pressable>
-      <Text className="text-xl text-ps-text">{formatClock(now)}</Text>
+      <Pressable
+        testID="open-profile"
+        onPress={onProfile}
+        className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:ring-[3px] focus:ring-ps-focus"
+      >
+        <Avatar profile={profile} size={52} online />
+      </Pressable>
+      <Text className="ml-3 text-xl font-light text-white">{formatClock(now)}</Text>
     </View>
   )
 }
