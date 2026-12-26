@@ -1,33 +1,46 @@
-// Cover order: custom/ folder, libretro, TheGamesDB, SteamGridDB, then a titled blank case
+// Bundles artwork for the games in games.json, so they have it without a network:
+//   src/art/<name>-cover.jpg and src/art/<name>-hero.jpg
+// The app looks for anything that is missing here by itself, so this is optional.
+//
+// Cover order: custom/ folder, libretro, TheGamesDB, SteamGridDB. Wide pictures: SteamGridDB.
+// Keys come from SGDB_KEY and TGDB_KEY. Pictures already in src/art are kept; delete one to
+// look for it again. Uses the macOS sips tool.
 import { execFileSync } from 'node:child_process'
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { findSystem, system as systemInfo } from '../src/lib/systems.ts'
+import { archiveTitle, artName, displayTitle } from '../src/lib/titles.ts'
 
 const { SGDB_KEY, TGDB_KEY } = process.env
-const LIBRETRO = { N64: 'Nintendo - Nintendo 64', PS4: 'Sony - PlayStation 4' }
-const TGDB = { N64: 3, PS4: 4919, PS5: 4980, 'Switch 2': 5021 }
+const TGDB = { n64: 3, ps4: 4919, ps5: 4980, switch2: 5021 }
+const REGIONS = [' (Europe)', ' (USA)', ' (World)', '']
 
-const exists = (path) => access(path).then(() => true, () => false)
+const exists = (path) =>
+  access(path).then(
+    () => true,
+    () => false,
+  )
 
 async function download(url) {
   const res = await fetch(url)
   return res.ok ? Buffer.from(await res.arrayBuffer()) : null
 }
 
-// Saves as a JPEG no larger than max pixels (uses the macOS sips tool)
+// Saves as a JPEG no larger than `max` pixels.
 async function save(data, name, max) {
   const tmp = `src/art/${name}.tmp`
   const out = `src/art/${name}.jpg`
   await writeFile(tmp, data)
-  execFileSync('sips', ['-s', 'format', 'jpeg', '-Z', String(max), tmp, '--out', out], { stdio: 'ignore' })
+  execFileSync('sips', ['-s', 'format', 'jpeg', '-Z', String(max), tmp, '--out', out], {
+    stdio: 'ignore',
+  })
   await rm(tmp)
-  return `${name}.jpg`
+  return out
 }
 
-// Width divided by height, so each card matches its box
 function ratioOf(file) {
-  const info = execFileSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', `src/art/${file}`]).toString()
+  const info = execFileSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file]).toString()
   const size = (key) => Number(info.match(new RegExp(`${key}: (\\d+)`))[1])
-  return (size('pixelWidth') / size('pixelHeight')).toFixed(4)
+  return size('pixelWidth') / size('pixelHeight')
 }
 
 async function fromCustom(name) {
@@ -38,77 +51,89 @@ async function fromCustom(name) {
   return null
 }
 
-async function fromLibretro(system, name) {
-  if (!LIBRETRO[system]) return null
-  const safe = name.replace(/[&*/:`<>?\\|"]/g, '_')
-  for (const region of [' (Europe)', ' (USA)', ' (World)', '']) {
-    const url = `https://raw.githubusercontent.com/libretro-thumbnails/${LIBRETRO[system].replaceAll(' ', '_')}/master/Named_Boxarts/${encodeURIComponent(safe + region)}.png`
-    const data = await download(url)
+async function fromLibretro(id, name) {
+  const folder = systemInfo(id).libretro
+  if (!folder) return null
+  for (const region of REGIONS) {
+    const file = encodeURIComponent(archiveTitle(name) + region)
+    const data = await download(
+      `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replaceAll(' ', '_')}/master/Named_Boxarts/${file}.png`,
+    )
     if (data) return data
   }
   return null
 }
 
-async function fromTgdb(system, name) {
-  if (!TGDB_KEY || !TGDB[system]) return null
-  const query = new URLSearchParams({ apikey: TGDB_KEY, name, include: 'boxart', 'filter[platform]': TGDB[system] })
+async function fromTgdb(id, name) {
+  if (!TGDB_KEY || !TGDB[id]) return null
+  const query = new URLSearchParams({
+    apikey: TGDB_KEY,
+    name: displayTitle(name),
+    include: 'boxart',
+    'filter[platform]': TGDB[id],
+  })
   const res = await fetch(`https://api.thegamesdb.net/v1/Games/ByGameName?${query}`)
   if (!res.ok) return null
   const json = await res.json()
-  const id = json.data?.games?.[0]?.id
-  const front = json.include?.boxart?.data?.[id]?.find((art) => art.side === 'front')
+  const game = json.data?.games?.[0]?.id
+  const front = json.include?.boxart?.data?.[game]?.find((art) => art.side === 'front')
   return front ? download(json.include.boxart.base_url.original + front.filename) : null
 }
 
 async function sgdb(path) {
   if (!SGDB_KEY) return []
-  const res = await fetch(`https://www.steamgriddb.com/api/v2${path}`, { headers: { Authorization: `Bearer ${SGDB_KEY}` } })
+  const res = await fetch(`https://www.steamgriddb.com/api/v2${path}`, {
+    headers: { Authorization: `Bearer ${SGDB_KEY}` },
+  })
   return res.ok ? (await res.json()).data : []
 }
 
-await rm('src/art', { recursive: true, force: true })
-await mkdir('src/art', { recursive: true })
-const library = JSON.parse(await readFile('games.json', 'utf8'))
-const imports = []
-const rows = []
-let n = 0
-
-for (const [system, games] of Object.entries(library)) {
-  const entries = []
-  for (const game of games) {
-    const id = `g${n++}`
-    const [match] = await sgdb(`/search/autocomplete/${encodeURIComponent(game.name)}`)
-    const first = async (path) => {
-      const [item] = match ? await sgdb(`/${path}`) : []
-      return item ? download(item.url) : null
-    }
-
-    let source = 'custom'
-    let data = await fromCustom(game.name)
-    if (!data) { source = 'libretro'; data = await fromLibretro(system, game.name) }
-    if (!data) { source = 'thegamesdb'; data = await fromTgdb(system, game.name) }
-    // Square digital art isn't a box scan (your own custom/ art is always kept)
-    if (data && source !== 'custom' && system !== 'N64') {
-      const probe = await save(data, `${id}-probe`, 900)
-      if (Number(ratioOf(probe)) > 0.82) data = null
-      await rm(`src/art/${probe}`)
-    }
-    const retail = Boolean(data)
-    if (!data) {
-      source = 'steamgriddb'
-      data = await first(`grids/game/${match?.id}?dimensions=600x900&types=static&mimes=image/png,image/jpeg`)
-    }
-    const cover = data ? await save(data, `${id}-cover`, 900) : null
-    const heroData = await first(`heroes/game/${match?.id}?types=static&mimes=image/png,image/jpeg`)
-    const hero = heroData ? await save(heroData, `${id}-hero`, 1920) : null
-
-    console.log(`${system}: ${game.name} -> ${data ? source : 'no art'}`)
-    if (cover) imports.push(`import ${id}c from './art/${cover}'`)
-    if (hero) imports.push(`import ${id}h from './art/${hero}'`)
-    entries.push(`{ name: ${JSON.stringify(game.name)}, about: ${JSON.stringify(game.about ?? '')}, retail: ${retail}, ratio: ${cover ? ratioOf(cover) : 0.6667}, cover: ${cover ? `${id}c` : 'null'}, hero: ${hero ? `${id}h` : 'null'} }`)
-  }
-  rows.push(`  { title: ${JSON.stringify(system)}, games: [\n    ${entries.join(',\n    ')},\n  ] },`)
+async function fromSgdb(name, path) {
+  const [match] = await sgdb(`/search/autocomplete/${encodeURIComponent(displayTitle(name))}`)
+  const [item] = match ? await sgdb(path(match.id)) : []
+  return item ? download(item.url) : null
 }
 
-await writeFile('src/library.ts', `${imports.join('\n')}\n\nexport const ROWS = [\n${rows.join('\n')}\n]\n`)
-console.log('Done')
+const STATIC = 'types=static&mimes=image/png,image/jpeg'
+
+async function cover(id, name, file) {
+  const own = await fromCustom(name)
+  if (own) {
+    await save(own, file, 900)
+    return 'custom'
+  }
+  for (const [source, find] of [
+    ['libretro', fromLibretro],
+    ['thegamesdb', fromTgdb],
+  ]) {
+    const data = await find(id, name)
+    if (!data) continue
+    const out = await save(data, file, 900)
+    // Square digital art is not a box scan.
+    if (id === 'n64' || ratioOf(out) <= 0.82) return source
+    await rm(out)
+  }
+  const data = await fromSgdb(name, (g) => `/grids/game/${g}?dimensions=600x900&${STATIC}`)
+  if (!data) return 'none'
+  await save(data, file, 900)
+  return 'steamgriddb'
+}
+
+await mkdir('src/art', { recursive: true })
+const collection = JSON.parse(await readFile('games.json', 'utf8'))
+for (const [label, games] of Object.entries(collection)) {
+  const id = findSystem(label) ?? 'other'
+  for (const { name } of games) {
+    const file = `${artName(id, name)}`
+    const found = (await exists(`src/art/${file}-cover.jpg`))
+      ? 'kept'
+      : await cover(id, name, `${file}-cover`)
+    let wide = 'kept'
+    if (!(await exists(`src/art/${file}-hero.jpg`))) {
+      const data = await fromSgdb(name, (g) => `/heroes/game/${g}?${STATIC}`)
+      if (data) await save(data, `${file}-hero`, 1920)
+      wide = data ? 'steamgriddb' : 'none'
+    }
+    console.log(`${label}: ${displayTitle(name)}: cover ${found}, wide picture ${wide}`)
+  }
+}

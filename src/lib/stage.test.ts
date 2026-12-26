@@ -1,0 +1,69 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Stage } from './stage'
+
+type Shelf = ConstructorParameters<typeof Stage>[0]
+
+describe('stage', () => {
+  it('shows pictures until nothing moves, with one loop at a time', async () => {
+    let frames = 0
+    let looping = 0
+    const present = vi.fn(async () => {
+      looping++
+      expect(looping).toBe(1)
+      await Promise.resolve()
+      looping--
+      return { moving: ++frames % 5 !== 0 }
+    })
+    const focus = vi.fn(async () => {})
+    const stage = new Stage({ present, focus } as unknown as Shelf)
+    const settled = async () => {
+      let seen = -1
+      while (seen !== frames) {
+        seen = frames
+        await new Promise((done) => setTimeout(done, 5))
+      }
+      return seen
+    }
+    stage.do('focus', { index: 1 })
+    stage.do('focus', { index: 2 })
+    const first = await settled()
+    expect(first).toBeGreaterThanOrEqual(5)
+    expect(first % 5, 'stops at rest').toBe(0)
+    stage.do('focus', { index: 3 })
+    expect(await settled()).toBe(first + 5)
+    expect(focus).toHaveBeenLastCalledWith({ index: 3 })
+  })
+
+  it('gives the shelf up when it stops drawing, stops answering or throws', async () => {
+    const wait = () => new Promise((done) => setTimeout(done, 30))
+    const focus = vi.fn(async () => {})
+
+    const stalled = new Stage({
+      present: async () => ({ moving: true, stalled: true }),
+      focus,
+    } as unknown as Shelf)
+    const told = vi.fn()
+    stalled.subscribe(told)
+    stalled.do('focus', { index: 1 })
+    await wait()
+    expect(stalled.failed).toBe('stopped drawing')
+    expect(told).toHaveBeenCalledTimes(1)
+    stalled.do('focus', { index: 2 })
+    expect(focus, 'left alone from then on').toHaveBeenCalledTimes(1)
+
+    const silent = new Stage(
+      { present: () => new Promise(() => {}), focus } as unknown as Shelf,
+      10,
+    )
+    silent.do('focus', { index: 1 })
+    await wait()
+    expect(silent.failed).toBe('stopped answering')
+
+    const broken = new Stage(
+      { start: async () => Promise.reject(new Error('no memory')) } as unknown as Shelf,
+      10,
+    )
+    await expect(broken.start()).rejects.toThrow('no memory')
+    expect(broken.failed).toBe('did not start')
+  })
+})

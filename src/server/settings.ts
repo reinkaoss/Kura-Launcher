@@ -1,19 +1,24 @@
-import { fs } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
-import { defaultSettings, SETTINGS_PATH, type Settings, settingsSchema } from '../lib/settings'
+import { editsSchema } from '../lib/games'
+import { defaultSettings, settingsSchema } from '../lib/settings'
+import { readJson, writeJson } from './files'
 
-export const readSettings = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<Settings> => {
-    if (!(await fs.exists({ path: SETTINGS_PATH }))) return defaultSettings
-    const text = await fs.readFile({ path: SETTINGS_PATH, encoding: 'utf8' })
-    const parsed = settingsSchema.safeParse(JSON.parse(text))
-    return parsed.success ? parsed.data : defaultSettings
-  },
+const SETTINGS = 'data://settings.json'
+const EDITS = 'data://edits.json'
+
+export const readSettings = createServerFn({ method: 'GET' }).handler(() =>
+  readJson(SETTINGS, settingsSchema, defaultSettings),
 )
 
 export const writeSettings = createServerFn({ method: 'POST' })
   .validator(settingsSchema)
-  .handler(async ({ data }): Promise<Settings> => {
-    await fs.writeFile({ path: SETTINGS_PATH, data: JSON.stringify(data, null, 2) })
-    return data
-  })
+  .handler(({ data }) => writeJson(SETTINGS, data))
+
+/** What the player changed, by game. */
+export const readEdits = createServerFn({ method: 'GET' }).handler(() =>
+  readJson(EDITS, editsSchema, {}),
+)
+
+export const writeEdits = createServerFn({ method: 'POST' })
+  .validator(editsSchema)
+  .handler(({ data }) => writeJson(EDITS, data))

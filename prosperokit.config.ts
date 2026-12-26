@@ -17,5 +17,5 @@ export default defineConfig({
   ps5: { ftpPort: 2121 },
   dev: { port: 4311 },
   allowInlinedEnv: [],
-  nativeModules: ['./native/example-module'],
+  nativeModules: ['./native/shelf'],
 })

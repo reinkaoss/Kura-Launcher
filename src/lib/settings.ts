@@ -1,15 +1,30 @@
 import { z } from 'zod'
 
-export const ACCENTS = ['blue', 'green', 'orange', 'pink'] as const
-
 export const settingsSchema = z.object({
-  uiSounds: z.boolean(),
-  accent: z.enum(ACCENTS),
-  volume: z.number().min(0).max(100),
+  /** Off: the shelf is drawn flat by the interface itself, and no 3D code runs. */
+  cases3d: z.boolean().catch(true),
+  /** Off: the shelf only shows games, and nothing is sent to the payload loader. */
+  launching: z.boolean().catch(true),
+  reducedMotion: z.boolean().catch(false),
+  /** Colours the controller's light bar after the game in focus. */
+  lightBar: z.boolean().catch(true),
+  /** Also shows games from `games.json` that are not installed. */
+  showCollection: z.boolean().catch(true),
+  showHidden: z.boolean().catch(false),
+  /** Also shows what comes with the console: the Store, Settings and so on. */
+  showApps: z.boolean().catch(true),
+  /** Your own SteamGridDB key, for cover search. Stays on the console. */
+  steamGridDbKey: z.string().max(100).catch(''),
+  /** Your own names for the tabs, by shelf: `{ ps5: 'Sony' }`. */
+  tabNames: z.record(z.string(), z.string().max(18)).catch({}),
+  /** Shown instead of the console's own user name. */
+  profileName: z.string().max(20).catch(''),
+  /** One of the drawn avatars, instead of the console's own picture. */
+  avatar: z.string().max(40).catch(''),
+  /** Where the shelf was left, so it opens there after a game. */
+  place: z.object({ shelf: z.string(), game: z.string() }).optional().catch(undefined),
 })
 
 export type Settings = z.infer<typeof settingsSchema>
 
-export const defaultSettings: Settings = { uiSounds: true, accent: 'blue', volume: 80 }
-
-export const SETTINGS_PATH = 'data://settings.json'
+export const defaultSettings: Settings = settingsSchema.parse({})

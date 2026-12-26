@@ -1,129 +1,125 @@
-import { Text } from '@prosperokit/react'
+import * as native from '@prosperokit/native/client'
+import { Text, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Slider } from '@/components/ui/slider'
+import { Hint } from '@prosperokit/ui/primitives'
+import { useQuery } from '@tanstack/react-query'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { Switch } from '@/components/ui/switch'
-import { ACCENTS, defaultSettings, type Settings } from '@/lib/settings'
-import { readSettings, writeSettings } from '@/server/settings'
+import { toast } from '@/components/ui/toast'
+import { useSettings } from '@/lib/library'
+import type { Settings } from '@/lib/settings'
 
 export const Route = createFileRoute('/settings')({ component: SettingsPage })
 
-const SETTINGS_KEY = ['settings'] as const
-const VOLUME_STEP = 5
+type Toggle = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]
+
+const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[] = [
+  {
+    key: 'cases3d',
+    title: '3D cases',
+    description:
+      'Off: a plain shelf drawn by the interface itself, with none of the 3D code running',
+  },
+  {
+    key: 'reducedMotion',
+    title: 'Reduce motion',
+    description: 'Cases move straight to their place',
+  },
+  {
+    key: 'lightBar',
+    title: 'Controller light',
+    description: 'The light bar takes the colour of the game in focus',
+  },
+  {
+    key: 'launching',
+    title: 'Start games from the shelf',
+    description:
+      'Uses your payload loader or websrv, once this app has closed. Off: the shelf only shows games',
+  },
+  {
+    key: 'showCollection',
+    title: 'Show games that are not installed',
+    description: 'The rest of your collection, from games.json',
+  },
+  {
+    key: 'showApps',
+    title: 'Show PlayStation apps',
+    description: 'The Store, Game Library, Settings and the rest, after your games',
+  },
+  {
+    key: 'showHidden',
+    title: 'Show hidden games',
+    description: 'To put one back, press Options on it',
+  },
+]
 
 function SettingsPage() {
-  const queryClient = useQueryClient()
-  const query = useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readSettings() })
-  // Defaults until the server function answers (or if it fails; see the status line).
-  const settings = query.data ?? defaultSettings
+  const router = useRouter()
+  const { settings, update } = useSettings()
+  const stats = useQuery({
+    queryKey: ['stats'],
+    queryFn: () => native.custom.shelf.stats(),
+    staleTime: 0,
+  }).data
 
-  const mutation = useMutation({
-    mutationFn: (next: Settings) => writeSettings({ data: next }),
-    onMutate: async (next) => {
-      await queryClient.cancelQueries({ queryKey: SETTINGS_KEY })
-      const previous = queryClient.getQueryData<Settings>(SETTINGS_KEY)
-      queryClient.setQueryData(SETTINGS_KEY, next)
-      return { previous }
-    },
-    onError: (_error, _next, context) => {
-      if (context?.previous) queryClient.setQueryData(SETTINGS_KEY, context.previous)
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: SETTINGS_KEY }),
-  })
+  const askKey = async () => {
+    try {
+      const key = await native.ime.open({
+        title: 'SteamGridDB key (leave empty to remove it)',
+        maxLength: 100,
+      })
+      if (key !== null) update({ steamGridDbKey: key.trim() })
+    } catch (e) {
+      toast({
+        title: 'No keyboard',
+        description: e instanceof Error ? e.message : String(e),
+        variant: 'destructive',
+      })
+    }
+  }
 
-  const update = (patch: Partial<Settings>) => mutation.mutate({ ...settings, ...patch })
-  const [accentOpen, setAccentOpen] = useState(false)
-
-  // Each row is the focus target (the white PS5 highlight) and operates its
-  // control: cross toggles / opens, left and right adjust. The controls are
-  // display-only (`focusable={false}`), so focus never hides inside a row.
   return (
-    <SettingsList
-      items={[
-        {
-          key: 'ui-sounds',
-          title: 'UI sounds',
-          description: 'Play a sound when moving focus',
-          autoFocus: true,
-          onPress: () => update({ uiSounds: !settings.uiSounds }),
-          trailing: (
-            <Switch
-              focusable={false}
-              checked={settings.uiSounds}
-              onCheckedChange={(uiSounds) => update({ uiSounds })}
-            />
-          ),
-        },
-        {
-          key: 'theme-accent',
-          title: 'Theme accent',
-          description: 'Highlight colour',
-          onPress: () => setAccentOpen(true),
-          trailing: (
-            <Select
-              value={settings.accent}
-              open={accentOpen}
-              onOpenChange={setAccentOpen}
-              onValueChange={(accent) => update({ accent: accent as Settings['accent'] })}
-            >
-              <SelectTrigger testID="settings-accent" focusable={false}>
-                <SelectValue placeholder="Accent" />
-              </SelectTrigger>
-              <SelectContent>
-                {ACCENTS.map((accent) => (
-                  <SelectItem key={accent} value={accent}>
-                    {accent}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ),
-        },
-        {
-          key: 'volume',
-          title: 'Volume',
-          description: `${settings.volume}%`,
-          onKey: (e) => {
-            const { button, phase } = e.nativeEvent
-            if (phase !== 'down' || (button !== 'left' && button !== 'right')) return
-            e.stopPropagation()
-            const delta = button === 'right' ? VOLUME_STEP : -VOLUME_STEP
-            const volume = Math.min(100, Math.max(0, settings.volume + delta))
-            if (volume !== settings.volume) update({ volume })
+    <View className="flex-1 gap-8 px-[96px] py-[56px]">
+      <Text className="text-3xl font-semibold text-ps-text">Settings</Text>
+      <SettingsList
+        items={[
+          ...TOGGLES.map(({ key, title, description }, i) => ({
+            key,
+            title,
+            description,
+            autoFocus: i === 0,
+            onPress: () => update({ [key]: !settings[key] }),
+            trailing: <Switch focusable={false} checked={settings[key]} />,
+          })),
+          {
+            key: 'tab-names',
+            title: 'Tab names',
+            description: 'Call the tabs at the top what you like',
+            onPress: () => router.navigate({ to: '/tabs' }),
           },
-          trailing: (
-            <Slider
-              className="w-[480px]"
-              focusable={false}
-              hideValue
-              value={settings.volume}
-              min={0}
-              max={100}
-              step={VOLUME_STEP}
-            />
-          ),
-        },
-      ]}
-      footer={
-        <Text testID="settings-status" className="px-6 pt-4 text-sm text-ps-text-muted">
-          {query.error
-            ? `Could not load settings: ${query.error.message}`
-            : mutation.error
-              ? `Could not save settings: ${mutation.error.message}`
-              : mutation.isPending
-                ? 'Saving…'
-                : 'Saved to data://settings.json'}
-        </Text>
-      }
-    />
+          {
+            key: 'cover-key',
+            title: 'SteamGridDB key',
+            description: 'Your own key, to search for covers. It stays on this console.',
+            onPress: askKey,
+            trailing: ({ focused }) => (
+              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
+                {settings.steamGridDbKey ? 'Saved' : 'Not set'}
+              </Text>
+            ),
+          },
+        ]}
+        footer={
+          stats?.ms ? (
+            <Text testID="stats" className="px-6 pt-6 text-sm text-ps-text-muted">
+              {`Shelf: ${stats.ms.toFixed(1)} ms a frame on ${stats.threads} threads`}
+            </Text>
+          ) : null
+        }
+      />
+      <View className="flex-row justify-end">
+        <Hint />
+      </View>
+    </View>
   )
 }

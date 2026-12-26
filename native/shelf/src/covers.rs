@@ -1,0 +1,382 @@
+//! Makes the pictures on two background threads: every case, nearest to the
+//! focus first, and what fills the screen behind them. Only so many stay in memory.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::Builder;
+use std::time::{Duration, Instant};
+
+use pk_platform::{HttpRequest, LogLevel, Services};
+use shelf_render::backdrop::Backdrop;
+use shelf_render::format::CaseSpec;
+use shelf_render::print::{Inputs, accent, compose};
+use shelf_render::raster::Renderer;
+use shelf_render::shade::Art;
+use shelf_render::sprite::draw;
+use shelf_render::stage::{Sprites, Stage};
+use shelf_render::texture::{Bitmap, Texture, encode};
+
+/// Where the UI bundle lives; matches how the engine resolves `<Image source>`.
+const BUNDLE: &str = "app0://www/";
+/// Finished cases kept ready, about 1.2 MB each.
+const CACHE_BYTES: usize = 96 << 20;
+/// Pictures come from the app's own files or from services on the console itself.
+const TIMEOUT_MS: u32 = 2500;
+/// A service that did not answer in time is left alone for this long.
+const HUSH: Duration = Duration::from_secs(10);
+/// When a cover that could not be fetched is worth another try.
+const RETRY: Duration = Duration::from_secs(20);
+
+#[derive(Clone)]
+pub struct Game {
+    pub id: String,
+    pub spec: Arc<CaseSpec>,
+    pub title: String,
+    pub cover: Option<String>,
+    /// The wide picture behind the cases while this game is in focus.
+    pub hero: Option<String>,
+}
+
+impl Game {
+    /// Equal keys print the same case.
+    pub fn key(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        format!("{:?}", self.spec).hash(&mut h);
+        (&self.title, &self.cover).hash(&mut h);
+        h.finish()
+    }
+
+    /// Equal keys have the same picture behind them.
+    pub fn backdrop_key(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        match (&self.hero, &self.cover) {
+            (Some(hero), _) => ("hero", hero).hash(&mut h),
+            (None, Some(cover)) => ("cover", cover).hash(&mut h),
+            // Only the colours of the system are left.
+            (None, None) => format!("{:?}{:?}", self.spec.band_color, self.spec.plastic).hash(&mut h),
+        }
+        h.finish()
+    }
+}
+
+/// Finished work, by the key of what was asked for.
+pub enum Done {
+    /// `whole`: false when a service on the console did not hand over the cover.
+    Case { key: u64, made: Sprites, whole: bool },
+    Backdrop(u64, Backdrop),
+}
+
+type Deliver = Arc<dyn Fn(Done) + Send + Sync>;
+
+#[derive(Default)]
+struct Queue {
+    /// Most wanted last.
+    jobs: Vec<Game>,
+    busy: HashSet<u64>,
+    /// The one picture to put behind the cases; it goes first.
+    backdrop: Option<Game>,
+    painting: usize,
+}
+
+/// What the background threads still have to make.
+#[derive(Default)]
+pub struct Orders {
+    queue: Mutex<Queue>,
+    wake: Condvar,
+    hush: Hush,
+}
+
+/// Until when the services on the console are not asked for anything.
+#[derive(Default)]
+pub struct Hush(Mutex<Option<Instant>>);
+
+impl Hush {
+    fn on(&self) -> bool {
+        let until = *self.0.lock().unwrap_or_else(|e| e.into_inner());
+        until.is_some_and(|t| Instant::now() < t)
+    }
+
+    fn start(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + HUSH);
+    }
+}
+
+impl Orders {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn pending(&self) -> bool {
+        let q = self.lock();
+        !q.jobs.is_empty() || !q.busy.is_empty() || q.backdrop.is_some() || q.painting > 0
+    }
+}
+
+pub struct Covers {
+    orders: Arc<Orders>,
+    made: HashMap<u64, (Arc<Sprites>, u64)>,
+    /// Cases without the cover they should have, and when that was last tried.
+    poor: HashMap<u64, Instant>,
+    /// On the shelf right now: letting go of these would free nothing.
+    held: HashSet<u64>,
+    clock: u64,
+}
+
+impl Covers {
+    /// `width`, `height`: the screen the pictures are made for.
+    pub fn new(orders: Arc<Orders>, services: Services, deliver: Deliver, width: usize, height: usize) -> Covers {
+        for _ in 0..2 {
+            let (orders, services, deliver) = (orders.clone(), services.clone(), deliver.clone());
+            // Unnamed: naming a thread hangs on the console.
+            let _ = Builder::new()
+                .stack_size(2 << 20)
+                .spawn(move || work(&orders, &services, &deliver, width, height));
+        }
+        Covers {
+            orders,
+            made: HashMap::new(),
+            poor: HashMap::new(),
+            held: HashSet::new(),
+            clock: 0,
+        }
+    }
+
+    pub fn get(&mut self, key: u64) -> Option<Arc<Sprites>> {
+        self.clock += 1;
+        let (made, used) = self.made.get_mut(&key)?;
+        *used = self.clock;
+        Some(made.clone())
+    }
+
+    /// Replaces the list of cases that `store` may not let go of.
+    pub fn hold(&mut self, keys: HashSet<u64>) {
+        self.held = keys;
+    }
+
+    /// Replaces the wish list; `games` come most wanted first.
+    pub fn want<'a>(&self, games: impl Iterator<Item = &'a Game>) {
+        let done = |key: &u64| {
+            let retry = self.poor.get(key).is_some_and(|tried| tried.elapsed() > RETRY);
+            self.made.contains_key(key) && !retry
+        };
+        let mut q = self.orders.lock();
+        q.jobs = games
+            .filter(|g| !done(&g.key()) && !q.busy.contains(&g.key()))
+            .cloned()
+            .collect();
+        q.jobs.reverse();
+        drop(q);
+        self.orders.wake.notify_all();
+    }
+
+    /// Asks for the picture behind `game`, instead of any asked for before.
+    pub fn paint(&self, game: Option<Game>) {
+        self.orders.lock().backdrop = game;
+        self.orders.wake.notify_all();
+    }
+
+    /// Keeps a finished case, letting go of the ones used longest ago. False when it
+    /// is no better than the one that is there.
+    pub fn store(&mut self, key: u64, made: Sprites, whole: bool) -> bool {
+        if whole {
+            self.poor.remove(&key);
+        } else if self.poor.insert(key, Instant::now()).is_some() && self.made.contains_key(&key) {
+            return false;
+        }
+        self.clock += 1;
+        self.made.insert(key, (Arc::new(made), self.clock));
+        let mut total: usize = self.made.values().map(|(m, _)| m.bytes()).sum();
+        while total > CACHE_BYTES {
+            let spare = self.made.iter().filter(|(k, _)| **k != key && !self.held.contains(k));
+            let Some((&old, _)) = spare.min_by_key(|(_, (_, used))| *used) else {
+                break;
+            };
+            total -= self.made.remove(&old).map_or(0, |(m, _)| m.bytes());
+            self.poor.remove(&old);
+        }
+        true
+    }
+}
+
+fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, height: usize) {
+    enum Job {
+        Case(Game),
+        Backdrop(Game),
+    }
+    // Draws on this thread only: the screen keeps the other cores.
+    let renderer = Renderer::new(1);
+    loop {
+        let job = {
+            let mut q = orders.lock();
+            loop {
+                if let Some(g) = q.backdrop.take() {
+                    q.painting += 1;
+                    break Job::Backdrop(g);
+                }
+                if let Some(g) = q.jobs.pop() {
+                    q.busy.insert(g.key());
+                    break Job::Case(g);
+                }
+                q = orders.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        match job {
+            Job::Case(g) => {
+                let key = g.key();
+                let (made, whole) = make(&g, services, &orders.hush, &renderer, height);
+                deliver(Done::Case { key, made, whole });
+                orders.lock().busy.remove(&key);
+            }
+            Job::Backdrop(g) => {
+                deliver(Done::Backdrop(g.backdrop_key(), paint(&g, width, height, services, &orders.hush)));
+                orders.lock().painting -= 1;
+            }
+        }
+    }
+}
+
+/// Wide key art as it is; without it, the gradient in the colour of the cover.
+pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> Backdrop {
+    if let Some(hero) = load(g, &g.hero, services, hush) {
+        return Backdrop::picture(w, h, &hero);
+    }
+    let cover = load(g, &g.cover, services, hush);
+    Backdrop::tinted(w, h, accent(&g.spec, cover.as_ref()))
+}
+
+/// Prints one case and draws it at the two sizes of a screen `height` high. Also
+/// tells whether that is final: a service may hand over the cover another time.
+pub fn make(
+    g: &Game,
+    services: &Services,
+    hush: &Hush,
+    renderer: &Renderer,
+    height: usize,
+) -> (Sprites, bool) {
+    let cover = load(g, &g.cover, services, hush);
+    let whole = cover.is_some() || !g.cover.as_deref().is_some_and(is_service);
+    let p = compose(
+        &g.spec,
+        &Inputs {
+            title: &g.title,
+            cover: cover.as_ref(),
+        },
+    );
+    // The back is never turned to the viewer; its colour only shows at the folds of a box.
+    let [r, gr, b] = encode(p.accent * 0.25);
+    let art = Art {
+        front: Arc::new(Texture::new(p.front)),
+        spine: Arc::new(Texture::new(p.spine)),
+        back: Arc::new(Texture::new(Bitmap::new(4, 4, [r, gr, b, 255]))),
+    };
+    let (small, large) = Stage::scales(height);
+    let made = Sprites {
+        small: draw(renderer, &g.spec, &art, small, 0.0),
+        large: draw(renderer, &g.spec, &art, large, 1.0),
+        accent: p.accent,
+    };
+    (made, whole)
+}
+
+fn is_service(uri: &str) -> bool {
+    uri.starts_with("http://") || uri.starts_with("https://")
+}
+
+/// A picture that cannot be read is only logged: the case still gets a printed title.
+fn load(g: &Game, uri: &Option<String>, services: &Services, hush: &Hush) -> Option<Bitmap> {
+    let uri = uri.as_deref()?;
+    match read(uri, services, hush).and_then(|b| Bitmap::decode(&b)) {
+        Ok(b) => Some(b),
+        Err(e) => {
+            let line = format!("shelf: {}: {uri}: {e}", g.id);
+            services.log.log(LogLevel::Warn, &line);
+            None
+        }
+    }
+}
+
+fn read(uri: &str, services: &Services, hush: &Hush) -> Result<Vec<u8>, String> {
+    if is_service(uri) {
+        if hush.on() {
+            return Err("not asked: the service did not answer just now".into());
+        }
+        let asked = Instant::now();
+        let res = services
+            .http
+            .request(HttpRequest {
+                url: uri.to_string(),
+                timeout_ms: TIMEOUT_MS,
+                ..HttpRequest::default()
+            })
+            .map_err(|e| {
+                // A refused connection costs nothing; one that hangs holds up every case.
+                if asked.elapsed() >= Duration::from_millis(u64::from(TIMEOUT_MS) * 9 / 10) {
+                    hush.start();
+                }
+                e.to_string()
+            })?;
+        return if (200..300).contains(&res.status) {
+            Ok(res.body)
+        } else {
+            Err(format!("HTTP {}", res.status))
+        };
+    }
+    let path = if uri.contains("://") {
+        uri.to_string()
+    } else {
+        format!("{BUNDLE}{}", uri.trim_start_matches('/'))
+    };
+    services.fs.read(&path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pk_js::testing::test_services;
+
+    fn covers() -> Covers {
+        Covers::new(Arc::default(), test_services().services, Arc::new(|_| {}), 192, 108)
+    }
+
+    fn big() -> Sprites {
+        let mut made = Sprites::default();
+        made.large.case.px = vec![0; CACHE_BYTES / 4];
+        made
+    }
+
+    #[test]
+    fn what_is_on_the_shelf_is_never_let_go_of() {
+        let mut c = covers();
+        c.hold((0..6).collect());
+        for key in 0..6 {
+            c.store(key, big(), true);
+        }
+        assert_eq!(c.made.len(), 6, "more than the limit, but all of it is in use");
+        c.hold([4, 5].into());
+        c.store(6, big(), true);
+        assert!([4, 5, 6].iter().all(|k| c.made.contains_key(k)));
+        assert!(c.made.len() <= 4);
+    }
+
+    #[test]
+    fn a_cover_that_could_not_be_fetched_is_tried_again_later() {
+        let mut c = covers();
+        assert!(c.store(1, Sprites::default(), false));
+        assert!(!c.store(1, Sprites::default(), false), "no better than the first");
+        assert!(c.poor.contains_key(&1));
+        assert!(c.store(1, big(), true));
+        assert!(c.poor.is_empty());
+    }
+
+    #[test]
+    fn a_service_that_hangs_is_left_alone_for_a_while() {
+        let hush = Hush::default();
+        assert!(!hush.on());
+        hush.start();
+        assert!(hush.on());
+        let services = test_services().services;
+        let e = read("http://127.0.0.1:1/icon", &services, &hush).unwrap_err();
+        assert!(e.contains("not asked"), "{e}");
+    }
+}

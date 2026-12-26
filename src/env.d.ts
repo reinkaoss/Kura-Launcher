@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /// <reference types="@prosperokit/vite/client" />
 
 /** Set by the host before the UI bundle runs (dev reload keeps the current route). */

@@ -1,124 +1,319 @@
-import { Image, ScrollView, Text, usePadButton, View } from '@prosperokit/react'
-import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
-import { Card } from '@/components/ui/card'
-import { ROWS } from '@/library'
+import * as native from '@prosperokit/native/client'
+import {
+  type KeyPayload,
+  type NativeEvent,
+  type NativeHandle,
+  Pressable,
+  Text,
+  useAppInfo,
+  usePadButton,
+  View,
+} from '@prosperokit/react'
+import { Hint, type HintItem } from '@prosperokit/ui/primitives'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { FlatShelf } from '@/components/shelf/flat-shelf'
+import { GameInfo } from '@/components/shelf/game-info'
+import { GamePanel } from '@/components/shelf/game-panel'
+import { StageView } from '@/components/shelf/stage-view'
+import { TopBar } from '@/components/shelf/top-bar'
+import { toast } from '@/components/ui/toast'
+import { type Edit, type Game, shelvesOf } from '@/lib/games'
+import { useHero, useLibrary, useSettings } from '@/lib/library'
+import { lastPlace, setLastPlace } from '@/lib/place'
+import { startIsOver, useSafeStart } from '@/lib/safe-start'
+import { stage, toShelf } from '@/lib/stage'
+import { isTile, type SystemId, system } from '@/lib/systems'
 
-export const Route = createFileRoute('/')({ component: Home })
+export const Route = createFileRoute('/')({ component: ShelfPage })
 
-// Plastic case colours per section
-const CASES: Record<string, { body: string; band: string; ink: string }> = {
-  N64: { body: '#3a3a3a', band: '#3a3a3a', ink: '#ffffff' },
-  PS5: { body: '#2f6fd0', band: '#f4f6f8', ink: '#111111' },
-  PS4: { body: '#0a4ea3', band: '#0a4ea3', ink: '#ffffff' },
-  'Switch 2': { body: '#d7101c', band: '#d7101c', ink: '#ffffff' },
-}
+/** `panel`: the case in focus is held beside the Options panel. */
+type Mode = 'shelf' | 'panel' | 'launching'
 
-type Game = (typeof ROWS)[number]['games'][number]
+// Said once each time the app is started.
+let failureTold = false
 
-function GameCase({ system, game, big }: { system: string; game: Game; big: boolean }) {
-  const style = CASES[system] ?? CASES.PS5
-  const long = big ? 420 : 310
-  // Tall boxes share a height, wide boxes (like N64) share a width
-  const width = game.ratio > 1 ? long : Math.round(long * game.ratio)
-  const height = game.ratio > 1 ? Math.round(long / game.ratio) : long
-  const image = game.cover ? (
-    <Image
-      source={game.cover}
-      resizeMode="contain"
-      style={{ width, height }}
-    />
-  ) : (
-    <View style={{ width, height, justifyContent: 'center', padding: 16 }}>
-      <Text className="text-xl font-bold text-white">{game.name}</Text>
-    </View>
+function ShelfPage() {
+  const router = useRouter()
+  const { platform, titleId } = useAppInfo()
+  const { ready: settingsReady } = useSettings()
+  const { games, ready, from, settings, update, edit, preview } = useLibrary()
+  const [place, setPlace] = useState(lastPlace)
+  const [mode, setMode] = useState<Mode>('shelf')
+  const [asSystem, setAsSystem] = useState<SystemId | null>(null)
+  const [started, setStarted] = useState(false)
+  const shelfRef = useRef<NativeHandle | null>(null)
+
+  const shelves = useMemo(() => shelvesOf(games), [games])
+  const wanted = place ?? (settings.place as typeof place)
+  const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
+  const onShelf = useMemo(
+    () => (shelf === 'all' ? games : games.filter((g) => g.system === shelf)),
+    [games, shelf],
   )
 
-  return (
-    <View
-      style={{
-        borderRadius: 10,
-        backgroundColor: style.body,
-        shadowColor: '#000000',
-        shadowOffset: { width: 14, height: 18 },
-        shadowOpacity: 0.6,
-        shadowRadius: 22,
-      }}
-    >
-      <View style={{ flexDirection: 'row', borderRadius: 10, overflow: 'hidden' }}>
-        {/* spine */}
-        <View style={{ width: 14, backgroundColor: style.body }}>
-          <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 5, backgroundColor: 'rgba(255,255,255,0.28)' }} />
-          <View style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: 4, backgroundColor: 'rgba(0,0,0,0.45)' }} />
-        </View>
-        {/* front, with a plastic rim for art that has no console banner */}
-        <View style={{ padding: game.retail ? 0 : 5 }}>
-          {game.retail ? null : (
-            <View style={{ height: 34, backgroundColor: style.band, justifyContent: 'center', paddingLeft: 10 }}>
-              <Text style={{ color: style.ink, fontSize: 18, fontWeight: 'bold' }}>{system}</Text>
-            </View>
-          )}
-          {image}
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.35)' }} />
-          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 5, backgroundColor: 'rgba(0,0,0,0.35)' }} />
-        </View>
-        {/* opening edge */}
-        <View style={{ width: 5, backgroundColor: 'rgba(0,0,0,0.3)' }} />
-      </View>
-    </View>
+  // Stays in the same spot when the game that was there is gone.
+  const at = useRef(0)
+  const found = onShelf.findIndex((g) => g.id === wanted?.game)
+  const index = found >= 0 ? found : Math.max(0, Math.min(at.current, onShelf.length - 1))
+  const game = onShelf[index]
+  useHero(game, settings.steamGridDbKey)
+  useEffect(() => {
+    at.current = index
+  }, [index])
+  useEffect(() => {
+    setLastPlace({ shelf, game: game?.id })
+  }, [shelf, game?.id])
+
+  // ── 3D or plain ───────────────────────────────────────────────────────────
+  // The 3D shelf is native code. It runs only when it is switched on, did not
+  // take the app down the last time it was started, and is still answering.
+  const failed = useSyncExternalStore(stage.subscribe, () => stage.failed)
+  const allowed = useSafeStart(settingsReady && settings.cases3d && !failed, () => {
+    update({ cases3d: false })
+    toast({
+      title: '3D cases are switched off',
+      description:
+        'The app closed while starting them last time. Settings can switch them on again.',
+      duration: 10000,
+    })
+  })
+  const three = allowed && !failed
+  const plain = settingsReady && (!settings.cases3d || Boolean(failed))
+  const drawing = started && three
+  useEffect(() => {
+    if (three) return
+    setStarted(false)
+  }, [three])
+  useEffect(() => {
+    if (!failed || failureTold) return
+    failureTold = true
+    toast({
+      title: 'The 3D shelf stopped',
+      description: `It ${failed}, so this is the plain shelf. 3D is tried again the next time the app starts.`,
+      duration: 10000,
+    })
+  }, [failed])
+
+  // ── the shelf ─────────────────────────────────────────────────────────────
+  const shown = useMemo(
+    () => onShelf.map((g) => (asSystem && g.id === game?.id ? preview(g, asSystem) : g)),
+    [onShelf, asSystem, game?.id, preview],
   )
-}
+  const cases = useMemo(() => shown.map(toShelf), [shown])
+  useEffect(() => {
+    if (!drawing) return
+    stage.light = settings.lightBar
+    stage.do('motion', { reduced: settings.reducedMotion })
+  }, [drawing, settings.lightBar, settings.reducedMotion])
+  // Before the games: a new list keeps a case held only if one still is.
+  useEffect(() => {
+    if (drawing) stage.do('lift', { on: mode === 'panel' })
+  }, [drawing, mode])
+  useEffect(() => {
+    if (drawing && ready) stage.do('show', { games: cases, focus: at.current })
+  }, [drawing, ready, cases])
+  useEffect(() => {
+    if (drawing) stage.do('focus', { index })
+  }, [drawing, index])
 
-function Home() {
-  const [rowIndex, setRowIndex] = useState(0)
-  const [index, setIndex] = useState(0)
-  const row = ROWS[rowIndex]
-  const game = row.games[index] ?? row.games[0]
+  useEffect(() => {
+    if (platform !== 'ps5' || !from || from === 'console') return
+    toast({
+      title: 'Installed games could not be listed',
+      description:
+        from === 'saved'
+          ? 'ShadowMountPlus is not answering, so these are the games from last time.'
+          : 'Start ShadowMountPlus 1.7 or newer, then open this app again.',
+      duration: 8000,
+    })
+  }, [platform, from])
 
-  function showRow(next: number) {
-    setRowIndex((next + ROWS.length) % ROWS.length)
-    setIndex(0)
+  // ── actions ───────────────────────────────────────────────────────────────
+  const goTo = useCallback(
+    (next: number) => {
+      const target = onShelf[next]
+      if (!target || next === at.current) return
+      at.current = next
+      setPlace({ shelf, game: target.id })
+    },
+    [onShelf, shelf],
+  )
+
+  const switchShelf = (step: number) => {
+    const next = shelves[shelves.indexOf(shelf) + step]
+    if (!next) return
+    // The game in focus stays in focus when it is on the next shelf too.
+    const stays = game && (next === 'all' || game.system === next)
+    if (!stays) at.current = 0
+    setPlace({ shelf: next, game: stays ? game.id : undefined })
   }
 
-  usePadButton('l1', () => showRow(rowIndex - 1))
-  usePadButton('r1', () => showRow(rowIndex + 1))
+  const onConsole = platform === 'ps5'
+  // The preview has no console to ask, so no game there counts as missing. What
+  // comes with the console is the same in both.
+  const canPlay = (g: Game) => settings.launching && (g.installed || (!onConsole && !g.stock))
+
+  const play = async (g: Game) => {
+    if (mode === 'launching') return
+    if (!settings.launching) {
+      toast('Starting games from the shelf is switched off in Settings.')
+      return
+    }
+    if (!canPlay(g)) {
+      toast(
+        g.stock
+          ? `${g.title} opens from the PlayStation home screen.`
+          : `${g.title} is not installed on this console.`,
+      )
+      return
+    }
+    if (!onConsole) {
+      toast(
+        isTile(g.system) ? 'Apps open on the console only.' : 'Games start on the console only.',
+      )
+      return
+    }
+    setMode('launching')
+    const saved = update({ place: { shelf, game: g.id } })
+    try {
+      const { exit } = await native.custom.launcher.launch({ titleId: g.id, ownTitleId: titleId })
+      // The game starts as soon as this app is gone; otherwise it is in front already.
+      if (exit) {
+        // Closing would cut these short. They may be waiting behind an artwork
+        // look-up, so not for ever.
+        const patience = new Promise((done) => setTimeout(done, 3000))
+        await Promise.race([Promise.all([saved, startIsOver()]), patience])
+        await native.app.exit()
+      } else setMode('shelf')
+    } catch (e) {
+      setMode('shelf')
+      const missing = (e as { code?: string }).code === 'ENOLAUNCHER'
+      toast({
+        title: `${g.title} did not start`,
+        description: missing
+          ? 'Start your payload loader (port 9021) or websrv, then try again.'
+          : e instanceof Error
+            ? e.message
+            : String(e),
+        variant: 'destructive',
+        duration: 8000,
+      })
+    }
+  }
+
+  const change = (g: Game, next: Edit) => {
+    edit(g, next)
+    setAsSystem(null)
+    if (next.hidden && !settings.showHidden) {
+      setMode('shelf')
+      toast(`${g.title} is hidden. Settings can show hidden games again.`)
+      return
+    }
+    // Follow the game to the shelf it belongs on now.
+    if ('system' in next && shelf !== 'all') {
+      setPlace({ shelf: next.system ?? g.detected.system, game: g.id })
+    } else {
+      setPlace({ shelf, game: g.id })
+    }
+  }
+
+  // Wherever the focus is: on the cases, or on the buttons beside them.
+  const idle = mode === 'shelf'
+  usePadButton('l1', () => idle && switchShelf(-1))
+  usePadButton('r1', () => idle && switchShelf(1))
+  usePadButton('options', () => idle && game && setMode('panel'))
+
+  const onKey = (e: NativeEvent<KeyPayload>) => {
+    const { button, phase } = e.nativeEvent
+    if (phase !== 'down' || !idle || !game) return
+    if (button === 'left') goTo(at.current - 1)
+    else if (button === 'right') goTo(at.current + 1)
+  }
+
+  const playLabel = (g: Game) => (isTile(g.system) ? 'Open' : 'Play Game')
+  const hints: HintItem[] = game
+    ? [
+        ...(canPlay(game)
+          ? [{ button: 'cross' as const, label: isTile(game.system) ? 'Open' : 'Play' }]
+          : []),
+        { button: 'options', label: 'Options' },
+      ]
+    : []
 
   return (
-    <View className="flex-1 justify-between">
-      {game.hero ? (
-        <View style={{ position: 'absolute', top: -144, left: -96, width: 1920, height: 1080 }}>
-          <Image
-            key={game.hero}
-            source={game.hero}
-            resizeMode="cover"
-            style={{ width: 1920, height: 1080, opacity: 0.35 }}
-          />
-        </View>
+    <View className="flex-1">
+      {three ? (
+        <StageView onReady={() => setStarted(true)} />
+      ) : plain ? (
+        <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
-
-      <View className="gap-3">
-        <View className="flex-row gap-4">
-          {ROWS.map((section, i) => (
-            <Card key={section.title} focusable testID={`section-${i}`} className="px-6 py-2" onPress={() => showRow(i)}>
-              <Text className={i === rowIndex ? 'text-xl font-bold text-ps-text' : 'text-xl text-ps-text-muted'}>
-                {section.title}
-              </Text>
-            </Card>
-          ))}
-        </View>
-        <Text className="text-4xl font-bold text-ps-text">{game.name}</Text>
-        <Text className="text-base text-ps-text-muted">{game.about}</Text>
+      <TopBar
+        shelves={shelves}
+        current={shelf}
+        names={settings.tabNames}
+        onSettings={() => router.navigate({ to: '/settings' })}
+      />
+      <View className="flex-1">
+        {game && mode !== 'panel' ? (
+          <GameInfo
+            game={game}
+            details={[
+              game.stock ? 'PlayStation app' : system(game.system).name,
+              game.stock || game.installed || !onConsole ? '' : 'Not installed',
+              game.hidden ? 'Hidden' : '',
+            ]
+              .filter(Boolean)
+              .join('  ·  ')}
+            play={mode === 'launching' ? 'Starting…' : canPlay(game) ? playLabel(game) : undefined}
+            onPlay={() => void play(game)}
+            onMore={() => idle && setMode('panel')}
+          />
+        ) : null}
+        {game ? null : (
+          <Text testID="empty" className="px-[96px] pt-[24px] text-xl text-ps-text-muted">
+            {!ready
+              ? 'Looking for your games…'
+              : shelf === 'media'
+                ? 'Media apps and homebrew installed on this console show here.'
+                : 'Nothing on this shelf yet. Install a game, or add some to games.json.'}
+          </Text>
+        )}
+        {/* The cases. They are a picture behind everything; this takes their input. */}
+        <Pressable
+          ref={shelfRef}
+          testID="shelf"
+          autoFocus
+          className="absolute bottom-0 left-0 right-0 top-[420px]"
+          onKey={onKey}
+          onPress={() => {
+            if (game && idle) void play(game)
+          }}
+          onBack={(e) => {
+            if (mode !== 'launching') return
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        />
       </View>
-
-      <ScrollView horizontal key={row.title}>
-        <View className="flex-row items-end gap-6 p-4">
-          {row.games.map((item, i) => (
-            <Card key={item.name} focusable className="rounded-[12px] overflow-visible bg-transparent" autoFocus={i === 0} testID={`cover-${i}`} onFocus={() => setIndex(i)}>
-              <GameCase system={row.title} game={item} big={i === index} />
-            </Card>
-          ))}
-        </View>
-      </ScrollView>
+      <View className="h-[96px] flex-row justify-end px-[96px]">
+        <Hint items={mode === 'launching' ? [] : hints} />
+      </View>
+      {mode === 'panel' && game ? (
+        <GamePanel
+          game={game}
+          canPlay={canPlay(game)}
+          coverKey={settings.steamGridDbKey}
+          returnFocusTo={shelfRef}
+          onClose={() => setMode('shelf')}
+          onPlay={() => {
+            setMode('shelf')
+            void play(game)
+          }}
+          onEdit={(next) => change(game, next)}
+          onPreview={setAsSystem}
+        />
+      ) : null}
     </View>
   )
 }

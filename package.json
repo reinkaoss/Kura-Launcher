@@ -10,13 +10,15 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "dev": "prosperokit dev",
+    "dev": "node scripts/host.mjs dev",
     "build": "tsc -b",
-    "build:host": "prosperokit build --target host",
+    "build:host": "node scripts/host.mjs build --target host",
     "build:ps5": "prosperokit build --target ps5",
     "deploy": "prosperokit deploy",
-    "preview": "prosperokit preview",
+    "preview": "node scripts/host.mjs preview",
+    "art": "node scripts/fetch-art.mjs",
     "test": "vitest run",
+    "test:native": "cargo test --release --manifest-path native/shelf/render/Cargo.toml",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit"

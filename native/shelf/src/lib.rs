@@ -1,0 +1,123 @@
+//! `native.custom.shelf`: the shelf of 3D cases. Commands only queue work for the
+//! render thread; `present` hands the finished picture to the UI engine once per frame.
+//! The types are in `src/native-modules.d.ts`.
+
+mod covers;
+mod launcher;
+mod parse;
+mod theatre;
+mod user;
+
+use std::sync::{Arc, OnceLock};
+
+use pk_engine::Engine;
+use pk_engine::images::DecodedImage;
+use pk_js::{ModuleRegistry, NativeError};
+use pk_protocol::Value;
+use shelf_render::backdrop::Backdrop;
+
+use theatre::{Command, Theatre, URI};
+
+pub fn register(reg: &mut ModuleRegistry) {
+    launcher::register(reg);
+    user::register(reg);
+    let theatre: Arc<OnceLock<Theatre>> = Arc::default();
+
+    let t = theatre.clone();
+    reg.add_main(
+        "shelf",
+        "start",
+        Arc::new(move |host, args| {
+            let (width, height) = parse::view(&args)?;
+            let services = host.services().clone();
+            t.get_or_init(|| Theatre::open(services, width as usize, height as usize));
+            // The picture must exist before an <Image> asks for it: the engine
+            // would otherwise look for a file with this name.
+            let rgba = Backdrop::plain(width as usize, height as usize).px;
+            engine(host.engine_any())?.image_loaded(
+                URI,
+                Ok(DecodedImage {
+                    width,
+                    height,
+                    rgba,
+                }),
+            );
+            Ok(Value::obj([("uri", Value::from(URI))]))
+        }),
+    );
+
+    let t = theatre.clone();
+    reg.add_main(
+        "shelf",
+        "present",
+        Arc::new(move |host, args| {
+            let Some(theatre) = t.get() else {
+                return Ok(Value::obj([("moving", Value::Bool(false))]));
+            };
+            let taken = theatre.take();
+            if let Some(p) = taken.picture {
+                if args.get_bool("light").unwrap_or(false) {
+                    let [r, g, b] = p.light;
+                    host.frame_host().pad_control().set_light_bar(r, g, b);
+                }
+                engine(host.engine_any())?.image_loaded(
+                    URI,
+                    Ok(DecodedImage {
+                        width: p.width as u32,
+                        height: p.height as u32,
+                        rgba: p.rgba,
+                    }),
+                );
+            }
+            Ok(Value::obj([
+                ("moving", Value::Bool(taken.moving)),
+                ("stalled", Value::Bool(taken.stalled)),
+            ]))
+        }),
+    );
+
+    let mut command = |name: &str, make: fn(&Value) -> Result<Command, NativeError>| {
+        let t = theatre.clone();
+        reg.add_sync(
+            "shelf",
+            name,
+            Arc::new(move |args| {
+                let c = make(&args)?;
+                t.get()
+                    .ok_or_else(|| NativeError::new("ENOTREADY", "shelf.start has not run"))?
+                    .send(c);
+                Ok(Value::Null)
+            }),
+        );
+    };
+    command("show", |a| {
+        Ok(Command::Show(parse::games(a)?, parse::index(a, "focus")))
+    });
+    command("focus", |a| Ok(Command::Focus(parse::index(a, "index"))));
+    command("lift", |a| {
+        Ok(Command::Lift(a.get_bool("on").unwrap_or(false)))
+    });
+    command("motion", |a| {
+        Ok(Command::ReducedMotion(
+            a.get_bool("reduced").unwrap_or(false),
+        ))
+    });
+
+    let t = theatre;
+    reg.add_sync(
+        "shelf",
+        "stats",
+        Arc::new(move |_| {
+            let s = t.get().map(Theatre::stats).unwrap_or_default();
+            Ok(Value::obj([
+                ("ms", Value::from(f64::from(s.ms))),
+                ("threads", Value::from(s.threads as f64)),
+            ]))
+        }),
+    );
+}
+
+fn engine(any: &mut dyn std::any::Any) -> Result<&mut Engine, NativeError> {
+    any.downcast_mut::<Engine>()
+        .ok_or_else(|| NativeError::new("ENOTSUP", "this runtime has no drawing engine"))
+}

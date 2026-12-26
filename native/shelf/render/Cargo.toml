@@ -1,0 +1,22 @@
+[package]
+name = "shelf-render"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Software 3D renderer for physical game cases (no framework dependency)"
+
+# Versions are pinned to the ones in ProsperoKit's own Cargo.lock.
+[dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+swash = "=0.2.10"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 2
+
+# Its own workspace root: `cargo test` here needs no generated ProsperoKit files.
+[workspace]

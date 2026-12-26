@@ -1,37 +1,99 @@
 # My Console Ui
 
-A native PS5 homebrew app built with [ProsperoKit](https://github.com/AdamGoodApp/prosperokit):
-React 19 + TanStack Router/Query/Start, Tailwind class names, a Rust engine.
+Your games as 3D cases on a shelf, over the wide picture of the one in focus. A PS5 homebrew app
+built with [ProsperoKit](https://github.com/AdamGoodApp/prosperokit): React 19 + TanStack, Tailwind
+class names, a Rust engine, and a software renderer for the cases (`native/shelf`).
+
+## On the console
+
+| Button       | What it does                      |
+| ------------ | --------------------------------- |
+| ✕            | Start the game in focus           |
+| Options      | Play, system, rename, cover, hide |
+| Left / right | Previous or next game             |
+| Up           | The Play and ··· buttons          |
+| L1 / R1      | Previous or next tab              |
+
+The game in focus is shown at the upper right the way the console's home screen shows it: its logo
+when one is found (its name otherwise), a line about it, then _Play Game_ and _···_ (the same as ✕
+and Options).
+
+**A game under the wrong system**, for example an N64 game installed as a package and listed as
+PS5: press Options, choose System, and pick the right one. It moves to that system's tab, in that
+system's box, and still starts with ✕. _Undo my changes_ puts back what was detected.
+
+**What must be running** on the console:
+- To list installed games: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) 1.7 or
+  newer (port 10101). Without it the shelf shows the list from last time, and `games.json`.
+- To start games: a payload loader (port 9021), or websrv (port 8080).
+
+**Artwork** is looked up once per game and kept on the console. Covers: libretro's box scans, then
+Steam, then the PlayStation Store (PS5 and PS4 games) or Nintendo's site (Nintendo systems). Wide
+pictures and logos: SteamGridDB when there is a key in Settings, then Steam, then the PlayStation
+Store. A game without a wide picture gets a background in the colour of its cover; one without a
+cover gets a printed title. Game titles are sent to those sites to search for them. A site that
+cannot be reached (many consoles block Sony's addresses) is left alone until the app is started
+again, and what it might have had is asked for then.
+
+**Media** is the tab for what is not a game. Anything installed whose title ID is not a retail
+game's (`PPSA…`, `CUSA…` and the like) goes there as a square tile with its own icon: homebrew,
+media apps. Options → System moves a title in or out of it.
+
+**Tabs** can be renamed in Settings → Tab names.
+
+**If something goes wrong.** This is an ordinary app: the PS button leaves it and closing it leaves
+the console as it was. The 3D cases are drawn by native code, so three things guard them. Settings →
+_3D cases_ switches them off: the shelf is then drawn flat by the interface and none of that code
+runs. If the app closed while starting the 3D shelf, the next start switches them off by itself and
+says so. If the shelf stops drawing for three seconds, the flat shelf takes over until the app is
+started again. Settings → _Start games from the shelf_ switches off the one thing that reaches
+outside the app: the helper sent to your payload loader when you press ✕.
+
+**PlayStation apps** (the Store, Explore, PlayStation Plus, Game Library, Media Gallery, Music,
+Remote Play and Settings) stand after the games as square tiles, and have a tab of their own.
+ShadowMountPlus does not list them, so they come from `src/lib/apps.ts`. Their pictures in
+`src/apps/` are plain drawings made for this project; with websrv running, the console's own icons
+are read once each time the app starts and take their place. Only Remote Play is a program that can
+be started; the others are screens of the home menu, and ✕ says so. Settings can hide all of them,
+and Options can hide one.
+
+`games.json` lists the games you own that are not installed. Settings can hide them.
 
 ## Commands
 
 ```sh
 pnpm install
-pnpm dev                       # desktop window with live reload (prosperokit dev)
+pnpm dev                       # desktop window with live reload
 pnpm prosperokit dev --ps5 <ip>  # the same on the console
-pnpm build:ps5                 # dist/ps5/<TITLE_ID>/ and dist/ps5/<TITLE_ID>.zip
+pnpm build:ps5                 # dist/ps5/<TITLE_ID>/ and dist/ps5/<TITLE_ID>.zip (needs Docker)
 pnpm deploy                    # FTP upload to /data/homebrew/<TITLE_ID> (pass the console IP or set ps5.host)
 pnpm preview                   # production build in the desktop host
-pnpm test                      # vitest with @prosperokit/testing
+pnpm art                       # optional: bundles artwork for games.json (SGDB_KEY, TGDB_KEY, custom/)
+pnpm test && pnpm test:native  # TypeScript and Rust tests
 pnpm lint && pnpm typecheck
-pnpm prosperokit add dialog    # add registry components to src/components/ui
-pnpm prosperokit doctor        # check the toolchain
 ```
 
-`pnpm build` runs the TypeScript typecheck only; `pnpm build:host` and `pnpm build:ps5`
-produce the packages.
+In the desktop window: arrows, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
+F1 = Options. A controller plugged into the computer works too. Games cannot be started there, and
+the window has no console to ask, so every listed game counts as installed.
+
+`pnpm dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit
+0.1.0-alpha.3 leaves native modules out of the desktop host.
 
 ## Layout
 
-| Path                     | What                                                                                          |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `prosperokit.config.ts`  | app name, title ID, assets, PS5 host, custom native modules                                   |
-| `branding/`              | `icon.png` (1024²) and `background.png` (3840×2160), converted by `prosperokit assets`        |
-| `src/routes/`            | file-based TanStack routes: welcome, gallery, demos, settings                                 |
-| `src/server/`            | server functions; they run in-process on the console and may use `@prosperokit/native/server` |
-| `src/components/ui/`     | shadcn-style components copied by `prosperokit add` — edit freely                             |
-| `native/example-module/` | a custom Rust native module, called as `native.custom.example.add`                            |
-| `public/`                | static files, shipped at `app0://www/`                                                        |
+| Path                     | What                                                                      |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `src/routes/`            | the shelf, Settings and Tab names                                         |
+| `src/components/shelf/`  | tabs, the game's name and buttons, the Options panel, the flat shelf      |
+| `src/lib/systems.ts`     | every system: box size, colours, label. Add new ones here                 |
+| `src/lib/apps.ts`        | what comes with the console, and where its icons are                      |
+| `src/lib/games.ts`       | what is on the shelf: installed games, `games.json`, and your changes     |
+| `src/server/`            | installed games, artwork and saved settings; runs on the console          |
+| `native/shelf/render/`   | draws each case once in 3D; `cargo run --release --example shots` to look |
+| `native/shelf/src/`      | the render thread, the threads that draw cases, and starting games        |
+| `native/shelf/launcher/` | the small payload that starts a game; `build.sh` rebuilds it              |
+| `prosperokit.config.ts`  | app name, title ID, icon, PS5 host                                        |
 
 Set a unique `titleId` in `prosperokit.config.ts` before sharing builds: two titles with the same
 ID overwrite each other on the console.

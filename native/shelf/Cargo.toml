@@ -1,0 +1,21 @@
+[package]
+name = "shelf"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "ProsperoKit native module: the 3D shelf of game cases"
+
+# The ProsperoKit CLI links `.prosperokit/rust` to the framework's Rust workspace.
+[dependencies]
+pk-engine = { path = "../../.prosperokit/rust/crates/pk-engine" }
+pk-js = { path = "../../.prosperokit/rust/crates/pk-js" }
+pk-platform = { path = "../../.prosperokit/rust/crates/pk-platform" }
+pk-protocol = { path = "../../.prosperokit/rust/crates/pk-protocol" }
+shelf-render = { path = "render" }
+
+[dev-dependencies]
+pk-js = { path = "../../.prosperokit/rust/crates/pk-js", features = ["testing"] }
+
+# Its own workspace root, so it never joins a surrounding Cargo workspace.
+[workspace]
+exclude = ["render"]

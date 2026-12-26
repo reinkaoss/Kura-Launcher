@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { archiveTitle, artName, compareTitles, displayTitle, sameGame, titleKey } from './titles'
+
+describe('titles', () => {
+  it('reads and writes archive names', () => {
+    const raw = 'Legend of Zelda, The - Ocarina of Time'
+    expect(displayTitle(raw)).toBe('The Legend of Zelda: Ocarina of Time')
+    expect(archiveTitle('The Legend of Zelda: Ocarina of Time')).toBe(raw)
+    expect(archiveTitle('Bloodborne™')).toBe('Bloodborne')
+  })
+
+  it('compares spellings, not letters', () => {
+    expect(titleKey('God of War Ragnarök')).toBe(titleKey('GOD OF WAR RAGNAROK™'))
+    expect(titleKey('Ratchet & Clank')).toBe(titleKey('Ratchet and Clank'))
+    expect(titleKey('Metroid Prime 4')).not.toBe(titleKey('Metroid Prime'))
+    expect(artName('n64', 'Legend of Zelda, The - Ocarina of Time')).toBe(
+      'n64-legend-of-zelda-ocarina-of-time',
+    )
+  })
+
+  it('finds a game under a later edition, but never another game', () => {
+    expect(sameGame("Ghost of Tsushima DIRECTOR'S CUT", 'Ghost of Tsushima')).toBe(true)
+    expect(sameGame('The Last of Us™ Part II Remastered', 'The Last of Us Part II')).toBe(true)
+    expect(sameGame('ELDEN RING NIGHTREIGN', 'Elden Ring')).toBe(false)
+    expect(sameGame('Ghost of Tsushima: Legends (Unlock)', 'Ghost of Tsushima')).toBe(false)
+  })
+
+  it('sorts without articles and with real numbers', () => {
+    const sorted = ['Yakuza 10', 'The Last of Us', 'Yakuza 2', 'Astro Bot'].sort(compareTitles)
+    expect(sorted).toEqual(['Astro Bot', 'The Last of Us', 'Yakuza 2', 'Yakuza 10'])
+  })
+})

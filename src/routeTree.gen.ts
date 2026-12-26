@@ -10,20 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as GalleryRouteImport } from './routes/gallery'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as DemosIndexRouteImport } from './routes/demos/index'
-import { Route as DemosListRouteImport } from './routes/demos/list'
-import { Route as DemosNativeRouteImport } from './routes/demos/native'
+import { Route as TabsRouteImport } from './routes/tabs'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GalleryRoute = GalleryRouteImport.update({
-  id: '/gallery',
-  path: '/gallery',
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -31,71 +35,48 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DemosIndexRoute = DemosIndexRouteImport.update({
-  id: '/demos/',
-  path: '/demos/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DemosListRoute = DemosListRouteImport.update({
-  id: '/demos/list',
-  path: '/demos/list',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DemosNativeRoute = DemosNativeRouteImport.update({
-  id: '/demos/native',
-  path: '/demos/native',
+const TabsRoute = TabsRouteImport.update({
+  id: '/tabs',
+  path: '/tabs',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/gallery': typeof GalleryRoute
+  '/profile': typeof ProfileRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
-  '/demos/list': typeof DemosListRoute
-  '/demos/native': typeof DemosNativeRoute
-  '/demos/': typeof DemosIndexRoute
+  '/tabs': typeof TabsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/gallery': typeof GalleryRoute
+  '/profile': typeof ProfileRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
-  '/demos/list': typeof DemosListRoute
-  '/demos/native': typeof DemosNativeRoute
-  '/demos': typeof DemosIndexRoute
+  '/tabs': typeof TabsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/gallery': typeof GalleryRoute
+  '/profile': typeof ProfileRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
-  '/demos/list': typeof DemosListRoute
-  '/demos/native': typeof DemosNativeRoute
-  '/demos/': typeof DemosIndexRoute
+  '/tabs': typeof TabsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    '/' | '/gallery' | '/settings' | '/demos/list' | '/demos/native' | '/demos/'
+  fullPaths: '/' | '/profile' | '/search' | '/settings' | '/tabs'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    '/' | '/gallery' | '/settings' | '/demos/list' | '/demos/native' | '/demos'
-  id:
-    | '__root__'
-    | '/'
-    | '/gallery'
-    | '/settings'
-    | '/demos/list'
-    | '/demos/native'
-    | '/demos/'
+  to: '/' | '/profile' | '/search' | '/settings' | '/tabs'
+  id: '__root__' | '/' | '/profile' | '/search' | '/settings' | '/tabs'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  GalleryRoute: typeof GalleryRoute
+  ProfileRoute: typeof ProfileRoute
+  SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
-  DemosListRoute: typeof DemosListRoute
-  DemosNativeRoute: typeof DemosNativeRoute
-  DemosIndexRoute: typeof DemosIndexRoute
+  TabsRoute: typeof TabsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -107,11 +88,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/gallery': {
-      id: '/gallery'
-      path: '/gallery'
-      fullPath: '/gallery'
-      preLoaderRoute: typeof GalleryRouteImport
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -121,25 +109,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/demos/': {
-      id: '/demos/'
-      path: '/demos'
-      fullPath: '/demos/'
-      preLoaderRoute: typeof DemosIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/demos/list': {
-      id: '/demos/list'
-      path: '/demos/list'
-      fullPath: '/demos/list'
-      preLoaderRoute: typeof DemosListRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/demos/native': {
-      id: '/demos/native'
-      path: '/demos/native'
-      fullPath: '/demos/native'
-      preLoaderRoute: typeof DemosNativeRouteImport
+    '/tabs': {
+      id: '/tabs'
+      path: '/tabs'
+      fullPath: '/tabs'
+      preLoaderRoute: typeof TabsRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -147,11 +121,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  GalleryRoute: GalleryRoute,
+  ProfileRoute: ProfileRoute,
+  SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,
-  DemosListRoute: DemosListRoute,
-  DemosNativeRoute: DemosNativeRoute,
-  DemosIndexRoute: DemosIndexRoute,
+  TabsRoute: TabsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,0 +1,544 @@
+//! The render thread. It works one frame ahead of the UI and sleeps when
+//! nothing on the shelf moves. A frame only moves finished pictures about:
+//! the cases are drawn once, by the threads in `covers.rs`.
+
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{Builder, available_parallelism};
+use std::time::{Duration, Instant};
+
+use pk_platform::Services;
+use shelf_render::backdrop::Backdrop;
+use shelf_render::math::smoothstep;
+use shelf_render::raster::{Behind, Renderer};
+use shelf_render::stage::Stage;
+
+use crate::covers::{Covers, Done, Game, Orders};
+
+pub const URI: &str = "shelf://view";
+/// Cases on each side of the focus that are kept drawn.
+const REACH: usize = 12;
+/// How long one game's picture takes to turn into the next one's.
+const FADE_SECONDS: f32 = 0.45;
+/// A picture takes milliseconds. One that is owed this long is not coming.
+const STALL: Duration = Duration::from_secs(3);
+
+pub enum Command {
+    Show(Vec<Game>, usize),
+    Focus(usize),
+    /// Holds the case in focus beside a panel, or puts it back.
+    Lift(bool),
+    ReducedMotion(bool),
+    Done(Done),
+}
+
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+    /// Colour for the controller's light bar.
+    pub light: [u8; 3],
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Stats {
+    /// What the last moving frame took to put together.
+    pub ms: f32,
+    pub threads: usize,
+}
+
+struct State {
+    commands: Vec<Command>,
+    ready: Option<Picture>,
+    resting: bool,
+    stats: Stats,
+    /// Since when the render thread has owed a picture: there is work for it,
+    /// and no finished picture is waiting to be taken.
+    owed: Option<Instant>,
+}
+
+/// What `Theatre::take` hands over.
+pub struct Taken {
+    pub picture: Option<Picture>,
+    /// More pictures are coming.
+    pub moving: bool,
+    /// The render thread has stopped answering; the app should draw its own shelf.
+    pub stalled: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn send(&self, c: Command) {
+        let mut s = self.lock();
+        s.commands.push(c);
+        if s.ready.is_none() && s.owed.is_none() {
+            s.owed = Some(Instant::now());
+        }
+        drop(s);
+        self.wake.notify_all();
+    }
+}
+
+pub struct Theatre {
+    shared: Arc<Shared>,
+    orders: Arc<Orders>,
+}
+
+impl Theatre {
+    pub fn open(services: Services, width: usize, height: usize) -> Theatre {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                commands: Vec::new(),
+                ready: None,
+                resting: true,
+                stats: Stats::default(),
+                owed: None,
+            }),
+            wake: Condvar::new(),
+        });
+        let orders = Arc::new(Orders::default());
+        let (inner, queue) = (shared.clone(), orders.clone());
+        // Unnamed: naming a thread hangs on the console.
+        let _ = Builder::new().stack_size(4 << 20).spawn(move || {
+            let post = inner.clone();
+            let deliver = Arc::new(move |done| post.send(Command::Done(done)));
+            let covers = Covers::new(queue, services, deliver, width, height);
+            Show::new(width, height, covers).run(&inner);
+        });
+        Theatre { shared, orders }
+    }
+
+    pub fn send(&self, c: Command) {
+        self.shared.send(c);
+    }
+
+    /// The next picture, if it is ready.
+    pub fn take(&self) -> Taken {
+        // Asked first: artwork is delivered as a command before it stops counting.
+        let printing = self.orders.pending();
+        let mut s = self.shared.lock();
+        let picture = s.ready.take();
+        let busy = !s.resting || !s.commands.is_empty();
+        if picture.is_some() {
+            // The render thread was waiting for this; now the next one is owed.
+            s.owed = busy.then(Instant::now);
+        }
+        let stalled = s.owed.is_some_and(|since| since.elapsed() > STALL);
+        drop(s);
+        if picture.is_some() {
+            self.shared.wake.notify_all();
+        }
+        Taken {
+            picture,
+            moving: printing || busy,
+            stalled,
+        }
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.shared.lock().stats
+    }
+}
+
+/// The picture behind the cases, and the one it is replacing.
+struct Scenery {
+    old: Arc<Backdrop>,
+    new: Arc<Backdrop>,
+    /// 0 = old, 1 = new.
+    fade: f32,
+    /// What `new` shows, or will show once it is painted.
+    key: Option<u64>,
+}
+
+impl Scenery {
+    fn change(&mut self, to: Backdrop) {
+        // Interrupted half way: carries on from what is on screen.
+        self.old = match self.blend() {
+            1.0 => self.new.clone(),
+            t => Arc::new(Backdrop::between(&self.old, &self.new, t)),
+        };
+        self.new = Arc::new(to);
+        self.fade = 0.0;
+    }
+
+    fn blend(&self) -> f32 {
+        smoothstep(0.0, 1.0, self.fade)
+    }
+
+    /// False once the new picture is all there is.
+    fn step(&mut self, dt: f32, reduced_motion: bool) -> bool {
+        if self.fade >= 1.0 {
+            return false;
+        }
+        self.fade = if reduced_motion { 1.0 } else { (self.fade + dt / FADE_SECONDS).min(1.0) };
+        if self.fade >= 1.0 {
+            self.old = self.new.clone();
+        }
+        true
+    }
+}
+
+struct Show {
+    width: usize,
+    height: usize,
+    stage: Stage,
+    scenery: Scenery,
+    covers: Covers,
+    games: Vec<Game>,
+    keys: Vec<u64>,
+    /// The key of the picture each case shows, if it has one.
+    shown: Vec<Option<u64>>,
+    focus: usize,
+}
+
+impl Show {
+    fn new(width: usize, height: usize, covers: Covers) -> Show {
+        let plain = Arc::new(Backdrop::plain(width, height));
+        Show {
+            width,
+            height,
+            stage: Stage::new(width, height),
+            scenery: Scenery {
+                old: plain.clone(),
+                new: plain,
+                fade: 1.0,
+                key: None,
+            },
+            covers,
+            games: Vec::new(),
+            keys: Vec::new(),
+            shown: Vec::new(),
+            focus: 0,
+        }
+    }
+
+    fn run(mut self, shared: &Shared) {
+        let (width, height) = (self.width, self.height);
+        // Copying is cheap; the UI engine and JavaScript keep the other cores.
+        let cores = available_parallelism().map_or(8, |n| n.get());
+        let threads = cores.saturating_sub(2).clamp(2, 4);
+        let renderer = Renderer::new(threads);
+        let mut last = Instant::now();
+        let mut resting = true;
+        loop {
+            let commands = {
+                let mut s = shared.lock();
+                while s.ready.is_some() || (resting && s.commands.is_empty()) {
+                    s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
+                }
+                s.resting = false;
+                std::mem::take(&mut s.commands)
+            };
+            let now = Instant::now();
+            let dt = if resting {
+                Duration::from_millis(16)
+            } else {
+                now - last
+            };
+            last = now;
+            for c in commands {
+                self.apply(c);
+            }
+            let dt = dt.as_secs_f32();
+            let moving = self.scenery.step(dt, self.stage.reduced_motion) | self.stage.step(dt);
+            let behind = Behind {
+                old: &self.scenery.old,
+                new: &self.scenery.new,
+                fade: self.scenery.blend(),
+                dim: self.stage.dim(),
+            };
+            let mut rgba = Vec::new();
+            renderer.compose(&self.stage.scene(behind), &mut rgba);
+            let ms = now.elapsed().as_secs_f32() * 1000.0;
+            resting = !moving;
+            let mut s = shared.lock();
+            s.ready = Some(Picture {
+                width,
+                height,
+                rgba,
+                light: self.stage.light(),
+            });
+            s.owed = None;
+            s.resting = resting;
+            if moving {
+                s.stats = Stats { ms, threads };
+            }
+        }
+    }
+
+    fn apply(&mut self, c: Command) {
+        match c {
+            Command::Show(games, focus) => self.show(games, focus),
+            Command::Focus(i) => {
+                self.stage.focus(i);
+                self.focus = i.min(self.games.len().saturating_sub(1));
+                self.fetch();
+            }
+            Command::Lift(on) => self.stage.lift(on),
+            Command::ReducedMotion(on) => self.stage.reduced_motion = on,
+            Command::Done(Done::Backdrop(key, picture)) => {
+                // Too late when the focus has moved on.
+                if self.scenery.key == Some(key) {
+                    self.scenery.change(picture);
+                }
+            }
+            Command::Done(Done::Case { key, made, whole }) => {
+                if self.covers.store(key, made, whole) {
+                    // A second try at a cover takes over from the case that is there.
+                    for (shown, _) in self.shown.iter_mut().zip(&self.keys).filter(|(_, k)| **k == key) {
+                        *shown = None;
+                    }
+                }
+                self.fetch();
+            }
+        }
+    }
+
+    fn show(&mut self, games: Vec<Game>, focus: usize) {
+        let same = games.len() == self.games.len()
+            && games.iter().zip(&self.games).all(|(a, b)| a.id == b.id);
+        self.keys = games.iter().map(Game::key).collect();
+        self.games = games;
+        self.focus = focus.min(self.games.len().saturating_sub(1));
+        if same {
+            // An edit or new artwork: a changed case keeps its old picture
+            // until the new one is drawn, so nothing blinks.
+            self.stage.focus(focus);
+            for (i, g) in self.games.iter().enumerate() {
+                self.stage.reshape(i, g.spec.clone());
+            }
+        } else {
+            self.shown = vec![None; self.games.len()];
+            let specs = self.games.iter().map(|g| g.spec.clone()).collect();
+            self.stage.set(specs, focus);
+        }
+        self.fetch();
+    }
+
+    /// Asks for the picture of the game in focus.
+    fn scene(&mut self) {
+        let game = self.games.get(self.focus);
+        let key = game.map(Game::backdrop_key);
+        if key == self.scenery.key {
+            return;
+        }
+        self.scenery.key = key;
+        if game.is_none() {
+            self.scenery.change(Backdrop::plain(self.width, self.height));
+        }
+        self.covers.paint(game.cloned());
+    }
+
+    /// Asks for the cases around the focus, shows the ones that are ready and
+    /// lets go of what is far away.
+    fn fetch(&mut self) {
+        let focus = self.focus;
+        self.scene();
+        let near = |i: usize| i.abs_diff(focus) <= REACH;
+        let mut order: Vec<usize> = (0..self.games.len()).filter(|i| near(*i)).collect();
+        order.sort_by_key(|i| i.abs_diff(focus));
+        let held = (0..self.games.len()).filter(|i| near(*i) || self.stage.has(*i));
+        self.covers.hold(held.map(|i| self.keys[i]).collect());
+        self.covers.want(order.iter().map(|i| &self.games[*i]));
+        for i in 0..self.games.len() {
+            let key = self.keys[i];
+            if near(i) && self.shown[i] != Some(key) {
+                if let Some(made) = self.covers.get(key) {
+                    self.stage.put(i, Some(made));
+                    self.shown[i] = Some(key);
+                }
+            } else if self.stage.has(i) && i.abs_diff(focus) > REACH * 2 {
+                self.stage.put(i, None);
+                self.shown[i] = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pk_js::testing::test_services;
+    use pk_protocol::Value;
+
+    fn games(n: usize) -> Vec<Game> {
+        let list = (0..n)
+            .map(|i| {
+                Value::obj([
+                    ("id", Value::from(format!("g{i}"))),
+                    ("title", Value::from(format!("Game {i}"))),
+                    ("case", Value::obj([("w", Value::from(135.0))])),
+                ])
+            })
+            .collect::<Vec<_>>();
+        crate::parse::games(&Value::obj([("games", Value::arr(list))])).unwrap()
+    }
+
+    fn show(width: usize, height: usize) -> Show {
+        let services = test_services().services;
+        let covers = Covers::new(Arc::default(), services, Arc::new(|_| {}), width, height);
+        Show::new(width, height, covers)
+    }
+
+    /// What the background threads would hand back for one game.
+    fn made(show: &Show, i: usize) -> Command {
+        let services = test_services().services;
+        let (made, whole) = crate::covers::make(
+            &show.games[i],
+            &services,
+            &crate::covers::Hush::default(),
+            &Renderer::new(1),
+            show.height,
+        );
+        Command::Done(Done::Case { key: show.keys[i], made, whole })
+    }
+
+    /// Presents until the shelf is at rest; returns the last picture.
+    fn settle(t: &Theatre) -> Picture {
+        let start = Instant::now();
+        let mut last = None;
+        loop {
+            assert!(start.elapsed() < Duration::from_secs(40), "never settles");
+            let taken = t.take();
+            assert!(!taken.stalled);
+            if taken.picture.is_some() {
+                last = taken.picture;
+            } else if !taken.moving && last.is_some() {
+                return last.unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn draws_until_at_rest_and_wakes_for_commands() {
+        let t = Theatre::open(test_services().services, 480, 270);
+        assert!(!t.take().moving, "an empty shelf is idle");
+        t.send(Command::ReducedMotion(true));
+        t.send(Command::Show(games(5), 0));
+        let a = settle(&t);
+        assert_eq!(a.rgba.len(), 480 * 270 * 4);
+        assert!(a.rgba.chunks(4).all(|p| p[3] == 255));
+        assert!(a.rgba != Backdrop::plain(480, 270).px, "the cases are there");
+        t.send(Command::Focus(4));
+        let b = settle(&t);
+        assert!(a.rgba != b.rgba);
+        t.send(Command::Lift(true));
+        let c = settle(&t);
+        assert!(b.rgba != c.rgba);
+        assert!(t.take().picture.is_none());
+        assert!(t.shared.lock().owed.is_none(), "nothing is owed at rest");
+    }
+
+    #[test]
+    fn a_render_thread_that_stops_answering_is_noticed() {
+        // No thread behind this one: every picture it owes stays owed.
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                commands: Vec::new(),
+                ready: None,
+                resting: true,
+                stats: Stats::default(),
+                owed: None,
+            }),
+            wake: Condvar::new(),
+        });
+        let t = Theatre { shared, orders: Arc::default() };
+        assert!(!t.take().stalled);
+        t.send(Command::Focus(1));
+        let taken = t.take();
+        assert!(taken.moving && !taken.stalled, "not yet");
+        let since = t.shared.lock().owed.expect("a picture is owed");
+        t.shared.lock().owed = since.checked_sub(STALL + Duration::from_secs(1));
+        assert!(t.take().stalled);
+        // A finished picture that nobody has taken is not the render thread's doing.
+        let mut s = t.shared.lock();
+        s.owed = None;
+        s.ready = Some(Picture { width: 1, height: 1, rgba: vec![0; 4], light: [0; 3] });
+        drop(s);
+        t.send(Command::Focus(2));
+        assert!(t.shared.lock().owed.is_none());
+        let taken = t.take();
+        assert!(taken.picture.is_some() && !taken.stalled);
+        assert!(t.shared.lock().owed.is_some(), "owed from the moment the last one was taken");
+    }
+
+    #[test]
+    fn far_games_give_their_pictures_back() {
+        let mut show = show(320, 180);
+        show.show(games(80), 0);
+        assert!(!show.stage.has(1), "nothing to show until it is drawn");
+        let done = made(&show, 1);
+        show.apply(done);
+        assert!(show.stage.has(1));
+        show.apply(Command::Focus(70));
+        assert!(!show.stage.has(1));
+        show.apply(Command::Focus(2));
+        assert!(show.stage.has(1), "comes back from the cache");
+    }
+
+    #[test]
+    fn an_edited_game_keeps_its_old_case_until_the_new_one_is_drawn() {
+        let mut show = show(320, 180);
+        show.show(games(3), 0);
+        let done = made(&show, 0);
+        show.apply(done);
+        let mut edited = games(3);
+        edited[0].title = "Another name".into();
+        show.show(edited, 0);
+        assert!(show.stage.has(0), "no gap while it is redrawn");
+        assert_ne!(show.shown[0], Some(show.keys[0]));
+        let done = made(&show, 0);
+        show.apply(done);
+        assert_eq!(show.shown[0], Some(show.keys[0]));
+    }
+
+    #[test]
+    fn a_wide_picture_arriving_does_not_redraw_the_case() {
+        let mut list = games(1);
+        let before = list[0].key();
+        list[0].hero = Some("data://wide.jpg".into());
+        assert_eq!(list[0].key(), before);
+    }
+
+    #[test]
+    fn only_the_picture_of_the_game_in_focus_is_shown() {
+        let mut show = show(32, 18);
+        let mut list = games(2);
+        list[0].hero = Some("data://a.jpg".into());
+        list[1].cover = Some("data://b.jpg".into());
+        let keys: Vec<_> = list.iter().map(Game::backdrop_key).collect();
+        show.show(list, 0);
+        show.apply(Command::Focus(1));
+        let red = || Backdrop { w: 32, h: 18, px: [90, 0, 0, 255].repeat(32 * 18) };
+        show.apply(Command::Done(Done::Backdrop(keys[0], red())));
+        assert_eq!(show.scenery.fade, 1.0, "the focus has moved on");
+        show.apply(Command::Done(Done::Backdrop(keys[1], red())));
+        assert!(show.scenery.step(0.1, false));
+        assert!(show.scenery.step(9.0, false));
+        assert!(!show.scenery.step(0.1, false));
+        assert!(*show.scenery.old == red());
+    }
+
+    #[test]
+    fn missing_artwork_still_draws_a_case() {
+        let mut show = show(320, 180);
+        let mut list = games(1);
+        list[0].cover = Some("data://nope.png".into());
+        list[0].hero = Some("data://nope-wide.jpg".into());
+        show.show(list, 0);
+        let done = made(&show, 0);
+        show.apply(done);
+        assert!(show.stage.has(0));
+        let services = test_services().services;
+        let behind = crate::covers::paint(&show.games[0], 32, 18, &services, &Default::default());
+        assert_eq!(behind.px.len(), 32 * 18 * 4);
+    }
+}
