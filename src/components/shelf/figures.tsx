@@ -1,28 +1,9 @@
-import { Text, useAppInfo, View } from '@prosperokit/react'
+import { Text, View } from '@prosperokit/react'
 import type { Game } from '@/lib/games'
-import { lastPlayed, playTime, type Stats } from '@/lib/stats'
+import { lastPlayed, playTime } from '@/lib/stats'
 import { isTile } from '@/lib/systems'
 
-// The base branch can be built before the console reader lands.
-type Reader = (game: Game) => { stats?: Stats; sample: boolean }
-const readers = import.meta.glob<Reader>('../../lib/use-stats.ts', {
-  eager: true,
-  import: 'useStats',
-})
-const useStats = Object.values(readers)[0] ?? usePreview
-
-function usePreview() {
-  const { platform } = useAppInfo()
-  if (platform === 'ps5') return { sample: false, stats: undefined }
-  return {
-    sample: true,
-    stats: {
-      playSeconds: 48960,
-      lastPlayed: Date.now() - 86400000,
-      trophies: { earned: 18, total: 42, platinum: 0, gold: 1, silver: 5, bronze: 12 },
-    },
-  }
-}
+import { useStats } from '@/lib/use-stats'
 
 export function Figures({ game }: { game: Game }) {
   const { stats, sample } = useStats(game)
