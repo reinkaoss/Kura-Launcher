@@ -33,7 +33,7 @@ function Printed({ game }: { game: Game }) {
       )}
       {/* Darkened, so that white can be read on the palest plastic too. */}
       <View className="flex-1 justify-center overflow-hidden bg-black/50 px-3">
-        <Text className="text-base font-semibold text-white">{game.title}</Text>
+        <Text className="text-base font-normal text-white">{game.title}</Text>
       </View>
     </View>
   )
@@ -80,7 +80,7 @@ export const ResultCard = memo(function ResultCard({
         <>
           <View className="justify-end" style={{ height: tall ? HEIGHT : WIDTH }}>
             <View
-              className="overflow-hidden rounded-sm bg-ps-surface"
+              className="overflow-hidden rounded-md bg-ps-surface"
               style={
                 focused
                   ? { ...size, outlineWidth: 4, outlineColor: '#ffffff', outlineOffset: 4 }
@@ -101,7 +101,7 @@ export const ResultCard = memo(function ResultCard({
             </View>
           </View>
           <View style={{ height: TEXT }}>
-            <Text numberOfLines={1} className="text-sm font-medium text-ps-text">
+            <Text numberOfLines={1} className="text-sm font-normal text-ps-text">
               {game.title}
             </Text>
             <Text numberOfLines={1} className="text-xs text-ps-text-muted">

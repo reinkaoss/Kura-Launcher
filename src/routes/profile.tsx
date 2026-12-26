@@ -45,10 +45,10 @@ function ProfilePage() {
 
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <Text className="text-3xl font-semibold text-ps-text">Profile</Text>
+      <Text className="px-6 text-3xl font-light text-ps-text">Profile</Text>
       <ScrollView className="flex-1" contentContainerStyle={{ gap: 40, paddingBottom: 24 }}>
         <View className="flex-row items-center gap-10 px-6 pt-2">
-          <Avatar profile={profile} size={208} />
+          <Avatar profile={profile} size={192} online />
           <View className="flex-1 gap-2">
             <Text
               testID="profile-name"
@@ -58,7 +58,7 @@ function ProfilePage() {
               {profile.name}
             </Text>
             <Text className="text-base text-ps-text-muted">
-              Only this app shows what you choose here. Your account stays as it is.
+              Your name and avatar only change in this app.
             </Text>
           </View>
         </View>
@@ -80,7 +80,7 @@ function ProfilePage() {
           )}
         />
         <View className="gap-6">
-          <Text className="px-6 text-base font-medium text-ps-text">Picture</Text>
+          <Text className="px-6 text-lg font-light text-ps-text">Avatar</Text>
           <View className="flex-row flex-wrap gap-[21px] px-6">
             <Choice
               testID="avatar-console"
