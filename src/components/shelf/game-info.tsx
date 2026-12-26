@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
 import { Figures } from './figures'
 
-/** The room for a logo. It fills this one way or the other, from the left. */
+/** The room for a logo. Scale to fit without changing its aspect ratio. */
 const LOGO = { width: 540, height: 146 }
 
 /**
@@ -46,8 +46,8 @@ function Logo({ source, title }: { source: string; title: string }) {
 // `numberOfLines` above 1 indents the second line, so the height is what limits these.
 function Title({ children }: { children: string }) {
   return (
-    <View className="max-h-[144px] overflow-hidden">
-      <Text testID="title" className="text-4xl font-light text-ps-text">
+    <View className="w-[640px] max-h-[144px] overflow-hidden">
+      <Text testID="title" className="text-center text-4xl font-light text-ps-text">
         {children}
       </Text>
     </View>
@@ -73,7 +73,7 @@ export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps)
   return (
     <View
       testID="info"
-      className="absolute right-[96px] top-[8px] h-[382px] w-[640px] justify-end gap-5"
+      className="absolute right-[96px] top-[8px] h-[382px] w-[640px] items-center justify-end gap-4"
     >
       {game.logo ? (
         <Logo key={game.logo} source={game.logo} title={game.title} />
@@ -81,7 +81,11 @@ export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps)
         <Title>{game.title}</Title>
       )}
       {details || game.about ? (
-        <Text testID="about" numberOfLines={1} className="text-sm font-normal text-white">
+        <Text
+          testID="about"
+          numberOfLines={1}
+          className="w-[640px] text-center text-sm font-normal text-white"
+        >
           {[details, game.about].filter(Boolean).join('   ·   ')}
         </Text>
       ) : null}

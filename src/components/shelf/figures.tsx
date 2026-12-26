@@ -15,17 +15,19 @@ export function Figures({ game }: { game: Game }) {
   ].filter(([, value]) => value != null)
   if (!entries.length) return null
   return (
-    <View className="flex-row items-center gap-6">
-      {entries.map(([label, value], i) => (
-        <View key={label} className="flex-row items-center gap-6">
-          {i ? <View className="h-[44px] w-[1px] bg-white/30" /> : null}
-          <View>
-            <Text className="text-xs text-white/80">{label}</Text>
-            <Text className="text-base font-normal text-white">{value}</Text>
+    <View className="items-center gap-1">
+      <View className="flex-row items-center">
+        {entries.map(([label, value], i) => (
+          <View key={label} className="flex-row items-center">
+            {i ? <View className="h-[44px] w-[1px] bg-white/30" /> : null}
+            <View className="w-[206px] items-center">
+              <Text className="text-xs text-white/80">{label}</Text>
+              <Text className="text-base font-normal text-white">{value}</Text>
+            </View>
           </View>
-        </View>
-      ))}
-      {sample ? <Text className="text-xs text-white/60">Sample</Text> : null}
+        ))}
+      </View>
+      {sample ? <Text className="text-xs text-white/60">Sample stats</Text> : null}
     </View>
   )
 }

@@ -1,8 +1,8 @@
 import * as native from '@prosperokit/native/client'
 import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/react'
-import { Hint } from '@prosperokit/ui/primitives'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Controls } from '@/components/shelf/controls'
 import {
   cycleSort,
   cycleView,
@@ -171,7 +171,7 @@ function TabsPage() {
         </View>
       </View>
       <View className="flex-row justify-end">
-        <Hint
+        <Controls
           items={
             onReset
               ? [

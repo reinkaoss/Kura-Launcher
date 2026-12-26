@@ -9,9 +9,10 @@ import {
   usePadButton,
   View,
 } from '@prosperokit/react'
-import { Hint, type HintItem } from '@prosperokit/ui/primitives'
+import type { HintItem } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Controls } from '@/components/shelf/controls'
 import { FlatShelf } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
@@ -355,7 +356,7 @@ function ShelfPage() {
         </Pressable>
       </View>
       <View className="h-[96px] flex-row justify-end px-[96px]">
-        <Hint items={mode === 'launching' ? [] : hints} />
+        <Controls items={mode === 'launching' ? [] : hints} />
       </View>
       {mode === 'panel' && game ? (
         <GamePanel
