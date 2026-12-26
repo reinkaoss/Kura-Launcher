@@ -4,6 +4,9 @@ use std::sync::OnceLock;
 
 use crate::math::{V3, v3};
 
+/// More than twice what fills the screen. `src/server/pictures.ts` has the same limit.
+const MOST_ACROSS: u32 = 4096;
+
 /// Straight RGBA8, row major.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bitmap {
@@ -21,11 +24,18 @@ impl Bitmap {
         }
     }
 
-    /// Decodes a PNG or JPEG.
+    /// Decodes a PNG or JPEG. A small file may unpack to gigabytes, and running out of
+    /// memory ends the app, so the size it claims to have is looked at first.
     pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
-        let img = image::load_from_memory(bytes)
-            .map_err(|e| e.to_string())?
-            .to_rgba8();
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MOST_ACROSS);
+        limits.max_image_height = Some(MOST_ACROSS);
+        limits.max_alloc = Some(128 << 20);
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?;
+        reader.limits(limits);
+        let img = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
         let (w, h) = img.dimensions();
         if w == 0 || h == 0 {
             return Err("image is empty".into());
@@ -256,6 +266,18 @@ mod tests {
     use super::*;
 
     const NO: (f32, f32) = (0.0, 0.0);
+
+    #[test]
+    fn a_picture_far_larger_than_the_screen_is_refused() {
+        let png = |w: u32, h: u32| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::GrayImage::new(w, h).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        assert_eq!(Bitmap::decode(&png(4096, 2)).unwrap().w, 4096);
+        assert!(Bitmap::decode(&png(4097, 2)).is_err());
+        assert!(Bitmap::decode(&png(2, 9000)).is_err());
+    }
 
     #[test]
     fn srgb_round_trips() {

@@ -6,6 +6,7 @@ import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
+import { imageType, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'
 /** What was looked for: a file, or `null` when nobody has it. */
@@ -130,21 +131,11 @@ async function download(url: string) {
   return res.status >= 200 && res.status < 300 ? res.body : null
 }
 
-/** JPEG or PNG, the two formats the console can draw. */
-export function imageType(b: Uint8Array): 'jpg' | 'png' | null {
-  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg'
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png'
-  return null
-}
-
-/** A larger picture takes the console too long to read. */
-const MOST_BYTES = 6 << 20
-
 /** The first of these pictures that is there and that the console can draw. */
 async function firstPicture(urls: Iterable<string>): Promise<Found | null> {
   for (const url of urls) {
     const body = await download(url)
-    if (body && body.length <= MOST_BYTES && imageType(body)) return { url, body }
+    if (body && isDrawable(body)) return { url, body }
   }
   return null
 }
@@ -455,7 +446,7 @@ async function readIndex(): Promise<z.infer<typeof indexSchema>> {
 async function keep(name: string, body: Uint8Array): Promise<string> {
   const type = imageType(body)
   if (!type) throw new Error('This picture is not a JPEG or PNG.')
-  if (body.length > MOST_BYTES) throw new Error('This picture is too large for the console.')
+  if (!isDrawable(body)) throw new Error('This picture is too large for the console.')
   await fs.mkdir({ path: FOLDER })
   const path = `${FOLDER}/${name}.${type}`
   await fs.writeFile({ path, data: body })
@@ -563,7 +554,7 @@ export const fetchHero = createServerFn({ method: 'POST' })
           return first ? download(first.url) : null
         })
         .catch(quiet)
-      return body && body.length <= MOST_BYTES && imageType(body) ? body : null
+      return body && isDrawable(body) ? body : null
     }
     const search = async (kind: string, path: (id: number) => string, looks: Look<Found>[]) => {
       const body = await fromGrid(path)

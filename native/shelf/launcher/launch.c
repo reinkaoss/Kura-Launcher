@@ -1,12 +1,15 @@
 /* Starts a game after the shelf has closed.
  *
  * The shelf sends this program to the console's payload loader, then one line
- * over the same connection:  SHELF1 <shelf title id> <game title id>\n
- * It answers "ready\n"; the shelf closes itself; the game starts.
+ * over the same connection:  SHELF2 <shelf title id> <game title id>\n
+ * It answers "ready\n", or "blind\n" when it cannot tell whether the shelf is open.
+ * The shelf says "go\n" and closes itself, and the connection with it; the game
+ * starts. Without a "go" nothing happens: the shelf has given up waiting.
  *
  * Built by build.sh. SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include <dirent.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -64,6 +67,18 @@ static int has_sandbox(const char *title_id) {
   return found;
 }
 
+/* Whether something can be read from the shelf, or it is gone, within `ms`. */
+static int heard(int ms) {
+  struct pollfd p = {.fd = STDIN_FILENO, .events = POLLIN};
+  return poll(&p, 1, ms) > 0;
+}
+
+/* The system closes the connection when the shelf ends, however it ends. */
+static int hung_up(void) {
+  char c;
+  return heard(0) && read(STDIN_FILENO, &c, 1) <= 0;
+}
+
 static const char *reason(uint32_t code) {
   switch (code) {
     case 0x80940031: return "it is not installed";
@@ -82,20 +97,34 @@ int main(void) {
   while (n < sizeof line - 1 && read(STDIN_FILENO, line + n, 1) == 1 && line[n] != '\n') n++;
   line[n] = 0;
   char shelf[16], game[16];
-  if (sscanf(line, "SHELF1 %15s %15s", shelf, game) != 2 || !is_title_id(shelf) ||
+  if (sscanf(line, "SHELF2 %15s %15s", shelf, game) != 2 || !is_title_id(shelf) ||
       !is_title_id(game)) {
     return 1;
   }
 
   sceUserServiceInitialize(0);
   sceLncUtilInitialize();
+  /* The shelf is open now: it is on the other end. When neither sign of that can be
+   * seen, neither can its end. */
+  if (!is_running(shelf) && !has_sandbox(shelf)) {
+    write(STDOUT_FILENO, "blind\n", 6);
+    return 1;
+  }
   if (write(STDOUT_FILENO, "ready\n", 6) != 6) return 1;
+  char go[3];
+  for (n = 0; n < sizeof go; n++) {
+    if (!heard(5000) || read(STDIN_FILENO, go + n, 1) != 1) return 1;
+  }
+  if (memcmp(go, "go\n", 3) != 0) return 1;
 
   /* Starting a mounted game while the shelf is still open can wedge the mount
    * service, so nothing is started until the shelf is gone. */
-  int waited = 0;
-  while ((is_running(shelf) || has_sandbox(shelf)) && waited++ < 300) usleep(100000);
-  if (is_running(shelf)) {
+  int waited = 0, closed = 0;
+  while ((!(closed = closed || hung_up()) || is_running(shelf) || has_sandbox(shelf)) &&
+         waited++ < 300) {
+    usleep(100000);
+  }
+  if (!closed || is_running(shelf)) {
     notify("The shelf did not close, so the game was not started.");
     return 1;
   }

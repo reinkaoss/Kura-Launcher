@@ -23,7 +23,11 @@ type Shelf = typeof native.custom.shelf
 
 function within<T>(call: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms)
+    const late = () => reject(new Error(`no answer in ${ms} ms`))
+    // The time a console spends in rest mode may count. The answer is there soon after.
+    let timer = setTimeout(() => {
+      timer = setTimeout(late, ms / 8)
+    }, ms)
     call.then(
       (value) => {
         clearTimeout(timer)
@@ -62,7 +66,8 @@ export class Stage {
     return () => this.#listeners.delete(listener)
   }
 
-  #fail(why: string, e?: unknown): void {
+  /** Gives the shelf up. `why` completes "The shelf …". */
+  fail(why: string, e?: unknown): void {
     if (this.failed) return
     console.error(`shelf: ${why}`, e ?? '')
     this.failed = why
@@ -74,7 +79,7 @@ export class Stage {
     try {
       return (await within(this.shelf.start(VIEW), this.patience)).uri
     } catch (e) {
-      this.#fail('did not start', e)
+      this.fail('did not start', e)
       throw e
     }
   }
@@ -85,7 +90,7 @@ export class Stage {
   ): void {
     if (this.failed) return
     const run = this.shelf[name] as (a: typeof args) => Promise<void>
-    run(args).catch((e: unknown) => this.#fail(`${name} was refused`, e))
+    run(args).catch((e: unknown) => this.fail(`${name} was refused`, e))
     this.#again = true
     if (!this.#running) void this.#show()
   }
@@ -100,13 +105,13 @@ export class Stage {
             this.shelf.present({ light: this.light }),
             this.patience,
           )
-          if (stalled) this.#fail('stopped drawing')
+          if (stalled) this.fail('stopped drawing')
           // Each call is one frame.
           if (!moving || this.failed) break
         }
       }
     } catch (e) {
-      this.#fail('stopped answering', e)
+      this.fail('stopped answering', e)
     } finally {
       this.#running = false
     }

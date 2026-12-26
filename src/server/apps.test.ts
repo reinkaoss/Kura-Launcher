@@ -39,7 +39,8 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }))
 
-const { fetchAppIcons, iconFile, pngSize, savedIcons, usableIcon } = await import('./apps')
+const { fetchAppIcons, iconFile, savedIcons, usableIcon } = await import('./apps')
+const { pngSize } = await import('./pictures')
 
 function png(width: number, height: number, fill = 0): Uint8Array {
   const b = new Uint8Array(64).fill(fill)

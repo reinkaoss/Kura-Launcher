@@ -27,6 +27,8 @@ const TIMEOUT_MS: u32 = 2500;
 const HUSH: Duration = Duration::from_secs(10);
 /// When a picture that could not be fetched is worth another try.
 pub const RETRY: Duration = Duration::from_secs(20);
+/// A picture takes seconds at most. One that takes longer hangs, and is not waited for.
+const HANGS: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
 pub struct Game {
@@ -67,8 +69,9 @@ fn boxed(spec: &CaseSpec) -> bool {
 
 /// Finished work, by the key of what was asked for.
 pub enum Done {
-    /// `whole`: false when a service on the console did not hand over the cover.
-    Case { key: u64, made: Sprites, whole: bool },
+    /// `whole`: false when a service on the console did not hand over the cover. Then
+    /// there is no picture either when it was only another try.
+    Case { key: u64, made: Option<Sprites>, whole: bool },
     /// `whole`: false when the picture it should have could not be read.
     Backdrop { key: u64, made: Backdrop, whole: bool },
 }
@@ -77,12 +80,20 @@ type Deliver = Arc<dyn Fn(Done) + Send + Sync>;
 
 #[derive(Default)]
 struct Queue {
-    /// Most wanted last.
-    jobs: Vec<Game>,
+    /// Most wanted last. With `true` there is a case already, which only lacks its cover.
+    jobs: Vec<(Game, bool)>,
     busy: HashSet<u64>,
     /// The one picture to put behind the cases; it goes first.
     backdrop: Option<Game>,
     painting: usize,
+    /// When something was last asked for, begun or finished.
+    active: Option<Instant>,
+}
+
+impl Queue {
+    fn touch(&mut self) {
+        self.active = Some(Instant::now());
+    }
 }
 
 /// What the background threads still have to make.
@@ -115,7 +126,8 @@ impl Orders {
 
     pub fn pending(&self) -> bool {
         let q = self.lock();
-        !q.jobs.is_empty() || !q.busy.is_empty() || q.backdrop.is_some() || q.painting > 0
+        let waiting = !q.jobs.is_empty() || !q.busy.is_empty() || q.backdrop.is_some() || q.painting > 0;
+        waiting && q.active.is_none_or(|t| t.elapsed() < HANGS)
     }
 }
 
@@ -169,27 +181,32 @@ impl Covers {
         let mut q = self.orders.lock();
         q.jobs = games
             .filter(|g| !done(&g.key()) && !q.busy.contains(&g.key()))
-            .cloned()
+            .map(|g| (g.clone(), self.made.contains_key(&g.key())))
             .collect();
         q.jobs.reverse();
+        q.touch();
         drop(q);
         self.orders.wake.notify_all();
     }
 
     /// Asks for the picture behind `game`, instead of any asked for before.
     pub fn paint(&self, game: Option<Game>) {
-        self.orders.lock().backdrop = game;
+        let mut q = self.orders.lock();
+        q.backdrop = game;
+        q.touch();
+        drop(q);
         self.orders.wake.notify_all();
     }
 
     /// Keeps a finished case, letting go of the ones used longest ago. False when it
     /// is no better than the one that is there.
-    pub fn store(&mut self, key: u64, made: Sprites, whole: bool) -> bool {
+    pub fn store(&mut self, key: u64, made: Option<Sprites>, whole: bool) -> bool {
         if whole {
             self.poor.remove(&key);
         } else if self.poor.insert(key, Instant::now()).is_some() && self.made.contains_key(&key) {
             return false;
         }
+        let Some(made) = made else { return false };
         self.clock += 1;
         self.made.insert(key, (Arc::new(made), self.clock));
         let mut total: usize = self.made.values().map(|(m, _)| m.bytes()).sum();
@@ -207,7 +224,7 @@ impl Covers {
 
 fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, height: usize) {
     enum Job {
-        Case(Game),
+        Case(Game, bool),
         Backdrop(Game),
     }
     // Draws on this thread only: the screen keeps the other cores.
@@ -218,26 +235,32 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
             loop {
                 if let Some(g) = q.backdrop.take() {
                     q.painting += 1;
+                    q.touch();
                     break Job::Backdrop(g);
                 }
-                if let Some(g) = q.jobs.pop() {
+                if let Some((g, again)) = q.jobs.pop() {
                     q.busy.insert(g.key());
-                    break Job::Case(g);
+                    q.touch();
+                    break Job::Case(g, again);
                 }
                 q = orders.wake.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
         match job {
-            Job::Case(g) => {
+            Job::Case(g, again) => {
                 let key = g.key();
-                let (made, whole) = make(&g, services, &orders.hush, &renderer, height);
+                let (made, whole) = make(&g, again, services, &orders.hush, &renderer, height);
                 deliver(Done::Case { key, made, whole });
-                orders.lock().busy.remove(&key);
+                let mut q = orders.lock();
+                q.busy.remove(&key);
+                q.touch();
             }
             Job::Backdrop(g) => {
                 let (made, whole) = paint(&g, width, height, services, &orders.hush);
                 deliver(Done::Backdrop { key: g.backdrop_key(), made, whole });
-                orders.lock().painting -= 1;
+                let mut q = orders.lock();
+                q.painting -= 1;
+                q.touch();
             }
         }
     }
@@ -261,15 +284,20 @@ pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> 
 
 /// Prints one case and draws it at the two sizes of a screen `height` high. Also
 /// tells whether that is final: a service may hand over the cover another time.
+/// With `again`, nothing is drawn unless it does so now.
 pub fn make(
     g: &Game,
+    again: bool,
     services: &Services,
     hush: &Hush,
     renderer: &Renderer,
     height: usize,
-) -> (Sprites, bool) {
+) -> (Option<Sprites>, bool) {
     let cover = load(g, &g.cover, services, hush);
     let whole = cover.is_some() || !g.cover.as_deref().is_some_and(is_service);
+    if again && !whole {
+        return (None, false);
+    }
     let p = compose(
         &g.spec,
         &Inputs {
@@ -291,7 +319,7 @@ pub fn make(
         accent: p.accent,
     }
     .marked(height);
-    (made, whole)
+    (Some(made), whole)
 }
 
 fn is_service(uri: &str) -> bool {
@@ -407,11 +435,11 @@ mod tests {
         let mut c = covers();
         c.hold((0..6).collect());
         for key in 0..6 {
-            c.store(key, big(), true);
+            c.store(key, Some(big()), true);
         }
         assert_eq!(c.made.len(), 6, "more than the limit, but all of it is in use");
         c.hold([4, 5].into());
-        c.store(6, big(), true);
+        c.store(6, Some(big()), true);
         assert!([4, 5, 6].iter().all(|k| c.made.contains_key(k)));
         assert!(c.made.len() <= 4);
     }
@@ -419,11 +447,22 @@ mod tests {
     #[test]
     fn a_cover_that_could_not_be_fetched_is_tried_again_later() {
         let mut c = covers();
-        assert!(c.store(1, Sprites::default(), false));
-        assert!(!c.store(1, Sprites::default(), false), "no better than the first");
+        assert!(c.store(1, Some(Sprites::default()), false));
+        assert!(!c.store(1, None, false), "nothing better came of it");
         assert!(c.poor.contains_key(&1));
-        assert!(c.store(1, big(), true));
+        assert!(c.store(1, Some(big()), true));
         assert!(c.poor.is_empty());
+    }
+
+    #[test]
+    fn a_picture_that_hangs_is_not_waited_for() {
+        let orders = Orders::default();
+        assert!(!orders.pending());
+        orders.lock().painting = 1;
+        orders.lock().touch();
+        assert!(orders.pending());
+        orders.lock().active = Instant::now().checked_sub(HANGS);
+        assert!(!orders.pending());
     }
 
     #[test]

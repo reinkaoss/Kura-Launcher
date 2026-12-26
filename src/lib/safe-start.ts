@@ -1,6 +1,7 @@
 import { useAppInfo } from '@prosperokit/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { beginStart, endStart } from '@/server/start'
+import { stage } from './stage'
 
 /**
  * How long after its start the 3D shelf counts as working. Its first picture takes
@@ -38,6 +39,25 @@ export function useStarting(): boolean {
   return useSyncExternalStore(subscribe, () => marked)
 }
 
+async function until(done: () => boolean): Promise<void> {
+  // Whoever starts the shelf does so in the same breath as whoever asks this.
+  await new Promise((next) => setTimeout(next, 0))
+  if (done()) return
+  await new Promise<void>((resolve) => {
+    const stop = subscribe(() => {
+      if (!done()) return
+      stop()
+      resolve()
+    })
+  })
+}
+
+/** Resolves once the marker is there, or none is needed: nothing may be asked before it. */
+export const startMarked = () => until(() => state !== 'asking')
+
+/** Resolves once the marker is gone again: when `useStarting` is false. */
+export const startProven = () => until(() => !marked)
+
 /** Call before closing the app on purpose, so that it is not taken for a crash. */
 export function startIsOver(): Promise<void> {
   return state === 'clear' ? endStart() : Promise.resolve()
@@ -51,6 +71,9 @@ export function startIsOver(): Promise<void> {
  *
  * Only on the console: a preview is closed and reloaded all the time, and cannot
  * take the computer down with it.
+ *
+ * Without an answer about the marker there is no safeguard, so the shelf is given up
+ * for this session.
  *
  * Returns whether the 3D shelf may be started now.
  */
@@ -68,7 +91,8 @@ export function useSafeStart(wanted: boolean, onCrashed: () => void): boolean {
       state = next
       for (const listener of waiting) listener()
     }
-    const late = setTimeout(() => settle('clear'), PATIENCE_MS)
+    const unsafe = () => stage.fail('could not be started safely')
+    const late = setTimeout(unsafe, PATIENCE_MS)
     beginStart().then(
       ({ crashed }) => {
         if (crashed) {
@@ -83,8 +107,10 @@ export function useSafeStart(wanted: boolean, onCrashed: () => void): boolean {
         setTimeout(() => void endStart().finally(() => setMarked(false)), PROVEN_MS)
       },
       () => {
+        unsafe()
         settle('clear')
-        setMarked(false)
+        // It may have been left all the same.
+        void endStart().finally(() => setMarked(false))
       },
     )
   }, [wanted, guarded])

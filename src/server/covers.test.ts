@@ -54,7 +54,6 @@ vi.mock('@tanstack/react-start', () => ({
 const {
   fetchHero,
   fetchScan,
-  imageType,
   resetSources,
   savedCovers,
   savedHeroes,
@@ -62,6 +61,7 @@ const {
   saveCover,
   searchCovers,
 } = await import('./covers')
+const { imageType } = await import('./pictures')
 const jpg = new Uint8Array([0xff, 0xd8, 1])
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
 
@@ -425,6 +425,13 @@ describe('covers', () => {
     huge.set(png)
     web.set('https://x/huge.png', huge)
     const data = { id: 'n64:a', url: 'https://x/huge.png' }
+    await expect(saveCover({ data })).rejects.toThrow('too large')
+    // A small file that unpacks to 1.6 gigabytes.
+    const bomb = new Uint8Array(64)
+    bomb.set(png)
+    new DataView(bomb.buffer).setUint32(16, 20000)
+    new DataView(bomb.buffer).setUint32(20, 20000)
+    web.set('https://x/huge.png', bomb)
     await expect(saveCover({ data })).rejects.toThrow('too large')
   })
 

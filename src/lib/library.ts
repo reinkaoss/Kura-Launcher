@@ -18,7 +18,7 @@ import { findAppArt, findArt, LISTED } from './collection'
 import { buildGames, type Edit, type Edits, type Game, mergeEdit } from './games'
 import { isSettled } from './heroes'
 import { useLookUps } from './look-ups'
-import { useStarting } from './safe-start'
+import { startMarked, startProven, useStarting } from './safe-start'
 import { defaultSettings, type Settings } from './settings'
 import { isTile, type SystemId } from './systems'
 
@@ -111,6 +111,9 @@ function useConsole(showApps: boolean) {
     enabled: shelf !== undefined,
     gcTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
+      // The answer may take seconds, and the start of the 3D shelf is marked in the same
+      // queue. With a list from last time there is no hurry.
+      await (shelf?.installed.length ? startProven() : startMarked())
       const installed = await fetchInstalled().catch(() => null)
       if (installed) change(client, () => ({ installed }))
       if (installed) return 'console'
@@ -122,6 +125,7 @@ function useConsole(showApps: boolean) {
     enabled: list.isFetched && showApps && platform === 'ps5',
     gcTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
+      await startProven()
       const icons = await fetchAppIcons()
       change(client, () => ({ icons }))
       return true

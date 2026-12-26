@@ -6,7 +6,9 @@ const server = {
   beginStart: vi.fn<() => Promise<{ crashed: boolean }>>(),
   endStart: vi.fn<() => Promise<void>>(),
 }
+const stage = { fail: vi.fn() }
 vi.mock('@/server/start', () => server)
+vi.mock('./stage', () => ({ stage }))
 
 const crashed = vi.fn()
 let allowed: boolean
@@ -64,11 +66,38 @@ describe('useSafeStart', () => {
     expect([allowed, starting]).toEqual([false, false])
   })
 
-  it('goes on when the marker cannot be kept', async () => {
+  it('starts no 3D without the marker, and lets everything else go on', async () => {
     server.beginStart.mockImplementation(() => Promise.reject(new Error('storage')))
     await open()
     await wait()
-    expect([allowed, starting]).toEqual([true, false])
+    expect(stage.fail).toHaveBeenCalledWith('could not be started safely')
+    expect(starting).toBe(false)
+
+    close()
+    stage.fail.mockClear()
+    server.beginStart.mockImplementation(() => new Promise(() => {}))
+    await open()
+    await wait(2900)
+    expect(stage.fail).not.toHaveBeenCalled()
+    await wait(200)
+    expect(stage.fail).toHaveBeenCalledTimes(1)
+    expect(allowed).toBe(false)
+  })
+
+  it('tells when the marker is there, and when it is gone', async () => {
+    let answer = (_: { crashed: boolean }) => {}
+    server.beginStart.mockImplementation(() => new Promise((done) => (answer = done)))
+    await open()
+    const told: string[] = []
+    void hooks.startMarked().then(() => told.push('marked'))
+    void hooks.startProven().then(() => told.push('proven'))
+    await wait(1000)
+    expect(told).toEqual([])
+    answer({ crashed: false })
+    await wait()
+    expect(told).toEqual(['marked'])
+    await wait(2000)
+    expect(told).toEqual(['marked', 'proven'])
   })
 
   it('leaves no marker in the preview, which is closed all the time', async () => {
