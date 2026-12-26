@@ -41,7 +41,12 @@ function TabsPage() {
 
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <Text className="text-3xl font-semibold text-ps-text">Tab names</Text>
+      <View className="gap-2 px-6">
+        <Text className="text-3xl font-light text-ps-text">Tab names</Text>
+        <Text className="text-sm text-ps-text-muted">
+          Select a tab to rename it. Leave the name blank to restore its original name.
+        </Text>
+      </View>
       <SettingsList
         items={[
           ...shelvesOf(games).map((id, i) => {

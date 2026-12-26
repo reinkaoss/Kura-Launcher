@@ -1,6 +1,6 @@
 import * as native from '@prosperokit/native/client'
 import { FocusScope, type NativeHandle, ScrollView, Text, View } from '@prosperokit/react'
-import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
+import { Hint, Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { Eye, EyeOff, Gamepad2, Image as ImageIcon, Pencil, Play, RotateCcw } from 'lucide'
 import { type RefObject, useEffect, useRef, useState } from 'react'
@@ -50,10 +50,10 @@ export function GamePanel(props: GamePanelProps) {
       <FocusScope
         key={page}
         {...focus}
-        className="absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-ps-bg-elevated px-10 py-12"
+        className="absolute bottom-0 right-0 top-0 w-[720px] gap-8 bg-ps-bg-elevated px-10 py-[56px]"
       >
-        <View className="gap-1 px-5">
-          <Text className="text-sm font-medium text-ps-text-muted">
+        <View className="gap-2 px-5">
+          <Text className="text-base font-normal text-ps-text-muted">
             {page === 'system'
               ? 'Which system is this game from?'
               : page === 'cover'
@@ -62,11 +62,16 @@ export function GamePanel(props: GamePanelProps) {
                   ? 'PlayStation app'
                   : system(game.system).name}
           </Text>
-          <Text className="text-2xl font-semibold text-ps-text">{game.title}</Text>
+          <Text numberOfLines={1} className="text-2xl font-light text-ps-text">
+            {game.title}
+          </Text>
         </View>
         {page === 'menu' ? <Menu {...props} from={from} onPage={setPage} /> : null}
         {page === 'system' ? <Systems {...props} onDone={back} /> : null}
         {page === 'cover' ? <Covers {...props} onDone={back} /> : null}
+        <View className="flex-row justify-end px-5">
+          <Hint />
+        </View>
       </FocusScope>
     </Overlay>
   )
