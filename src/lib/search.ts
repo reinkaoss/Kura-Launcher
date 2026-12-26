@@ -8,14 +8,19 @@ const DIGITS = new Map(ROMAN.map((numeral, i) => [numeral, String(i + 1)]))
 
 const digits = (word: string) => DIGITS.get(word) ?? word
 const joined = (words: string[]) => words.join('')
+/** Each word, also run together with the next: "Spider-Man" may be typed as one. */
+const paired = (words: string[]) =>
+  words.flatMap((word, i) => [word, joined(words.slice(i, i + 2))])
 
 /** How well a title fits; a lower number stands further to the front. */
 const EXACT = 0
-const PREFIX = 1
-const WORD_PREFIX = 2
-const SUBSTRING = 3
-const SYSTEM = 4
-const NONE = 5
+/** The same but for how its number is written: "Mega Man X" is not "Mega Man 10". */
+const RENUMBERED = 1
+const PREFIX = 2
+const WORD_PREFIX = 3
+const SUBSTRING = 4
+const SYSTEM = 5
+const NONE = 6
 
 /** Whether a word of the title, or the number it stands for, begins with a typed one. */
 const begins = (typed: string, word: string) =>
@@ -40,13 +45,14 @@ const resembles = (typed: string, word: string) =>
 /** Both are words without articles. Spaces do not count: "spiderman" is "Spider-Man". */
 function rankTitle(typed: string[], title: string[]): number {
   const run = joined(typed)
+  if (joined(title) === run) return EXACT
   const numbered = title.map(digits)
   const wanted = typed.map(digits)
-  if (joined(numbered) === joined(wanted)) return EXACT
+  if (joined(numbered) === joined(wanted)) return RENUMBERED
   if (joined(title).startsWith(run) || wanted.every((w, i) => w === numbered[i])) return PREFIX
   if (
     title.some((_, i) => joined(title.slice(i)).startsWith(run)) ||
-    typed.every((t) => title.some((word) => begins(t, word)))
+    typed.every((t) => paired(title).some((word) => begins(t, word)))
   ) {
     return WORD_PREFIX
   }
@@ -54,7 +60,8 @@ function rankTitle(typed: string[], title: string[]): number {
   return run.length > 1 && title.join(' ').includes(typed.join(' ')) ? SUBSTRING : NONE
 }
 
-const namesOf = (id: SystemId) => [id, system(id).short, system(id).name]
+/** With what its boxes say: a Vita is a "PS Vita" there. */
+const namesOf = (id: SystemId) => [id, system(id).short, system(id).name, system(id).case.label]
 
 /**
  * The systems a text names: "ps4" is one of them, "switch" is both. Only when it
@@ -96,7 +103,9 @@ export function searchGames(games: Game[], text: string): Game[] {
 
   const withSystem = known.map(({ game, title }) => ({
     game,
-    words: [...title, ...namesOf(game.system).flatMap((name) => titleKey(name).split(' '))],
+    words: [title, ...namesOf(game.system).map((name) => titleKey(name).split(' '))].flatMap(
+      paired,
+    ),
   }))
   const near = (same: typeof begins) =>
     withSystem

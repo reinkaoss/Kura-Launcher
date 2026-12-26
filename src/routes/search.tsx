@@ -1,11 +1,20 @@
 import * as native from '@prosperokit/native/client'
-import { FlatList, type NativeHandle, Pressable, ScrollView, Text, View } from '@prosperokit/react'
+import {
+  FlatList,
+  type NativeEvent,
+  type NativeHandle,
+  Pressable,
+  type ScrollPayload,
+  ScrollView,
+  Text,
+  View,
+} from '@prosperokit/react'
 import { Hint, UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { Search, X } from 'lucide'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { cardHeight, ResultCard } from '@/components/shelf/result-card'
+import { cardHeight, type GridFocus, ResultCard } from '@/components/shelf/result-card'
 import { shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game, ShelfId } from '@/lib/games'
@@ -20,6 +29,8 @@ export const Route = createFileRoute('/search')({ component: SearchPage })
 /** Cards beside each other: as many as fit between the edges of the page. */
 const COLUMNS = 8
 const ROW_GAP = 32
+/** Above the first row, for the outline of a card in focus. */
+const GRID_TOP = 20
 const TEXT_LENGTH = 60
 
 function rowsOf(games: Game[]): Game[][] {
@@ -31,6 +42,8 @@ function rowsOf(games: Game[]): Game[][] {
 /** Whether a row has a box in it, and not only apps, which are lower. */
 const isTall = (row: Game[]) => row.some((game) => !isTile(game.system))
 const rowHeight = (row: Game[]) => cardHeight(isTall(row)) + ROW_GAP
+/** How far out of sight the focus may be: with the d-pad it is ahead of the list for a moment. */
+const LEASH = cardHeight(true) + ROW_GAP
 
 interface ChipProps {
   label: string
@@ -108,6 +121,24 @@ function SearchPage() {
     [found, chosen],
   )
   const rows = useMemo(() => rowsOf(shown), [shown])
+
+  const [grid] = useState<GridFocus>(() => ({ row: 0, leads: new Map() }))
+  /**
+   * The right stick moves the list and leaves the focus where it was. A card far from
+   * the screen is not drawn any more, and the focus would jump to the search field. So
+   * it is brought along before that, to the first row that is whole on the screen.
+   */
+  const follow = ({ nativeEvent: { y, viewportH } }: NativeEvent<ScrollPayload>) => {
+    let top = GRID_TOP
+    const tops = rows.map((row) => {
+      const at = top
+      top += rowHeight(row)
+      return at
+    })
+    const at = tops[grid.row] ?? y
+    if (at + rowHeight(rows[grid.row] ?? []) > y - LEASH && at < y + viewportH + LEASH) return
+    grid.leads.get(tops.findIndex((t) => t >= y))?.focus()
+  }
 
   const ask = useCallback(async (initial: string) => {
     try {
@@ -238,13 +269,20 @@ function SearchPage() {
             getItemLayout={(_, index) => ({ length: rowHeight(rows[index] ?? []), offset: 0 })}
             initialNumToRender={3}
             windowSize={3}
-            contentContainerStyle={{ paddingHorizontal: 96, paddingTop: 20, paddingBottom: 16 }}
+            onScroll={follow}
+            contentContainerStyle={{
+              paddingHorizontal: 96,
+              paddingTop: GRID_TOP,
+              paddingBottom: 16,
+            }}
             renderItem={({ item: row, index }) => (
               <View className="flex-row gap-8" style={{ height: rowHeight(row) }}>
                 {row.map((game, i) => (
                   <ResultCard
                     key={game.id}
                     game={game}
+                    grid={grid}
+                    row={index}
                     tall={isTall(row)}
                     above={index === 0 ? entry : undefined}
                     first={i === 0}

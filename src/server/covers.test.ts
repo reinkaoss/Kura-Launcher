@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ART_SOURCES } from '../lib/heroes'
 
 const files = new Map<string, string | Uint8Array>()
 const web = new Map<string, Uint8Array | string>()
@@ -6,6 +7,10 @@ const asked: string[] = []
 let online = true
 /** Hosts that do not answer, as on a console that blocks them. */
 const blocked: string[] = []
+/** Hosts that never answer: each question takes as long as it is given. */
+const silent: string[] = []
+const waits: number[] = []
+let now = 0
 
 vi.mock('@prosperokit/native/server', () => ({
   fs: {
@@ -17,8 +22,13 @@ vi.mock('@prosperokit/native/server', () => ({
     mkdir: async () => {},
   },
   http: {
-    request: async ({ url }: { url: string }) => {
+    request: async ({ url, timeoutMs = 0 }: { url: string; timeoutMs?: number }) => {
       asked.push(url)
+      waits.push(timeoutMs)
+      if (silent.some((host) => url.includes(host))) {
+        now += timeoutMs
+        throw new Error('timed out')
+      }
       if (!online || blocked.some((host) => url.includes(host))) throw new Error('offline')
       const hit = [...web].find(([part]) => decodeURIComponent(url).includes(part))?.[1]
       const body = typeof hit === 'string' ? new TextEncoder().encode(hit) : hit
@@ -37,8 +47,17 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }))
 
-const { fetchHero, fetchScan, imageType, readFound, resetSources, saveCover, searchCovers } =
-  await import('./covers')
+const {
+  fetchHero,
+  fetchScan,
+  imageType,
+  resetSources,
+  savedCovers,
+  savedHeroes,
+  savedOutdated,
+  saveCover,
+  searchCovers,
+} = await import('./covers')
 const jpg = new Uint8Array([0xff, 0xd8, 1])
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
 
@@ -48,7 +67,14 @@ beforeEach(() => {
   asked.length = 0
   online = true
   blocked.length = 0
+  silent.length = 0
+  waits.length = 0
+  now = 1_000_000
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
   resetSources()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 const INDEX = 'data://covers.json'
@@ -62,6 +88,11 @@ const product = (name: string, console: string, art: string, kinds = [10, 12, 13
   playable_platform: [console],
   images: kinds.map((type) => ({ type, url: `${SONY}/${art}-${type}.png` })),
 })
+/** The page of a product, with the pictures it names among everything else. */
+const productPage = (id: string, pictures: Record<string, string>) => {
+  const media = Object.entries(pictures).map(([role, url]) => ({ role, type: 'IMAGE', url }))
+  web.set(`en-gb/product/${id}`, `<html><script>${JSON.stringify({ media })}</script></html>`)
+}
 const playStation = (title: string, ...links: unknown[]) =>
   web.set(`tumbler/GB/en/999/${title}?`, JSON.stringify({ links }))
 
@@ -102,14 +133,22 @@ describe('covers', () => {
       file: 'data://covers/ps5-elden-ring-hero.jpg',
       logo: null,
       keyed: false,
-      sources: 2,
+      sources: ART_SOURCES,
     })
-    expect(await searchCovers({ data: game })).toMatchObject([{ source: 'Steam' }])
+    expect(await searchCovers({ data: game })).toMatchObject([
+      { source: 'Box scan' },
+      { source: 'Steam' },
+    ])
   })
 
   it('falls back when SteamGridDB refuses the key', async () => {
     const data = { system: 'ps5', title: 'Refused', key: 'bad' } as const
-    expect(await fetchHero({ data })).toEqual({ file: null, logo: null, keyed: true, sources: 2 })
+    expect(await fetchHero({ data })).toEqual({
+      file: null,
+      logo: null,
+      keyed: true,
+      sources: ART_SOURCES,
+    })
     // Not asked again now, but once more after the key was put right.
     expect(saved('data://heroes.json')).toHaveProperty('ps5-refused.keyed', false)
   })
@@ -123,7 +162,7 @@ describe('covers', () => {
       file: 'data://covers/pc-elden-ring-hero.jpg',
       logo: 'data://covers/pc-elden-ring-logo.png',
       keyed: false,
-      sources: 2,
+      sources: ART_SOURCES,
     }
     expect(await fetchHero({ data })).toEqual(hero)
     expect(saved('data://heroes.json')).toEqual({ 'pc-elden-ring': hero })
@@ -135,7 +174,7 @@ describe('covers', () => {
     files.set('data://heroes.json', JSON.stringify({ 'pc-elden-ring': { file, keyed: false } }))
     web.set('term=Elden Ring', '{"items":[{"id":1,"name":"ELDEN RING"}]}')
     const data = { system: 'pc', title: 'Elden Ring', key: '' } as const
-    const hero = { file, logo: null, keyed: false, sources: 2 }
+    const hero = { file, logo: null, keyed: false, sources: ART_SOURCES }
     expect(await fetchHero({ data })).toEqual(hero)
     expect(askedOf('library_hero')).toHaveLength(0)
     expect(askedOf('logo.png')).toHaveLength(1)
@@ -150,7 +189,7 @@ describe('covers', () => {
     const data = { system: 'ps5', title: 'Astro Bot', key: '' } as const
     expect(await fetchScan({ data })).toBe('data://covers/ps5-astro-bot.jpg')
     expect(saved(INDEX)).toEqual({
-      '#sources': '2',
+      '#sources': String(ART_SOURCES),
       'ps5-astro-bot': 'data://covers/ps5-astro-bot.jpg',
     })
     expect(await fetchHero({ data })).toMatchObject({
@@ -160,6 +199,7 @@ describe('covers', () => {
     expect(askedOf('tumbler')).toHaveLength(1)
     expect(askedOf(SONY)).toHaveLength(0)
     expect(await searchCovers({ data })).toEqual([
+      expect.objectContaining({ source: 'Box scan' }),
       {
         url: `${SMALLER}/astro-10.png?w=600`,
         preview: `${SMALLER}/astro-10.png?w=300`,
@@ -228,7 +268,7 @@ describe('covers', () => {
     const mario = 'data://covers/n64-super-mario-64.png'
     const old = { 'n64-super-mario-64': mario, 'ps5-astro-bot': null, 'ps5-no-such-game': null }
     files.set(INDEX, JSON.stringify(old))
-    expect(await readFound()).toEqual({ 'n64-super-mario-64': mario })
+    expect(await savedCovers()).toEqual({ 'n64-super-mario-64': mario })
     expect(await fetchScan({ data: { system: 'n64', title: 'Super Mario 64' } })).toBe(mario)
     expect(asked).toHaveLength(0)
 
@@ -237,14 +277,14 @@ describe('covers', () => {
     const astro = 'data://covers/ps5-astro-bot.jpg'
     expect(await fetchScan({ data: { system: 'ps5', title: 'Astro Bot' } })).toBe(astro)
     expect(saved(INDEX)).toEqual({
-      '#sources': '2',
+      '#sources': String(ART_SOURCES),
       'n64-super-mario-64': mario,
       'ps5-astro-bot': astro,
     })
 
     // Misses made with this list of sources stay.
     expect(await fetchScan({ data: { system: 'ps5', title: 'No Such Game' } })).toBeNull()
-    expect(await readFound()).toMatchObject({ 'ps5-no-such-game': null })
+    expect(await savedCovers()).toMatchObject({ 'ps5-no-such-game': null })
     const before = asked.length
     await fetchScan({ data: { system: 'ps5', title: 'No Such Game' } })
     expect(asked).toHaveLength(before)
@@ -260,7 +300,7 @@ describe('covers', () => {
       file: null,
       logo: null,
       keyed: false,
-      sources: 2,
+      sources: ART_SOURCES,
     })
     expect(askedOf('store.playstation.com')).toHaveLength(1)
     expect(askedOf('storesearch')).toHaveLength(2)
@@ -271,7 +311,12 @@ describe('covers', () => {
     web.set('apps/7/logo.png', png)
     resetSources()
     const logo = 'data://covers/ps5-blocked-two-logo.png'
-    expect(await fetchHero({ data: two })).toEqual({ file: null, logo, keyed: false, sources: 2 })
+    expect(await fetchHero({ data: two })).toEqual({
+      file: null,
+      logo,
+      keyed: false,
+      sources: ART_SOURCES,
+    })
     expect(saved('data://heroes.json')).toEqual({
       'ps5-blocked-two': { file: null, logo, keyed: false, sources: 0 },
     })
@@ -291,6 +336,145 @@ describe('covers', () => {
     expect(await fetchHero({ data })).toMatchObject({ file: null, keyed: true })
     expect(files.size).toBe(0)
     await expect(fetchHero({ data: { ...data, key: '' } })).rejects.toThrow('offline')
+  })
+
+  it('takes a scan of the printed box first, under any spelling of the title', async () => {
+    web.set('/red-dead-redemption-ii--', jpg)
+    web.set('term=Red Dead Redemption 2', '{"items":[{"id":1,"name":"Red Dead Redemption 2"}]}')
+    web.set('apps/1/library_600x900', jpg)
+    const data = { system: 'ps4', title: 'Red Dead Redemption 2', key: '' } as const
+    expect(await fetchScan({ data })).toBe('data://covers/ps4-red-dead-redemption-2--box.jpg')
+    expect(asked).toHaveLength(1)
+    // Tied to one commit, so that the picture stays what it was.
+    expect(asked[0]).toMatch(/^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[0-9a-f]{40}\//)
+    const choices = await searchCovers({ data })
+    expect(choices.map((choice) => choice.source)).toEqual(['Box scan', 'Steam'])
+  })
+
+  it('never takes the box of another game, or of another system', async () => {
+    const boxes = async (system: 'ps5' | 'ps4' | 'switch2', title: string) =>
+      (await searchCovers({ data: { system, title, key: '' } })).map((c) => c.url.split('/').at(-2))
+    expect(await boxes('ps5', 'Spider-Man')).toEqual([])
+    expect(await boxes('switch2', 'Astro Bot')).toEqual([])
+    expect(await boxes('ps5', "Marvel's Spider-Man 2")).toEqual([
+      expect.stringMatching(/^marvels-spider-man-2--/),
+    ])
+    expect(await boxes('ps4', 'Spider-Man')).toEqual([
+      expect.stringMatching(/^marvels-spider-man--/),
+    ])
+  })
+
+  it('replaces an older cover with a box scan, and keeps it until then', async () => {
+    const old = 'data://covers/ps5-astro-bot.jpg'
+    const other = 'data://covers/ps5-no-such-game.jpg'
+    const index = { '#sources': '2', 'ps5-astro-bot': old, 'ps5-no-such-game': other }
+    files.set(INDEX, JSON.stringify(index))
+    files.set(old, jpg)
+    const data = { system: 'ps5', title: 'Astro Bot' } as const
+
+    blocked.push('raw.githubusercontent.com')
+    expect(await savedOutdated()).toEqual(['ps5-astro-bot'])
+    expect(asked).toHaveLength(0)
+    expect(await fetchScan({ data })).toBe(old)
+    expect(asked).toHaveLength(1)
+    expect(await savedCovers()).toHaveProperty('ps5-astro-bot', old)
+    expect(await savedOutdated()).toEqual(['ps5-astro-bot'])
+
+    // The next time the app is started.
+    resetSources()
+    blocked.length = 0
+    web.set('/astro-bot--', jpg)
+    const scan = 'data://covers/ps5-astro-bot--box.jpg'
+    expect(await fetchScan({ data })).toBe(scan)
+    expect(await savedCovers()).toEqual({ 'ps5-astro-bot': scan, 'ps5-no-such-game': other })
+    expect(files.has(old)).toBe(true)
+    expect(await savedOutdated()).toEqual([])
+    const before = asked.length
+    expect(await fetchScan({ data })).toBe(scan)
+    expect(asked).toHaveLength(before)
+  })
+
+  it("takes the wide picture and logo from the game's own page, asked once", async () => {
+    playStation(
+      'Marvels Spider-Man 2',
+      { ...product('Marvel’s Spider-Man 2', 'PS4™', 'old'), id: 'EP1-OLD' },
+      { ...product('Marvel’s Spider-Man 2', 'PS5', 'new', [10]), id: 'EP1-NEW' },
+    )
+    const image = 'https://image.api.playstation.com/vulcan/ap'
+    productPage('EP1-NEW', {
+      MASTER: `${image}/master.png`,
+      GAMEHUB_COVER_ART: `${image}/hub.jpg`,
+      LOGO: `${image}/logo.png`,
+    })
+    web.set(`${image}/hub.jpg?w=1920`, jpg)
+    web.set(`${image}/logo.png?w=720`, png)
+    const data = { system: 'ps5', title: "Marvel's Spider-Man 2", key: '' } as const
+    expect(await fetchHero({ data })).toEqual({
+      file: 'data://covers/ps5-marvels-spider-man-2-hero.jpg',
+      logo: 'data://covers/ps5-marvels-spider-man-2-logo.png',
+      keyed: false,
+      sources: ART_SOURCES,
+    })
+    expect(Object.keys(await savedHeroes())).toEqual(['ps5-marvels-spider-man-2'])
+    // The search, the page and the two pictures.
+    expect(asked).toHaveLength(4)
+  })
+
+  it("falls back to the store's search when a product page cannot be read", async () => {
+    playStation('Bloodborne', { ...product('Bloodborne™', 'PS4™', 'blood'), id: 'EP1-BLOOD' })
+    web.set(`${SMALLER}/blood-12.png?w=1280`, jpg)
+    blocked.push('/en-gb/product/')
+    const data = { system: 'ps4', title: 'Bloodborne', key: '' } as const
+    expect(await fetchHero({ data })).toMatchObject({
+      file: 'data://covers/ps4-bloodborne-hero.jpg',
+      logo: null,
+    })
+    // The logo is asked for again next time.
+    expect(await savedHeroes()).toMatchObject({ 'ps4-bloodborne': { sources: 0 } })
+    expect(askedOf('/product/')).toHaveLength(1)
+  })
+
+  it("takes Nintendo's wide picture, a JPEG when there is one, and nothing too large", async () => {
+    const nintendo = (title: string, wide: Record<string, string>) => {
+      const docs = [{ title, system_names_txt: ['Nintendo Switch 2'], ...wide }]
+      web.set(`select?q=${title}&`, JSON.stringify({ response: { docs } }))
+    }
+    nintendo('Mario Kart World', {
+      image_url_h16x9_s: 'https://n.test/16x9_image500w.png',
+      image_url_h2x1_s: '//n.test/2x1_image500w.jpg',
+    })
+    web.set('https://n.test/16x9_image1600w.png', png)
+    web.set('https://n.test/2x1_image1600w.jpg', jpg)
+    const kart = { system: 'switch2', title: 'Mario Kart World', key: '' } as const
+    expect(await fetchHero({ data: kart })).toMatchObject({
+      file: 'data://covers/switch2-mario-kart-world-hero.jpg',
+    })
+    expect(askedOf('16x9')).toHaveLength(0)
+
+    nintendo('Huge Game', { image_url_h16x9_s: 'https://n.test/huge_image500w.png' })
+    const huge = new Uint8Array((6 << 20) + 1)
+    huge.set(png)
+    web.set('https://n.test/huge_image1600w.png', huge)
+    const data = { system: 'switch2', title: 'Huge Game', key: '' } as const
+    expect(await fetchHero({ data })).toMatchObject({ file: null })
+    expect(askedOf('huge_image1600w')).toHaveLength(1)
+  })
+
+  it('gives up after ten seconds, and asks for the rest another time', async () => {
+    silent.push('raw.githubusercontent.com', 'steampowered.com', 'playstation.com')
+    const start = now
+    const data = { system: 'ps4', title: 'Slow Game' } as const
+    await expect(fetchScan({ data })).rejects.toThrow('offline')
+    expect(waits).toEqual([4000, 4000, 2000])
+    expect(now - start).toBe(10_000)
+    expect(files.size).toBe(0)
+
+    // The shop only ran out of time, so it is asked again; the others are left alone.
+    silent.length = 0
+    playStation('Slow Game', product('Slow Game', 'PS4', 'slow'))
+    web.set(`${SMALLER}/slow-10.png?w=600`, jpg)
+    expect(await fetchScan({ data })).toBe('data://covers/ps4-slow-game.jpg')
+    expect(askedOf('storesearch')).toHaveLength(1)
   })
 
   it('refuses to save anything that is not a picture', async () => {

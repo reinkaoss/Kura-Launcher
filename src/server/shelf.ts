@@ -1,0 +1,39 @@
+import { createServerFn } from '@tanstack/react-start'
+import type { Edits, Installed } from '../lib/games'
+import type { Heroes } from '../lib/heroes'
+import type { Settings } from '../lib/settings'
+import { type AppIcons, savedIcons } from './apps'
+import { savedInstalled } from './console'
+import { savedCovers, savedHeroes, savedOutdated } from './covers'
+import { savedEdits, savedSettings } from './settings'
+
+/** All that the shelf is made of. */
+export interface Shelf {
+  settings: Settings
+  edits: Edits
+  installed: Installed[]
+  /** Covers looked for online, by artwork name; `null` when there is none. */
+  found: Record<string, string | null>
+  /** Covers in `found` that a scan of the printed box can replace, by artwork name. */
+  outdated: string[]
+  heroes: Heroes
+  icons: AppIcons
+}
+
+/**
+ * Everything the shelf needs to open, in one call and from the app's own files
+ * only. The console answers one call at a time, so nothing here may wait for
+ * another program or for the network.
+ */
+export const readShelf = createServerFn({ method: 'GET' }).handler(async (): Promise<Shelf> => {
+  const [settings, edits, installed, found, outdated, heroes, icons] = await Promise.all([
+    savedSettings(),
+    savedEdits(),
+    savedInstalled(),
+    savedCovers(),
+    savedOutdated(),
+    savedHeroes(),
+    savedIcons(),
+  ])
+  return { settings, edits, installed, found, outdated, heroes, icons }
+})

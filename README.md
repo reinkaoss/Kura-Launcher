@@ -27,13 +27,22 @@ system's box, and still starts with ✕. _Undo my changes_ puts back what was de
   newer (port 10101). Without it the shelf shows the list from last time, and `games.json`.
 - To start games: a payload loader (port 9021), or websrv (port 8080).
 
-**Artwork** is looked up once per game and kept on the console. Covers: libretro's box scans, then
-Steam, then the PlayStation Store (PS5 and PS4 games) or Nintendo's site (Nintendo systems). Wide
-pictures and logos: SteamGridDB when there is a key in Settings, then Steam, then the PlayStation
-Store. A game without a wide picture gets a background in the colour of its cover; one without a
-cover gets a printed title. Game titles are sent to those sites to search for them. A site that
+**Artwork** is looked up once per game and kept on the console. Covers: scans of
+the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam, then the
+PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
+of the box; one you chose yourself never is. Wide pictures and logos: SteamGridDB when there is a
+key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam. A
+game without a wide picture gets a background made from its cover; one without a cover gets a
+printed title. One look-up takes ten seconds at most. Game titles are sent to those sites to search for them. A site that
 cannot be reached (many consoles block Sony's addresses) is left alone until the app is started
 again, and what it might have had is asked for then.
+
+**Starting up** needs nothing but the app's own files: the shelf opens with the games from last time,
+and the console is asked what is installed after that. If the saved settings cannot be read within
+three seconds, the shelf opens flat, because 3D may have been switched off for a reason.
+
+**Play time, last played and trophies** come from the console's own files through websrv. PS5 games
+only for trophies. In the desktop window the figures are made up.
 
 **Media** is the tab for what is not a game. Anything installed whose title ID is not a retail
 game's (`PPSA…`, `CUSA…` and the like) goes there as a square tile with its own icon: homebrew,
@@ -69,6 +78,7 @@ pnpm build:ps5                 # dist/ps5/<TITLE_ID>/ and dist/ps5/<TITLE_ID>.zi
 pnpm deploy                    # FTP upload to /data/homebrew/<TITLE_ID> (pass the console IP or set ps5.host)
 pnpm preview                   # production build in the desktop host
 pnpm art                       # optional: bundles artwork for games.json (SGDB_KEY, TGDB_KEY, custom/)
+node scripts/box-scans.mjs     # optional: renews the list of box scans (titles and paths only)
 pnpm test && pnpm test:native  # TypeScript and Rust tests
 pnpm lint && pnpm typecheck
 ```
@@ -82,18 +92,19 @@ the window has no console to ask, so every listed game counts as installed.
 
 ## Layout
 
-| Path                     | What                                                                      |
-| ------------------------ | ------------------------------------------------------------------------- |
-| `src/routes/`            | the shelf, Settings and Tab names                                         |
-| `src/components/shelf/`  | tabs, the game's name and buttons, the Options panel, the flat shelf      |
-| `src/lib/systems.ts`     | every system: box size, colours, label. Add new ones here                 |
-| `src/lib/apps.ts`        | what comes with the console, and where its icons are                      |
-| `src/lib/games.ts`       | what is on the shelf: installed games, `games.json`, and your changes     |
-| `src/server/`            | installed games, artwork and saved settings; runs on the console          |
-| `native/shelf/render/`   | draws each case once in 3D; `cargo run --release --example shots` to look |
-| `native/shelf/src/`      | the render thread, the threads that draw cases, and starting games        |
-| `native/shelf/launcher/` | the small payload that starts a game; `build.sh` rebuilds it              |
-| `prosperokit.config.ts`  | app name, title ID, icon, PS5 host                                        |
+| Path                        | What                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `src/routes/`               | the shelf, Settings and Tab names                                                            |
+| `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                         |
+| `src/lib/systems.ts`        | every system: box size, colours, label. Add new ones here                                    |
+| `src/lib/apps.ts`           | what comes with the console, and where its icons are                                         |
+| `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                        |
+| `src/server/`               | installed games, artwork and saved settings; runs on the console                             |
+| `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository, as their terms are unknown |
+| `native/shelf/render/`      | draws each case once in 3D; `cargo run --release --example shots` to look                    |
+| `native/shelf/src/`         | the render thread, the threads that draw cases, and starting games                           |
+| `native/shelf/launcher/`    | the small payload that starts a game; `build.sh` rebuilds it                                 |
+| `prosperokit.config.ts`     | app name, title ID, icon, PS5 host                                                           |
 
 Set a unique `titleId` in `prosperokit.config.ts` before sharing builds: two titles with the same
 ID overwrite each other on the console.

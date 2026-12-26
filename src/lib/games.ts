@@ -130,7 +130,8 @@ export function buildGames({
     return {
       id,
       title,
-      about: list.get(key(system, title))?.about ?? '',
+      // Also under its own name: a game that was renamed keeps its line.
+      about: (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about ?? '',
       system,
       cover: cover ?? auto,
       hero: art(`${file}-hero`) ?? heroes[file]?.file ?? undefined,
@@ -148,7 +149,7 @@ export function buildGames({
 
   const games = installed.map((g) => {
     const game = make(g.titleId, g.name, g.system, { icon: g.icon, starts: true })
-    onConsole.add(key(game.system, game.title))
+    onConsole.add(key(game.system, game.title)).add(key(g.system, g.name))
     return game
   })
   for (const [k, g] of list) {

@@ -39,8 +39,24 @@ function Printed({ game }: { game: Game }) {
   )
 }
 
+/** What the cards of one grid tell the page, so that it can keep the focus in sight. */
+export interface GridFocus {
+  /** The row with the focus. */
+  row: number
+  /** The first card of every row that is drawn. */
+  leads: Map<number, NativeHandle>
+}
+
+/**
+ * Covers that could not be drawn. The engine says so once, however often a picture
+ * is asked for again, and a card far from the screen is taken away and made anew.
+ */
+const broken = new Set<string>()
+
 interface ResultCardProps {
   game: Game
+  grid: GridFocus
+  row: number
   /** Whether a box stands in the same row: an app then stands on the line the boxes stand on. */
   tall: boolean
   /** Where Up goes, when that is not the row above. */
@@ -54,6 +70,8 @@ interface ResultCardProps {
 /** One game found: its cover, its title and its system. Remembered, as a list draws it often. */
 export const ResultCard = memo(function ResultCard({
   game,
+  grid,
+  row,
   tall,
   above,
   first,
@@ -61,17 +79,25 @@ export const ResultCard = memo(function ResultCard({
   onChoose,
 }: ResultCardProps) {
   const self = useRef<NativeHandle>(null)
-  const [broken, setBroken] = useState<string>()
+  const [, setFailed] = useState<string>()
   const { name, short } = system(game.system)
   const tile = isTile(game.system)
   const size = { width: WIDTH, height: tile ? WIDTH : HEIGHT }
   return (
     <Pressable
-      ref={self}
+      ref={(handle) => {
+        self.current = handle
+        if (!first) return
+        if (handle) grid.leads.set(row, handle)
+        else grid.leads.delete(row)
+      }}
       testID={`result-${game.id}`}
       nextFocusUp={above}
       nextFocusLeft={first ? self : undefined}
       nextFocusRight={last ? self : undefined}
+      onFocus={() => {
+        grid.row = row
+      }}
       onPress={() => onChoose(game)}
       className="transition-all duration-150 focus:scale-[1.05]"
       style={{ width: WIDTH, height: cardHeight(tall), gap: GAP }}
@@ -87,13 +113,16 @@ export const ResultCard = memo(function ResultCard({
                   : size
               }
             >
-              {game.cover && game.cover !== broken ? (
+              {game.cover && !broken.has(game.cover) ? (
                 <Image
                   key={game.cover}
                   source={game.cover}
                   resizeMode="cover"
                   style={size}
-                  onError={() => setBroken(game.cover)}
+                  onError={() => {
+                    if (game.cover) broken.add(game.cover)
+                    setFailed(game.cover)
+                  }}
                 />
               ) : (
                 <Printed game={game} />

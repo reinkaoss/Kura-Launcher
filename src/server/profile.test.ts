@@ -11,6 +11,11 @@ let full = false
 vi.mock('@prosperokit/native/server', () => ({
   fs: {
     exists: async ({ path }: { path: string }) => files.has(path),
+    stat: async ({ path }: { path: string }) => {
+      const file = files.get(path)
+      if (file === undefined) throw new Error('no such file')
+      return { isDir: false, size: file.length, mtimeMs: 0 }
+    },
     readFile: async ({ path }: { path: string }) => files.get(path),
     writeFile: async ({ path, data }: { path: string; data: string | Uint8Array }) => {
       if (full) throw new Error('no space left')
@@ -180,6 +185,15 @@ describe('profile', () => {
     expect(await readProfile()).toEqual({ name: 'Anna', avatar: undefined })
     expect((await fetch(ANNA))?.avatar).toBe(saved)
     expect(files.has(saved)).toBe(true)
+  })
+
+  it('writes a picture again whose file was cut short', async () => {
+    web.set(NAME, text('Anna'))
+    web.set(PICTURE, png(440, 440))
+    const saved = (await fetch(ANNA))?.avatar ?? ''
+    files.set(saved, new Uint8Array(0))
+    expect((await fetch(ANNA))?.avatar).toBe(saved)
+    expect(files.get(saved)).toEqual(png(440, 440))
   })
 
   it('shows the name although nothing can be saved', async () => {

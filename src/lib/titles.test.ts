@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { archiveTitle, artName, compareTitles, displayTitle, sameGame, titleKey } from './titles'
+import {
+  archiveTitle,
+  artName,
+  compareTitles,
+  displayTitle,
+  gameKey,
+  sameGame,
+  titleKey,
+} from './titles'
 
 describe('titles', () => {
   it('reads and writes archive names', () => {
@@ -23,6 +31,16 @@ describe('titles', () => {
     expect(sameGame('The Last of Us™ Part II Remastered', 'The Last of Us Part II')).toBe(true)
     expect(sameGame('ELDEN RING NIGHTREIGN', 'Elden Ring')).toBe(false)
     expect(sameGame('Ghost of Tsushima: Legends (Unlock)', 'Ghost of Tsushima')).toBe(false)
+  })
+
+  it('reads Roman numerals as numbers, except where they are a name', () => {
+    expect(sameGame('Red Dead Redemption II', 'Red Dead Redemption 2')).toBe(true)
+    expect(sameGame('FINAL FANTASY 16', 'Final Fantasy XVI')).toBe(true)
+    expect(sameGame('Mega Man X', 'Mega Man 10')).toBe(false)
+    expect(sameGame("Marvel's Spider-Man 2", "Marvel's Spider-Man")).toBe(false)
+    expect(gameKey('V Rising')).toBe('v rising')
+    // Saved artwork keeps its name.
+    expect(artName('ps4', 'The Last of Us Part II')).toBe('ps4-last-of-us-part-ii')
   })
 
   it('sorts without articles and with real numbers', () => {

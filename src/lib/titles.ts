@@ -29,13 +29,35 @@ export function titleKey(title: string): string {
     .trim()
 }
 
+/** `X` is left alone: Mega Man X is not Mega Man 10. */
+const ROMAN = [
+  ...['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', '', 'xi', 'xii', 'xiii', 'xiv'],
+  ...['xv', 'xvi', 'xvii', 'xviii', 'xix', 'xx'],
+]
+
+/**
+ * Like `titleKey`, and also the same for `"Red Dead Redemption II"` and `"Red Dead
+ * Redemption 2"`. Only for comparing: saved artwork is named by `titleKey`.
+ */
+export function gameKey(title: string): string {
+  return titleKey(title).replace(/(?<= )[ivx]+(?= |$)/g, (numeral) => {
+    const at = ROMAN.indexOf(numeral)
+    return at < 0 ? numeral : String(at + 1)
+  })
+}
+
 const EDITION =
   / (directors cut|remastered|definitive edition|complete edition|game of year edition|goty edition|enhanced edition|hd)$/
 
+/** The key of the game that `key` is a later edition of; `key` itself when it is none. */
+export function withoutEdition(key: string): string {
+  return key.replace(EDITION, '')
+}
+
 /** Whether a store's name means this game, possibly in a later edition. */
 export function sameGame(storeName: string, title: string): boolean {
-  const [a, b] = [titleKey(storeName), titleKey(title)]
-  return a === b || a.replace(EDITION, '') === b
+  const [a, b] = [gameKey(storeName), gameKey(title)]
+  return a === b || withoutEdition(a) === b
 }
 
 /** File name for a game's artwork; also used by `scripts/fetch-art.mjs`. */

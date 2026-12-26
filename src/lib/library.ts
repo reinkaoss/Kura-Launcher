@@ -1,26 +1,60 @@
 import { useAppInfo } from '@prosperokit/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/components/ui/toast'
-import { fetchAppIcons, readAppIcons } from '@/server/apps'
-import { readInstalled } from '@/server/console'
-import { fetchHero, fetchScan, readFound, readHeroes } from '@/server/covers'
-import { readEdits, readSettings, writeEdits, writeSettings } from '@/server/settings'
+import { fetchAppIcons } from '@/server/apps'
+import { fetchInstalled } from '@/server/console'
+import { fetchHero, fetchScan } from '@/server/covers'
+import { writeEdits, writeSettings } from '@/server/settings'
+import { readShelf, type Shelf } from '@/server/shelf'
 import { STOCK_APPS } from './apps'
 import { findAppArt, findArt, LISTED } from './collection'
 import { buildGames, type Edit, type Edits, type Game, mergeEdit } from './games'
-import { type Heroes, isSettled } from './heroes'
+import { isSettled } from './heroes'
 import { defaultSettings, type Settings } from './settings'
 import { isTile, type SystemId } from './systems'
 
-const SETTINGS = ['settings']
-const EDITS = ['edits']
-const FOUND = ['found']
-const HEROES = ['heroes']
-const ICONS = ['app-icons']
+/** Read once: from then on this copy is the newest, and the files follow it. */
+const SHELF = queryOptions({
+  queryKey: ['shelf'],
+  queryFn: () => readShelf(),
+  gcTime: Number.POSITIVE_INFINITY,
+})
 
-// The console is asked for its icons once each time the app is started.
-let iconsAsked = false
+/** How long the shelf may take to open before it does so with what there is. */
+const PATIENCE_MS = 3000
+
+/**
+ * Until the saved settings are known, no 3D code may run: it may be switched
+ * off because it took the console down.
+ */
+const UNKNOWN: Settings = { ...defaultSettings, cases3d: false }
+
+function change(client: QueryClient, next: (shelf: Shelf) => Partial<Shelf>) {
+  client.setQueryData(SHELF.queryKey, (old) => old && { ...old, ...next(old) })
+}
+
+/** What is saved. Waits for it to be read, so that nothing is written over unseen. */
+async function saved(client: QueryClient): Promise<Shelf> {
+  return client.getQueryData(SHELF.queryKey) ?? (await client.ensureQueryData(SHELF))
+}
+
+/** True once `done` has taken too long. */
+function useOverdue(done: boolean): boolean {
+  const [overdue, setOverdue] = useState(false)
+  useEffect(() => {
+    if (done) return
+    const timer = setTimeout(() => setOverdue(true), PATIENCE_MS)
+    return () => clearTimeout(timer)
+  }, [done])
+  return overdue
+}
 
 function notSaved(error: Error) {
   toast({ title: 'Not saved', description: error.message, variant: 'destructive' })
@@ -28,7 +62,8 @@ function notSaved(error: Error) {
 
 export function useSettings() {
   const client = useQueryClient()
-  const { data, isFetched } = useQuery({ queryKey: SETTINGS, queryFn: () => readSettings() })
+  const { data, isFetched } = useQuery(SHELF)
+  const overdue = useOverdue(isFetched)
   const { mutateAsync } = useMutation({
     mutationFn: (next: Settings) => writeSettings({ data: next }),
     scope: { id: 'settings' },
@@ -37,73 +72,103 @@ export function useSettings() {
   const update = useCallback(
     /** Resolves once it is saved, or could not be, which is told on screen. */
     async (patch: Partial<Settings>): Promise<void> => {
-      const next = { ...(client.getQueryData<Settings>(SETTINGS) ?? defaultSettings), ...patch }
-      client.setQueryData(SETTINGS, next)
-      await mutateAsync(next).catch(() => {})
-      // Another key may find what the last one could not.
-      if ('steamGridDbKey' in patch) await client.invalidateQueries({ queryKey: HEROES })
+      if (!client.getQueryData(SHELF.queryKey)) {
+        const error = await saved(client).then(
+          () => null,
+          (e: Error) => e,
+        )
+        if (error) return notSaved(error)
+      }
+      change(client, ({ settings, heroes }) => ({
+        settings: { ...settings, ...patch },
+        // Another key may find what the last one could not.
+        ...('steamGridDbKey' in patch && {
+          heroes: Object.fromEntries(
+            Object.entries(heroes).map(([name, hero]) => [name, { ...hero, keyed: false }]),
+          ),
+        }),
+      }))
+      const { settings } = await saved(client)
+      await mutateAsync(settings).catch(() => {})
     },
     [client, mutateAsync],
   )
-  return { settings: data ?? defaultSettings, ready: isFetched, update }
+  return { settings: data?.settings ?? UNKNOWN, ready: isFetched || overdue, update }
+}
+
+/**
+ * Asks the console what is installed and for its own icons, once each time the
+ * app is started, and only when the shelf is open: either may take seconds.
+ */
+function useConsole(showApps: boolean) {
+  const client = useQueryClient()
+  const { platform } = useAppInfo()
+  const { data: shelf } = useQuery(SHELF)
+  const list = useQuery({
+    queryKey: ['console', 'games'],
+    enabled: shelf !== undefined,
+    gcTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const installed = await fetchInstalled().catch(() => null)
+      if (installed) change(client, () => ({ installed }))
+      if (installed) return 'console'
+      return (await saved(client)).installed.length ? 'saved' : 'nowhere'
+    },
+  })
+  useQuery({
+    queryKey: ['console', 'icons'],
+    enabled: list.isFetched && showApps && platform === 'ps5',
+    gcTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const icons = await fetchAppIcons()
+      change(client, () => ({ icons }))
+      return true
+    },
+  })
+  return { from: list.data, asked: list.isFetched }
 }
 
 /** The games on the shelf, and the one way to change them. */
 export function useLibrary() {
   const client = useQueryClient()
-  const { settings, ready: settingsReady, update } = useSettings()
-  const installed = useQuery({ queryKey: ['installed'], queryFn: () => readInstalled() })
-  const edits = useQuery({ queryKey: EDITS, queryFn: () => readEdits() })
-  const found = useQuery({ queryKey: FOUND, queryFn: () => readFound() })
-  const heroes = useQuery({ queryKey: HEROES, queryFn: () => readHeroes() })
-  const icons = useQuery({ queryKey: ICONS, queryFn: () => readAppIcons() })
-  const ready =
-    settingsReady &&
-    installed.isFetched &&
-    edits.isFetched &&
-    found.isFetched &&
-    heroes.isFetched &&
-    icons.isFetched
-
+  const { settings, update } = useSettings()
   const { showCollection, showHidden, showApps } = settings
+  const { data: shelf, isFetched } = useQuery(SHELF)
+  const { from, asked } = useConsole(showApps)
+  // With no list from last time, the console's answer is worth a short wait.
+  const complete = isFetched && (asked || !shelf || shelf.installed.length > 0)
+  const overdue = useOverdue(complete)
+  const ready = complete || overdue
+
+  const { installed, icons, edits, found, heroes, outdated } = shelf ?? {}
   const sources = useMemo(
     () => ({
-      installed: installed.data?.games ?? [],
+      installed: installed ?? [],
+      listed: LISTED,
       stock: showApps
         ? STOCK_APPS.map(({ id, name, art, starts }) => ({
             id,
             name,
             starts,
-            icon: icons.data?.[id] ?? findAppArt(art),
+            icon: icons?.[id] ?? findAppArt(art),
           }))
         : [],
-      edits: edits.data ?? {},
+      edits: edits ?? {},
       art: findArt,
-      found: found.data,
-      heroes: heroes.data,
+      found,
+      heroes,
     }),
-    [installed.data, icons.data, edits.data, found.data, heroes.data, showApps],
+    [installed, icons, edits, found, heroes, showApps],
   )
   const games = useMemo(
     () =>
       ready
-        ? buildGames({ ...sources, listed: showCollection ? LISTED : [] }).filter(
-            (g) => showHidden || !g.hidden,
+        ? buildGames(sources).filter(
+            (g) => (showCollection || g.installed || g.stock) && (showHidden || !g.hidden),
           )
         : [],
     [ready, sources, showCollection, showHidden],
   )
-
-  // The drawings stand in until the console's own icons have been read.
-  const { platform } = useAppInfo()
-  useEffect(() => {
-    if (!ready || !showApps || platform !== 'ps5' || iconsAsked) return
-    iconsAsked = true
-    fetchAppIcons().then(
-      (next) => client.setQueryData(ICONS, next),
-      (e: unknown) => console.warn('apps: icons not read', e),
-    )
-  }, [ready, showApps, platform, client])
 
   const { mutate } = useMutation({
     mutationFn: (next: Edits) => writeEdits({ data: next }),
@@ -111,10 +176,16 @@ export function useLibrary() {
     onError: notSaved,
   })
   const edit = useCallback(
-    (game: Game, change: Edit) => {
-      const next = mergeEdit(client.getQueryData<Edits>(EDITS) ?? {}, game, change)
-      client.setQueryData(EDITS, next)
-      mutate(next)
+    (game: Game, patch: Edit) => {
+      const apply = () => {
+        const shelf = client.getQueryData(SHELF.queryKey)
+        if (!shelf) return false
+        const next = mergeEdit(shelf.edits, game, patch)
+        change(client, () => ({ edits: next }))
+        mutate(next)
+        return true
+      }
+      if (!apply()) saved(client).then(apply, notSaved)
     },
     [client, mutate],
   )
@@ -124,35 +195,38 @@ export function useLibrary() {
     (game: Game, id: SystemId): Game =>
       buildGames({
         ...sources,
-        listed: LISTED,
         edits: mergeEdit(sources.edits, game, { system: id }),
       }).find((g) => g.id === game.id) ?? game,
     [sources],
   )
 
-  // Looks for missing box scans, one at a time. Stops for this session when offline.
+  // Looks for box scans, one at a time. Stops for this session when offline.
   const looking = useRef(false)
   const offline = useRef(false)
   useEffect(() => {
-    if (!ready || looking.current || offline.current) return
-    const known = found.data ?? {}
-    const next = games.find((g) => g.scan && known[g.art] === undefined)
+    if (!asked || !found || !outdated || looking.current || offline.current) return
+    const next = games.find(
+      (g) => g.scan && (found[g.art] === undefined || outdated.includes(g.art)),
+    )
     if (!next) return
     const name = next.art
     looking.current = true
     fetchScan({ data: { system: next.system, title: next.title } }).then(
       (file) => {
         looking.current = false
-        client.setQueryData(FOUND, (old: typeof known = {}) => ({ ...old, [name]: file }))
+        change(client, (old) => ({
+          found: { ...old.found, [name]: file },
+          outdated: old.outdated.filter((n) => n !== name),
+        }))
       },
       () => {
         looking.current = false
         offline.current = true
       },
     )
-  }, [ready, games, found.data, client])
+  }, [asked, games, found, outdated, client])
 
-  return { games, ready, from: installed.data?.from, settings, update, edit, preview }
+  return { games, ready, from, settings, update, edit, preview }
 }
 
 /** How long a game must stay in focus before its wide picture is looked for. */
@@ -166,12 +240,12 @@ export function useHero(game: Game | undefined, key: string) {
   useEffect(() => {
     // Nobody has key art of a settings screen.
     if (!art || !system || isTile(system) || !title || offline.current) return
-    const known = client.getQueryData<Heroes>(HEROES)?.[art]
+    const known = client.getQueryData(SHELF.queryKey)?.heroes[art]
     if (known && isSettled(known, key)) return
     const timer = setTimeout(() => {
       fetchHero({ data: { system, title, key } }).then(
         (found) => {
-          client.setQueryData(HEROES, (old: Heroes = {}) => ({ ...old, [art]: found }))
+          change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
         },
         () => {
           offline.current = true

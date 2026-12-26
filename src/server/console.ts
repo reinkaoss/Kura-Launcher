@@ -24,14 +24,13 @@ const reply = z.object({
   ),
 })
 
-export interface InstalledList {
-  games: Installed[]
-  /** `saved`: the list from last time, because the console did not answer. */
-  from: 'console' | 'saved' | 'nowhere'
-}
+/** The games the console listed last time. */
+export const savedInstalled = () => readJson(CACHE, z.array(installedSchema), [])
 
-export const readInstalled = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<InstalledList> => {
+/** Asks the console for its games and saves the list; `null` when it does not answer. */
+export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
+  async (): Promise<Installed[] | null> => {
+    let games: Installed[]
     try {
       const res = await http.request({
         url: `${SHADOWMOUNT}/games`,
@@ -42,7 +41,7 @@ export const readInstalled = createServerFn({ method: 'GET' }).handler(
       })
       const list = reply.parse(JSON.parse(new TextDecoder().decode(res.body)))
       const { titleId: own } = await system.info()
-      const games = list.games
+      games = list.games
         .filter((g) => g.installed && g.title_id !== own)
         .map((g) => ({
           titleId: g.title_id,
@@ -50,11 +49,11 @@ export const readInstalled = createServerFn({ method: 'GET' }).handler(
           system: systemOf(g.title_id, g.platform),
           icon: `${SHADOWMOUNT}/games/icon?title_id=${encodeURIComponent(g.title_id)}`,
         }))
-      await writeJson(CACHE, games)
-      return { games, from: 'console' }
     } catch {
-      const games = await readJson(CACHE, z.array(installedSchema), [])
-      return { games, from: games.length ? 'saved' : 'nowhere' }
+      return null
     }
+    // A full disk must not hide the games: the list is right, only not kept.
+    await writeJson(CACHE, games).catch((e) => console.warn('console: list not saved', e))
+    return games
   },
 )
