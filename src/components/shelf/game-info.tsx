@@ -8,10 +8,21 @@ import { Figures } from './figures'
 /** The room for a logo. It fills this one way or the other, from the left. */
 const LOGO = { width: 540, height: 146 }
 
+/**
+ * The size each logo is drawn at, or null for one that cannot be read. Kept here
+ * because a picture reports that it has loaded only the first time: a logo shown
+ * again, after another view or page, would wait for that report for ever.
+ */
+const sizes = new Map<string, typeof LOGO | null>()
+
 function Logo({ source, title }: { source: string; title: string }) {
-  const [size, setSize] = useState<typeof LOGO>()
-  const [broken, setBroken] = useState(false)
-  if (broken) return <Title>{title}</Title>
+  const [, redraw] = useState(0)
+  const size = sizes.get(source)
+  const know = (known: typeof LOGO | null) => {
+    sizes.set(source, known)
+    redraw((n) => n + 1)
+  }
+  if (size === null) return <Title>{title}</Title>
   return (
     <View>
       <Image
@@ -23,9 +34,9 @@ function Logo({ source, title }: { source: string; title: string }) {
             LOGO.width / Math.max(1, e.width),
             LOGO.height / Math.max(1, e.height),
           )
-          setSize({ width: e.width * scale, height: e.height * scale })
+          know({ width: e.width * scale, height: e.height * scale })
         }}
-        onError={() => setBroken(true)}
+        onError={() => know(null)}
         style={{ ...(size ?? LOGO), opacity: size ? 1 : 0 }}
       />
     </View>
