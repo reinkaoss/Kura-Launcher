@@ -25,8 +25,8 @@ const CACHE_BYTES: usize = 96 << 20;
 const TIMEOUT_MS: u32 = 2500;
 /// A service that did not answer in time is left alone for this long.
 const HUSH: Duration = Duration::from_secs(10);
-/// When a cover that could not be fetched is worth another try.
-const RETRY: Duration = Duration::from_secs(20);
+/// When a picture that could not be fetched is worth another try.
+pub const RETRY: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
 pub struct Game {
@@ -52,7 +52,7 @@ impl Game {
         let mut h = DefaultHasher::new();
         match (&self.hero, &self.cover) {
             (Some(hero), _) => ("hero", hero).hash(&mut h),
-            (None, Some(cover)) => ("cover", cover).hash(&mut h),
+            (None, Some(cover)) => ("cover", cover, boxed(&self.spec)).hash(&mut h),
             // Only the colours of the system are left.
             (None, None) => format!("{:?}{:?}", self.spec.band_color, self.spec.plastic).hash(&mut h),
         }
@@ -60,11 +60,17 @@ impl Game {
     }
 }
 
+/// Not a built-in app, whose square tile has neither a label nor a band.
+fn boxed(spec: &CaseSpec) -> bool {
+    !spec.label.is_empty() || spec.band > 0.0
+}
+
 /// Finished work, by the key of what was asked for.
 pub enum Done {
     /// `whole`: false when a service on the console did not hand over the cover.
     Case { key: u64, made: Sprites, whole: bool },
-    Backdrop(u64, Backdrop),
+    /// `whole`: false when the picture it should have could not be read.
+    Backdrop { key: u64, made: Backdrop, whole: bool },
 }
 
 type Deliver = Arc<dyn Fn(Done) + Send + Sync>;
@@ -229,20 +235,28 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
                 orders.lock().busy.remove(&key);
             }
             Job::Backdrop(g) => {
-                deliver(Done::Backdrop(g.backdrop_key(), paint(&g, width, height, services, &orders.hush)));
+                let (made, whole) = paint(&g, width, height, services, &orders.hush);
+                deliver(Done::Backdrop { key: g.backdrop_key(), made, whole });
                 orders.lock().painting -= 1;
             }
         }
     }
 }
 
-/// Wide key art as it is; without it, the gradient in the colour of the cover.
-pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> Backdrop {
+/// Wide key art as it is; without it, the cover out of focus. An app's icon says
+/// little when it is blurred: it only gives the gradient its colour. Also tells
+/// whether that is final: what could not be read may be there another time.
+pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> (Backdrop, bool) {
     if let Some(hero) = load(g, &g.hero, services, hush) {
-        return Backdrop::picture(w, h, &hero);
+        return (Backdrop::picture(w, h, &hero), true);
     }
     let cover = load(g, &g.cover, services, hush);
-    Backdrop::tinted(w, h, accent(&g.spec, cover.as_ref()))
+    let whole = g.hero.is_none() && (cover.is_some() || !g.cover.as_deref().is_some_and(is_service));
+    let made = match cover {
+        Some(cover) if boxed(&g.spec) => Backdrop::blurred(w, h, &cover),
+        cover => Backdrop::tinted(w, h, accent(&g.spec, cover.as_ref())),
+    };
+    (made, whole)
 }
 
 /// Prints one case and draws it at the two sizes of a screen `height` high. Also
@@ -275,7 +289,8 @@ pub fn make(
         small: draw(renderer, &g.spec, &art, small, 0.0),
         large: draw(renderer, &g.spec, &art, large, 1.0),
         accent: p.accent,
-    };
+    }
+    .marked(height);
     (made, whole)
 }
 
@@ -343,6 +358,48 @@ mod tests {
         let mut made = Sprites::default();
         made.large.case.px = vec![0; CACHE_BYTES / 4];
         made
+    }
+
+    #[test]
+    fn the_picture_behind_is_painted_again_when_something_better_arrives() {
+        let spec = CaseSpec {
+            kind: shelf_render::format::Kind::Keep,
+            w: 135.0,
+            h: 170.0,
+            d: 14.0,
+            lip: 3.0,
+            hinge: 1.2,
+            bevel: 0.9,
+            radius: 3.5,
+            spine_radius: 1.6,
+            plastic: Default::default(),
+            band: 18.0,
+            band_at: shelf_render::format::Band::Top,
+            band_color: Default::default(),
+            band_end: Default::default(),
+            rule: Default::default(),
+            centred: false,
+            ink: Default::default(),
+            label: "PS5".into(),
+        };
+        let tile = CaseSpec { band: 0.0, label: String::new(), ..spec.clone() };
+        assert!(boxed(&spec) && !boxed(&tile));
+        let game = |spec: &CaseSpec, cover: Option<&str>, hero: Option<&str>| Game {
+            id: "a".into(),
+            spec: Arc::new(spec.clone()),
+            title: "A".into(),
+            cover: cover.map(String::from),
+            hero: hero.map(String::from),
+        };
+        let keys = [
+            game(&spec, None, None),
+            game(&spec, Some("c.jpg"), None),
+            // The same picture on a tile only gives a colour.
+            game(&tile, Some("c.jpg"), None),
+            game(&spec, Some("c.jpg"), Some("wide.jpg")),
+        ]
+        .map(|g| g.backdrop_key());
+        assert_eq!(HashSet::from(keys).len(), 4);
     }
 
     #[test]

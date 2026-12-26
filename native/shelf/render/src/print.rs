@@ -18,6 +18,12 @@ static SEMI: &[u8] = include_bytes!("../assets/Inter-SemiBold.ttf");
 /// the largest size a case is shown at.
 const DPMM: f32 = 4.0;
 const SPINE_DPMM: f32 = 7.0;
+/// How far a scan's shape may be off the printed sheet's: scans of real boxes are
+/// within 0.03, and a digital 2:3 cover is 0.062 off a DVD case at the closest.
+const SCAN: f32 = 0.05;
+/// Art is cropped to fill the cover when at least this much of it is kept. Square
+/// art keeps 0.61 on the narrowest case.
+const KEPT: f32 = 0.5;
 /// Spines narrower than this, in millimetres, carry no text.
 const SPINE_TEXT: f32 = 9.0;
 
@@ -71,7 +77,7 @@ fn size((w, h): (f32, f32), dpmm: f32) -> (u32, u32) {
 /// is a scan with its own header strip.
 fn is_scan(b: &Bitmap, ratio: f32) -> bool {
     let r = b.w as f32 / b.h as f32;
-    (r / ratio - 1.0).abs() < 0.07
+    (r / ratio - 1.0).abs() < SCAN
 }
 
 fn front(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
@@ -212,14 +218,14 @@ fn spine(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
     out
 }
 
-/// Draws `art` into `area`: cropped when little is lost, otherwise whole over a
-/// blurred copy of itself.
+/// Draws `art` into `area`, edge to edge. Only a shape far from it, such as a wide
+/// banner, is shown whole over a blurred copy of itself.
 fn place(out: &mut Bitmap, art: &Bitmap, area: (i32, i32, u32, u32)) {
     let (x, y, w, h) = area;
     let ratio = w as f32 / h as f32;
     let own = art.w as f32 / art.h as f32;
     let kept = (own / ratio).min(ratio / own);
-    if kept > 0.72 {
+    if kept >= KEPT {
         blit(out, &scaled(art, crop_to(art, ratio), w, h), x, y);
         return;
     }
@@ -539,6 +545,57 @@ mod tests {
         let band = encode(spec.band_color);
         assert_eq!(p.front.get(p.front.w - 3, 3)[..3], band);
         assert!(p.front.get(10, p.front.h - 10)[0].abs_diff(200) < 4);
+    }
+
+    /// The boxes of `src/lib/systems.ts`: Blu-ray, Switch and DVD.
+    fn boxes() -> [CaseSpec; 3] {
+        let of = |w, h| CaseSpec { w, h, lip: 3.0, hinge: 1.2, band: 18.0, ..keep() };
+        [of(135.0, 170.0), of(105.0, 170.0), of(135.0, 190.0)]
+    }
+
+    #[test]
+    fn scans_of_real_boxes_are_told_from_store_art() {
+        let [blu_ray, switch, dvd] = boxes();
+        let sized = |(w, h)| Bitmap::new(w, h, [200, 10, 10, 255]);
+        let playstation = [(779, 1000), (788, 1000), (799, 1000), (801, 1000), (803, 1000), (645, 800), (659, 826)];
+        for (spec, scans) in [(&blu_ray, &playstation[..]), (&switch, &[(610, 1000), (612, 1000), (614, 1000)])] {
+            for size in scans {
+                let scan = sized(*size);
+                assert!(is_scan(&scan, spec.front_ratio()), "{size:?}");
+                // Nothing that matters is cut off.
+                let (_, _, w, h) = crop_to(&scan, spec.front_ratio());
+                assert!(w * h > 0.97 * (size.0 * size.1) as f32, "{size:?}");
+            }
+        }
+        for spec in [&blu_ray, &switch, &dvd] {
+            for art in [(600, 900), (500, 500), (764, 764), (1024, 1024)] {
+                assert!(!is_scan(&sized(art), spec.front_ratio()), "{art:?} on {} mm", spec.h);
+            }
+        }
+    }
+
+    #[test]
+    fn square_art_fills_a_switch_case_edge_to_edge() {
+        let [_, switch, _] = boxes();
+        let art = Bitmap::new(500, 500, [200, 10, 10, 255]);
+        for at in [Band::Top, Band::Corner] {
+            let spec = CaseSpec { band_at: at, ..switch.clone() };
+            let f = compose(&spec, &inputs("Game", Some(&art))).front;
+            let band = (spec.band * DPMM) as u32;
+            // A bar would be a darker copy of the art.
+            for (x, y) in [(band + 9, band + 2), (f.w - 2, band + 2), (2, f.h - 2), (f.w - 2, f.h - 2)] {
+                assert!(f.get(x, y)[0].abs_diff(200) < 4, "{x},{y}: {:?}", f.get(x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_banner_is_shown_whole() {
+        let [blu_ray, ..] = boxes();
+        let art = Bitmap::new(920, 430, [200, 10, 10, 255]);
+        let f = compose(&blu_ray, &inputs("Game", Some(&art))).front;
+        assert!(f.get(f.w / 2, f.h - 5)[0] < 150, "a bar below it");
+        assert!(f.get(3, (f.h + (blu_ray.band * DPMM) as u32) / 2)[0] > 195);
     }
 
     #[test]
