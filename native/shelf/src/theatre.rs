@@ -12,7 +12,7 @@ use shelf_render::math::smoothstep;
 use shelf_render::raster::{Behind, Renderer};
 use shelf_render::stage::Stage;
 
-use crate::covers::{Covers, Done, Game, Orders};
+use crate::covers::{Covers, Done, Game, Orders, RETRY};
 
 pub const URI: &str = "shelf://view";
 /// Cases on each side of the focus that are kept drawn.
@@ -155,6 +155,8 @@ struct Scenery {
     fade: f32,
     /// What `new` shows, or will show once it is painted.
     key: Option<u64>,
+    /// When `new` was painted without the picture it should have.
+    poor: Option<Instant>,
 }
 
 impl Scenery {
@@ -210,6 +212,7 @@ impl Show {
                 new: plain,
                 fade: 1.0,
                 key: None,
+                poor: None,
             },
             covers,
             games: Vec::new(),
@@ -283,10 +286,15 @@ impl Show {
             }
             Command::Lift(on) => self.stage.lift(on),
             Command::ReducedMotion(on) => self.stage.reduced_motion = on,
-            Command::Done(Done::Backdrop(key, picture)) => {
+            Command::Done(Done::Backdrop { key, made, whole }) => {
                 // Too late when the focus has moved on.
                 if self.scenery.key == Some(key) {
-                    self.scenery.change(picture);
+                    let again = self.scenery.poor.is_some();
+                    self.scenery.poor = (!whole).then(Instant::now);
+                    // Another try without the picture gives what is there already.
+                    if whole || !again {
+                        self.scenery.change(made);
+                    }
                 }
             }
             Command::Done(Done::Case { key, made, whole }) => {
@@ -327,9 +335,14 @@ impl Show {
         let game = self.games.get(self.focus);
         let key = game.map(Game::backdrop_key);
         if key == self.scenery.key {
+            if self.scenery.poor.is_some_and(|tried| tried.elapsed() > RETRY) {
+                self.scenery.poor = Some(Instant::now());
+                self.covers.paint(game.cloned());
+            }
             return;
         }
         self.scenery.key = key;
+        self.scenery.poor = None;
         if game.is_none() {
             self.scenery.change(Backdrop::plain(self.width, self.height));
         }
@@ -518,13 +531,42 @@ mod tests {
         show.show(list, 0);
         show.apply(Command::Focus(1));
         let red = || Backdrop { w: 32, h: 18, px: [90, 0, 0, 255].repeat(32 * 18) };
-        show.apply(Command::Done(Done::Backdrop(keys[0], red())));
+        let done = |key| Command::Done(Done::Backdrop { key, made: red(), whole: true });
+        show.apply(done(keys[0]));
         assert_eq!(show.scenery.fade, 1.0, "the focus has moved on");
-        show.apply(Command::Done(Done::Backdrop(keys[1], red())));
+        show.apply(done(keys[1]));
         assert!(show.scenery.step(0.1, false));
         assert!(show.scenery.step(9.0, false));
         assert!(!show.scenery.step(0.1, false));
         assert!(*show.scenery.old == red());
+    }
+
+    #[test]
+    fn a_picture_that_could_not_be_read_is_asked_for_again() {
+        let mut show = show(32, 18);
+        let list = games(1);
+        let key = list[0].backdrop_key();
+        let made = |c: u8| Backdrop { w: 32, h: 18, px: [c, 0, 0, 255].repeat(32 * 18) };
+        show.show(list.clone(), 0);
+        show.apply(Command::Done(Done::Backdrop { key, made: made(9), whole: false }));
+        show.scenery.step(9.0, false);
+
+        show.show(list.clone(), 0);
+        let tried = show.scenery.poor;
+        assert!(tried.is_some_and(|t| t.elapsed() < RETRY), "not at once");
+        let Some(long_ago) = Instant::now().checked_sub(RETRY * 2) else {
+            return;
+        };
+        show.scenery.poor = Some(long_ago);
+        show.show(list, 0);
+        assert!(show.scenery.poor > tried, "asked again");
+
+        show.apply(Command::Done(Done::Backdrop { key, made: made(9), whole: false }));
+        assert_eq!(show.scenery.fade, 1.0, "nothing new to fade to");
+        show.apply(Command::Done(Done::Backdrop { key, made: made(90), whole: true }));
+        assert!(show.scenery.step(9.0, false));
+        assert!(*show.scenery.new == made(90));
+        assert!(show.scenery.poor.is_none());
     }
 
     #[test]
@@ -538,7 +580,8 @@ mod tests {
         show.apply(done);
         assert!(show.stage.has(0));
         let services = test_services().services;
-        let behind = crate::covers::paint(&show.games[0], 32, 18, &services, &Default::default());
+        let (behind, whole) = crate::covers::paint(&show.games[0], 32, 18, &services, &Default::default());
         assert_eq!(behind.px.len(), 32 * 18 * 4);
+        assert!(!whole, "worth another try");
     }
 }
