@@ -45,10 +45,23 @@ describe('search', () => {
     ])
   })
 
+  it('puts a title before one that only has the same number', () => {
+    const named = buildGames({
+      installed: [],
+      listed: list('nes', 'Mega Man 10', 'Mega Man X', 'Mega Man X4'),
+      edits: {},
+      art: () => undefined,
+    })
+    const first = (text: string) => searchGames(named, text)[0]?.title
+    expect(first('mega man x')).toBe('Mega Man X')
+    expect(first('mega man 10')).toBe('Mega Man 10')
+  })
+
   it('does not mind case, accents, punctuation, spaces or articles', () => {
     expect(find('RAGNAROK')).toEqual(['God of War Ragnarök'])
     expect(find('spiderman')).toEqual(["Marvel's Spider-Man 2"])
     expect(find('spider man')).toEqual(["Marvel's Spider-Man 2"])
+    expect(find('spiderman marvel'), 'beside another word').toEqual(["Marvel's Spider-Man 2"])
     expect(find('marvels')).toEqual(["Marvel's Spider-Man 2"])
     expect(find('last of us')).toEqual(['The Last of Us Part II'])
     expect(find('the last of us')).toEqual(['The Last of Us Part II'])
@@ -94,11 +107,19 @@ describe('search', () => {
     expect(find('nintendo 64')).toEqual(find('n64'))
     expect(find('ps1')).toEqual(['Final Fantasy VII', 'Final Fantasy VIII'])
     expect(find('playstation'), 'every PlayStation').toHaveLength(9)
+    const vita = buildGames({
+      installed: [],
+      listed: [...list('vita', 'Gravity Rush'), ...list('psp', 'Patapon')],
+      edits: {},
+      art: () => undefined,
+    })
+    expect(searchGames(vita, 'ps vita').map((g) => g.title)).toEqual(['Gravity Rush'])
     expect(find('super'), 'titles, not all of Super Nintendo').not.toContain('Street Fighter II')
   })
 
   it('takes a title and a system together', () => {
     expect(find('mario n64')).toEqual(['Super Mario 64'])
+    expect(find('spiderman ps5')).toEqual(["Marvel's Spider-Man 2"])
     expect(find('zelda switch')).toEqual(['The Legend of Zelda: Breath of the Wild'])
   })
 
@@ -108,6 +129,7 @@ describe('search', () => {
     expect(find('spatoon'), 'left out').toEqual(['Splatoon 2'])
     expect(find('metrroid'), 'added').toEqual(['Super Metroid'])
     expect(find('god of war ragnorok')).toEqual(['God of War Ragnarök'])
+    expect(find('spyderman'), 'in two words typed as one').toEqual(["Marvel's Spider-Man 2"])
     expect(find('blodbrone'), 'two typos').toEqual([])
     expect(find('asto'), 'too short').toEqual([])
     expect(find('switch'), 'close to Witcher').not.toContain('The Witcher 3: Wild Hunt')

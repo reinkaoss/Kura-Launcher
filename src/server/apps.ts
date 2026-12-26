@@ -54,7 +54,7 @@ async function firstIcon(folder: string): Promise<Uint8Array | null> {
 }
 
 /** The icons saved before. One whose file is gone is left out, so it is read again. */
-async function savedIcons(): Promise<AppIcons> {
+export async function savedIcons(): Promise<AppIcons> {
   const index = await readJson(INDEX, indexSchema, {})
   const there: AppIcons = {}
   for (const [id, path] of Object.entries(index)) {
@@ -62,8 +62,6 @@ async function savedIcons(): Promise<AppIcons> {
   }
   return there
 }
-
-export const readAppIcons = createServerFn({ method: 'GET' }).handler(savedIcons)
 
 /**
  * Reads the console's own icons, one after the other, and resolves every icon

@@ -51,6 +51,14 @@ describe('games', () => {
     expect(shelvesOf(after), 'Media is always there').toEqual(['all', 'n64', 'media'])
   })
 
+  it('keeps the listed copy away, and its line, when the installed one is renamed', () => {
+    const mario: Installed = { titleId: 'PPSA05678', name: 'Super Mario 64', system: 'n64' }
+    const more = { installed: [mario], listed: [{ ...listed[1], about: 'It is me.' }] }
+    const games = build({ PPSA05678: { title: 'Mario' } }, more)
+    expect(games).toHaveLength(1)
+    expect(games[0]).toMatchObject({ title: 'Mario', about: 'It is me.' })
+  })
+
   it('forgets a change that matches what was detected', () => {
     const game = byId(build(), 'PPSA01234')
     const edits = mergeEdit({}, game, { system: 'n64', title: 'Zelda' })

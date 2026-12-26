@@ -3,7 +3,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { ART_SOURCES, type Heroes, heroesSchema, isSettled } from '../lib/heroes'
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
-import { archiveTitle, artName, sameGame } from '../lib/titles'
+import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
+import boxIndex from './box-scans.json?raw'
 import { readJson, writeJson } from './files'
 
 const FOLDER = 'data://covers'
@@ -31,8 +32,28 @@ interface Found {
 }
 
 /** Where pictures are asked for without a key. */
-type Source = 'scan' | 'steam' | 'playstation' | 'nintendo'
+type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo'
 type Look<T> = [Source, () => Promise<T | null>]
+
+/** The longest wait for one answer. */
+const ANSWER_MS = 4000
+/**
+ * The longest one look-up may take. The console runs one server function at a time,
+ * so nothing can be saved or read while a game's artwork is looked for.
+ */
+const LOOK_UP_MS = 10_000
+let lookUpEnds = 0
+
+function startLookUp(): void {
+  lookUpEnds = Date.now() + LOOK_UP_MS
+}
+
+/** The only way out to the network: never waits past the end of the look-up. */
+async function request(url: string, headers?: Record<string, string>) {
+  const left = lookUpEnds - Date.now()
+  if (left <= 0) throw new Error(`No time left to ask: ${url}`)
+  return http.request({ url, headers, timeoutMs: Math.min(ANSWER_MS, left) })
+}
 
 /**
  * Sources that could not be reached since the app started. Many consoles block
@@ -40,27 +61,33 @@ type Look<T> = [Source, () => Promise<T | null>]
  */
 const down = new Set<Source>()
 
-/** Asks one source. One that cannot be reached is left alone for this session, unless `again`. */
-async function ask<T>([source, look]: Look<T>, again = false): Promise<T | null> {
-  if (down.has(source) && !again) return null
+/**
+ * Asks one source; `undefined` when it could not say. One that cannot be reached is left
+ * alone for this session, unless `again`.
+ */
+async function ask<T>([source, look]: Look<T>, again = false): Promise<T | null | undefined> {
+  if (down.has(source) && !again) return undefined
   try {
     const found = await look()
     down.delete(source)
     return found
   } catch (e) {
-    console.warn(`covers: ${source} cannot be reached`, e)
-    down.add(source)
-    return null
+    console.warn(`covers: nothing from ${source}`, e)
+    // Out of time says nothing about the source.
+    if (Date.now() < lookUpEnds) down.add(source)
+    return undefined
   }
 }
 
 /** The first source that has it. When none has, `unanswered` counts those that could not say. */
 async function firstOf<T>(looks: Look<T>[]) {
+  let unanswered = 0
   for (const look of looks) {
     const found = await ask(look)
-    if (found !== null) return { found, unanswered: 0 }
+    if (found) return { found, unanswered: 0 }
+    if (found === undefined) unanswered++
   }
-  return { found: null, unanswered: looks.filter(([source]) => down.has(source)).length }
+  return { found: null, unanswered }
 }
 
 const offline = () => new Error('No source of artwork can be reached: offline, or blocked.')
@@ -69,15 +96,23 @@ const offline = () => new Error('No source of artwork can be reached: offline, o
 export function resetSources(): void {
   down.clear()
   steamApps.clear()
-  storeArt.clear()
+  storeGames.clear()
+  productArt.clear()
+  eshopGames.clear()
 }
 
-/** What a search answered; `null` when it has no such page. Throws when it gave no proper answer. */
-async function answer(url: string): Promise<unknown> {
-  const res = await http.request({ url, timeoutMs: 6000 })
+/** The text of a page; `null` when there is no such page. Throws when there was no proper answer. */
+async function pageText(url: string): Promise<string | null> {
+  const res = await request(url)
   if (res.status === 404) return null
   if (res.status < 200 || res.status >= 300) throw new Error(`Answered ${res.status}: ${url}`)
-  return JSON.parse(new TextDecoder().decode(res.body))
+  return new TextDecoder().decode(res.body)
+}
+
+/** What a search answered; `null` when it has no such page. */
+async function answer(url: string): Promise<unknown> {
+  const text = await pageText(url)
+  return text === null ? null : JSON.parse(text)
 }
 
 /** The entries for this console first. */
@@ -86,8 +121,8 @@ function preferring<T>(list: T[], here: (entry: T) => boolean): T[] {
 }
 
 /** `null` when there is no such file; throws when the network or the site is down. */
-async function download(url: string, headers?: Record<string, string>) {
-  const res = await http.request({ url, headers, timeoutMs: 6000 })
+async function download(url: string) {
+  const res = await request(url)
   // Busy or broken says nothing about the file.
   if (res.status === 429 || res.status >= 500) throw new Error(`Answered ${res.status}: ${url}`)
   return res.status >= 200 && res.status < 300 ? res.body : null
@@ -100,19 +135,64 @@ export function imageType(b: Uint8Array): 'jpg' | 'png' | null {
   return null
 }
 
-function scanUrls(id: SystemId, title: string): string[] {
+/** A larger picture takes the console too long to read. */
+const MOST_BYTES = 6 << 20
+
+/** The first of these pictures that is there and that the console can draw. */
+async function firstPicture(urls: Iterable<string>): Promise<Found | null> {
+  for (const url of urls) {
+    const body = await download(url)
+    if (body && body.length <= MOST_BYTES && imageType(body)) return { url, body }
+  }
+  return null
+}
+
+/** Written by `scripts/box-scans.mjs`: titles and paths only, never pictures. */
+const boxIndexSchema = z.partialRecord(
+  z.enum(SYSTEM_IDS),
+  z.object({ from: z.string(), covers: z.record(z.string(), z.string()) }),
+)
+/** Pictures by system and by the key of the title. */
+let boxScans: Map<string, Map<string, string>> | undefined
+
+/** Read when first needed: it is long, and this file is loaded where it is never used. */
+function readBoxScans() {
+  const index = boxIndexSchema.parse(JSON.parse(boxIndex))
+  return new Map(
+    Object.entries(index).map(([id, { from, covers }]) => {
+      const scans = Object.entries(covers).map(([name, path]): [string, string] => [
+        gameKey(name),
+        from + path,
+      ])
+      const editions = scans.map(([key, url]): [string, string] => [withoutEdition(key), url])
+      // Last in wins: a game's own box over that of a later edition.
+      return [id, new Map([...editions, ...scans])]
+    }),
+  )
+}
+
+/** Where a scan of the printed box is, for the newer systems that libretro has little of. */
+function boxScanUrl(id: string, title: string): string | undefined {
+  boxScans ??= readBoxScans()
+  return boxScans.get(id)?.get(gameKey(title))
+}
+
+/** Set apart by name, so that a scan never takes the file of the cover it replaces. */
+const boxScanName = (name: string) => `${name}--box`
+
+/** Whether a scan of the printed box could take the place of this saved cover. */
+function isOutdated(name: string, file: string | null): boolean {
+  if (!file || file.startsWith(`${FOLDER}/${boxScanName(name)}.`)) return false
+  const [id = '', ...title] = name.split('-')
+  // The name of the artwork is the title's key, which compares like the title itself.
+  return boxScanUrl(id, title.join(' ')) !== undefined
+}
+
+function libretroUrls(id: SystemId, title: string): string[] {
   const folder = system(id).libretro
   if (!folder) return []
   const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/Named_Boxarts`
   return REGIONS.map((r) => `${base}/${encodeURIComponent(archiveTitle(title) + r)}.png`)
-}
-
-async function firstScan(id: SystemId, title: string) {
-  for (const url of scanUrls(id, title)) {
-    const body = await download(url)
-    if (body && imageType(body)) return { url, body }
-  }
-  return null
 }
 
 const steamSearch = z.object({ items: z.array(z.object({ id: z.number(), name: z.string() })) })
@@ -138,19 +218,18 @@ async function fromSteam(
 ): Promise<Found | null> {
   const app = await steamApp(title)
   if (app === null) return null
-  const url = `https://cdn.cloudflare.steamstatic.com/steam/apps/${app}/${picture}`
-  const body = await download(url)
-  return body && imageType(body) ? { url, body } : null
+  return firstPicture([`https://cdn.cloudflare.steamstatic.com/steam/apps/${app}/${picture}`])
 }
 
 const tumbler = z.object({ links: z.array(z.unknown()).nullish() })
 const product = z.object({
+  id: z.string().nullish(),
   name: z.string(),
   playable_platform: z.array(z.string()).nullish(),
   images: z.array(z.object({ type: z.number(), url: z.string() })).nullish(),
 })
 type Picture = { type: number; url: string }
-const storeArt = new Map<string, Picture[]>()
+const storeGames = new Map<string, z.infer<typeof product>[]>()
 
 /** Kinds of picture in the PlayStation Store: the square cover, and wide art 1920 or 1280 across. */
 const SQUARE = [10]
@@ -166,13 +245,14 @@ function playStationTitle(name: string): string {
     )
 }
 
-/** The PlayStation Store's pictures of a game, asked once: this console's edition first. */
-async function playStationArt(id: SystemId, title: string): Promise<Picture[]> {
+/** What the PlayStation Store sells of a game, asked once: this console's edition first. */
+async function playStationGames(id: SystemId, title: string) {
   const key = `${id}:${title}`
-  const known = storeArt.get(key)
+  const known = storeGames.get(key)
   if (known) return known
+  // It finds nothing at all for a title with an apostrophe.
   const found = await answer(
-    `https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/GB/en/999/${encodeURIComponent(title)}?suggested_size=10`,
+    `https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/GB/en/999/${encodeURIComponent(title.replace(/['’]/g, ''))}?suggested_size=10`,
   )
   const links = found === null ? [] : (tumbler.parse(found).links ?? [])
   const same = links.flatMap((link) => {
@@ -181,20 +261,24 @@ async function playStationArt(id: SystemId, title: string): Promise<Picture[]> {
   })
   // The store names its consoles the way the shelf does: `PS5`, `PS4™`.
   const { short } = system(id)
-  const art = preferring(same, (entry) =>
+  const games = preferring(same, (entry) =>
     (entry.playable_platform ?? []).some((console) => console.startsWith(short)),
-  ).flatMap((entry) => entry.images ?? [])
-  storeArt.set(key, art)
-  return art
+  )
+  storeGames.set(key, games)
+  return games
+}
+
+async function playStationArt(id: SystemId, title: string): Promise<Picture[]> {
+  return (await playStationGames(id, title)).flatMap((game) => game.images ?? [])
 }
 
 const VULCAN = 'https://vulcan.dl.playstation.net/'
+const IMAGES = 'https://image.api.playstation.com/'
 
-/** A smaller JPEG of a PlayStation Store picture: the originals are PNGs of a megabyte and more. */
+/** A smaller copy of a PlayStation Store picture: the originals are a megabyte and more. */
 function resized(url: string, width: number): string {
-  return url.startsWith(VULCAN)
-    ? `https://image.api.playstation.com/vulcan/${url.slice(VULCAN.length)}?w=${width}`
-    : url
+  const small = url.startsWith(VULCAN) ? `${IMAGES}vulcan/${url.slice(VULCAN.length)}` : url
+  return small.startsWith(IMAGES) ? `${small.split('?')[0]}?w=${width}` : url
 }
 
 function playStationPicture(art: Picture[], kinds: number[]): Picture | undefined {
@@ -208,12 +292,43 @@ async function fromPlayStation(
   width: number,
 ): Promise<Found | null> {
   const picture = playStationPicture(await playStationArt(id, title), kinds)
-  if (!picture) return null
-  for (const url of new Set([resized(picture.url, width), picture.url])) {
-    const body = await download(url)
-    if (body && imageType(body)) return { url, body }
+  return picture ? firstPicture(new Set([resized(picture.url, width), picture.url])) : null
+}
+
+/** What a product page calls its wide picture, and the game's name on a clear background. */
+type Role = 'GAMEHUB_COVER_ART' | 'LOGO'
+const productArt = new Map<string, Partial<Record<Role, string>>>()
+
+/** The pictures on a game's own page, asked once: the search has no wide ones of newer games. */
+async function productPictures(id: SystemId, title: string) {
+  const key = `${id}:${title}`
+  const known = productArt.get(key)
+  if (known) return known
+  const games = await ask(['playstation', () => playStationGames(id, title)])
+  if (!games) throw new Error('The search that leads to the page gave no answer.')
+  const entry = games.find((game) => game.id)?.id
+  const page =
+    entry &&
+    (await pageText(`https://store.playstation.com/en-gb/product/${encodeURIComponent(entry)}`))
+  const art: Partial<Record<Role, string>> = {}
+  for (const role of ['GAMEHUB_COVER_ART', 'LOGO'] as const) {
+    // The page is a megabyte of HTML around the data: the first one is this game's.
+    const [, url] =
+      new RegExp(`"role":"${role}"[^{}]*?"url":"(https://[^"\\\\]+)"`).exec(page || '') ?? []
+    if (url) art[role] = url
   }
-  return null
+  productArt.set(key, art)
+  return art
+}
+
+async function fromProduct(
+  id: SystemId,
+  title: string,
+  role: Role,
+  width: number,
+): Promise<Found | null> {
+  const url = (await productPictures(id, title))[role]
+  return url ? firstPicture([resized(url, width)]) : null
 }
 
 const eshop = z.object({ response: z.object({ docs: z.array(z.unknown()) }) })
@@ -222,47 +337,98 @@ const eshopGame = z.object({
   system_names_txt: z.array(z.string()).nullish(),
   image_url: z.string().nullish(),
   image_url_sq_s: z.string().nullish(),
+  image_url_h16x9_s: z.string().nullish(),
+  image_url_h2x1_s: z.string().nullish(),
 })
+type EshopGame = z.infer<typeof eshopGame>
+const eshopGames = new Map<string, EshopGame[]>()
 
 /** `"Mario Kart 8 Deluxe – Nintendo Switch 2 Edition"` is the same game. */
 const NINTENDO_EDITION = /\s*[–—-]\s*Nintendo Switch(?: 2)? Edition$/i
 
-/** Where Nintendo keeps its picture of a game: this system's edition first. */
-async function nintendoCover(id: SystemId, title: string): Promise<string | null> {
+/** What Nintendo's site has of a game, asked once: this system's edition first. */
+async function nintendoGames(id: SystemId, title: string): Promise<EshopGame[]> {
+  const key = `${id}:${title}`
+  const known = eshopGames.get(key)
+  if (known) return known
   const found = await answer(
     `https://searching.nintendo-europe.com/en/select?q=${encodeURIComponent(title)}&fq=type%3AGAME&rows=8&wt=json`,
   )
-  if (found === null) return null
-  const same = eshop.parse(found).response.docs.flatMap((doc) => {
+  const docs = found === null ? [] : eshop.parse(found).response.docs
+  const same = docs.flatMap((doc) => {
     const game = eshopGame.safeParse(doc)
     return game.success && sameGame(game.data.title.replace(NINTENDO_EDITION, ''), title)
       ? [game.data]
       : []
   })
   const { name } = system(id)
-  const url = preferring(same, (game) => (game.system_names_txt ?? []).includes(name))
-    .map((game) => game.image_url || game.image_url_sq_s)
-    .find(Boolean)
-  if (!url) return null
-  return url.startsWith('//') ? `https:${url}` : url
+  const games = preferring(same, (game) => (game.system_names_txt ?? []).includes(name))
+  eshopGames.set(key, games)
+  return games
 }
 
-async function fromNintendo(id: SystemId, title: string): Promise<Found | null> {
-  const url = await nintendoCover(id, title)
-  const body = url ? await download(url) : null
-  return url && body && imageType(body) ? { url, body } : null
+const withScheme = (url: string) => (url.startsWith('//') ? `https:${url}` : url)
+
+async function nintendoCover(id: SystemId, title: string): Promise<string | null> {
+  const games = await nintendoGames(id, title)
+  const url = games.map((game) => game.image_url || game.image_url_sq_s).find(Boolean)
+  return url ? withScheme(url) : null
 }
 
-/** Who to ask for a cover, in order: a box scan, Steam, then the console maker's own shop. */
+/** Nintendo's wide pictures of a game, in the one larger size its site makes of them. */
+async function nintendoWide(id: SystemId, title: string): Promise<string[]> {
+  const games = await nintendoGames(id, title)
+  return games.flatMap((game) => {
+    const wide = [game.image_url_h16x9_s, game.image_url_h2x1_s].flatMap((url) => url || [])
+    // At this size a PNG is several megabytes.
+    return preferring(wide, (url) => /\.jpe?g$/i.test(url)).map((url) =>
+      withScheme(url).replace(/500w(?=\.\w+$)/, '1600w'),
+    )
+  })
+}
+
+/** Who to ask for a cover, in order: box scans, Steam, then the console maker's own shop. */
 function coverLooks(id: SystemId, title: string): Look<Found>[] {
   const { libretro, store } = system(id)
+  const box = boxScanUrl(id, title)
   const looks: Look<Found>[] = []
-  if (libretro) looks.push(['scan', () => firstScan(id, title)])
+  if (box) looks.push(['scan', () => firstPicture([box])])
+  if (libretro) looks.push(['scan', () => firstPicture(libretroUrls(id, title))])
   looks.push(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')])
   if (store === 'playstation') {
     looks.push(['playstation', () => fromPlayStation(id, title, SQUARE, 600)])
   }
-  if (store === 'nintendo') looks.push(['nintendo', () => fromNintendo(id, title)])
+  if (store === 'nintendo') {
+    looks.push([
+      'nintendo',
+      async () => {
+        const url = await nintendoCover(id, title)
+        return url ? firstPicture([url]) : null
+      },
+    ])
+  }
+  return looks
+}
+
+/** Who to ask for a wide picture: the console maker's own comes first, as it fills the screen. */
+function wideLooks(id: SystemId, title: string): Look<Found>[] {
+  const { store } = system(id)
+  const looks: Look<Found>[] = [['steam', () => fromSteam(title, 'library_hero.jpg')]]
+  if (store === 'playstation') {
+    looks.unshift(['product', () => fromProduct(id, title, 'GAMEHUB_COVER_ART', 1920)])
+    looks.push(['playstation', () => fromPlayStation(id, title, WIDE, 1280)])
+  }
+  if (store === 'nintendo') {
+    looks.unshift(['nintendo', async () => firstPicture(await nintendoWide(id, title))])
+  }
+  return looks
+}
+
+function logoLooks(id: SystemId, title: string): Look<Found>[] {
+  const looks: Look<Found>[] = [['steam', () => fromSteam(title, 'logo.png')]]
+  if (system(id).store === 'playstation') {
+    looks.unshift(['product', () => fromProduct(id, title, 'LOGO', 720)])
+  }
   return looks
 }
 
@@ -288,36 +454,50 @@ async function keep(name: string, body: Uint8Array): Promise<string> {
  * maker's shop. Resolves the saved picture, or `null` when there is none. A miss is
  * remembered only when every source answered. Rejects when none can be reached, so
  * it is tried again another time.
+ *
+ * A saved cover that `savedOutdated` lists is asked for once more, as a box scan only.
+ * It stays the answer until the scan is saved.
  */
 export const fetchScan = createServerFn({ method: 'POST' })
   .validator(query)
   .handler(async ({ data }): Promise<string | null> => {
-    const name = artName(data.system, data.title)
+    startLookUp()
+    const { system: id, title } = data
+    const name = artName(id, title)
     const known = (await readIndex())[name]
-    if (known !== undefined) return known
-    const looks = coverLooks(data.system, data.title)
+    if (known !== undefined && !isOutdated(name, known)) return known
+    const box = boxScanUrl(id, title)
+    const looks: Look<Found>[] =
+      known && box ? [['scan', () => firstPicture([box])]] : coverLooks(id, title)
     const { found, unanswered } = await firstOf(looks)
+    if (!found && known) return known
     if (!found && unanswered === looks.length) throw offline()
-    const saved = found ? await keep(name, found.body) : null
+    const saved = found
+      ? await keep(found.url === box ? boxScanName(name) : name, found.body)
+      : null
     if (saved || unanswered === 0) await writeJson(INDEX, { ...(await readIndex()), [name]: saved })
     return saved
   })
 
-/** Every cover looked for so far, by artwork name; `null` when there is none. */
-export const readFound = createServerFn({ method: 'GET' }).handler(async () => {
+/** Every cover looked for so far, by artwork name; `null` when there is none. Asks no network. */
+export async function savedCovers(): Promise<Record<string, string | null>> {
   const { [MARK]: _, ...found } = await readIndex()
   return found
-})
+}
+
+/** The names of saved covers that `fetchScan` can replace with a scan of the printed box. */
+export async function savedOutdated(): Promise<string[]> {
+  const found = Object.entries(await savedCovers())
+  return found.flatMap(([name, file]) => (isOutdated(name, file) ? [name] : []))
+}
 
 const matches = z.object({ data: z.array(z.object({ id: z.number() })) })
 
 /** Asks SteamGridDB about one game. `undefined` when it does not know the game. */
 async function steamGridDb(key: string, title: string) {
   const ask = async (path: string): Promise<unknown> => {
-    const res = await http.request({
-      url: `https://www.steamgriddb.com/api/v2${path}`,
-      headers: { Authorization: `Bearer ${key}` },
-      timeoutMs: 6000,
+    const res = await request(`https://www.steamgriddb.com/api/v2${path}`, {
+      Authorization: `Bearer ${key}`,
     })
     if (res.status === 401) throw new Error('SteamGridDB did not accept your key.')
     if (res.status !== 200) throw new Error(`SteamGridDB answered ${res.status}.`)
@@ -338,9 +518,10 @@ const STATIC = 'types=static&mimes=image/png,image/jpeg'
 export const fetchHero = createServerFn({ method: 'POST' })
   .validator(query.extend({ key: z.string().max(100) }))
   .handler(async ({ data }): Promise<Heroes[string]> => {
+    startLookUp()
     const { title, key } = data
     const name = artName(data.system, title)
-    const known = (await readJson(HEROES, heroesSchema, {}))[name]
+    const known = (await savedHeroes())[name]
     if (known && isSettled(known, key)) return known
 
     let refused = false
@@ -374,19 +555,15 @@ export const fetchHero = createServerFn({ method: 'POST' })
     let { file, logo } = known ?? { file: null, logo: null }
     const searched: Awaited<ReturnType<typeof search>>[] = []
     if (!file) {
-      const looks: Look<Found>[] = [['steam', () => fromSteam(title, 'library_hero.jpg')]]
-      if (system(data.system).store === 'playstation') {
-        looks.push(['playstation', () => fromPlayStation(data.system, title, WIDE, 1280)])
-      }
       // The largest size takes long to read on the console, and is dimmed anyway.
       const path = (id: number) => `/heroes/game/${id}?dimensions=1920x620,1600x650&${STATIC}`
-      const part = await search('hero', path, looks)
+      const part = await search('hero', path, wideLooks(data.system, title))
       searched.push(part)
       file = part.file
     }
     if (!logo) {
       const path = (id: number) => `/logos/game/${id}?types=static&mimes=image/png`
-      const part = await search('logo', path, [['steam', () => fromSteam(title, 'logo.png')]])
+      const part = await search('logo', path, logoLooks(data.system, title))
       searched.push(part)
       logo = part.file
     }
@@ -397,7 +574,7 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const hero = { file, logo, keyed: key !== '', sources: ART_SOURCES }
     // Saved as from no list of sources when one of them was down, so it is asked again next time.
     if (found || sure) {
-      const all = await readJson(HEROES, heroesSchema, {})
+      const all = await savedHeroes()
       // The same for SteamGridDB: a mistyped key is no answer.
       const saved = { ...hero, keyed: hero.keyed && !refused, sources: sure ? ART_SOURCES : 0 }
       await writeJson(HEROES, { ...all, [name]: saved })
@@ -405,24 +582,28 @@ export const fetchHero = createServerFn({ method: 'POST' })
     return hero
   })
 
-/** Every wide picture looked for so far, by artwork name. */
-export const readHeroes = createServerFn({ method: 'GET' }).handler(() =>
-  readJson(HEROES, heroesSchema, {}),
-)
+/** Every wide picture looked for so far, by artwork name. Asks no network. */
+export function savedHeroes(): Promise<Heroes> {
+  return readJson(HEROES, heroesSchema, {})
+}
 
 const grids = z.object({
   data: z.array(z.object({ url: z.string(), thumb: z.string() })),
 })
 /**
- * Covers to choose from: a box scan, Steam's, the console maker's shop, then
+ * Covers to choose from: box scans, Steam's, the console maker's shop, then
  * SteamGridDB when there is a key. Asks every source, also one that was down before.
  */
 export const searchCovers = createServerFn({ method: 'POST' })
   .validator(query.extend({ key: z.string().max(100) }))
   .handler(async ({ data }): Promise<CoverChoice[]> => {
+    startLookUp()
     const { system: id, title } = data
     const choices: CoverChoice[] = []
-    const scan = await ask(['scan', () => firstScan(id, title)], true)
+    // Known to be there: the list is tied to one commit.
+    const box = boxScanUrl(id, title)
+    if (box) choices.push({ url: box, preview: box, source: 'Box scan' })
+    const scan = await ask(['scan', () => firstPicture(libretroUrls(id, title))], true)
     if (scan) choices.push({ url: scan.url, preview: scan.url, source: 'Box scan' })
     const steam = await ask(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')], true)
     if (steam) choices.push({ url: steam.url, preview: steam.url, source: 'Steam' })
@@ -439,7 +620,8 @@ export const searchCovers = createServerFn({ method: 'POST' })
       const url = await ask(['nintendo', () => nintendoCover(id, title)], true)
       if (url) choices.push({ url, preview: url, source: 'Nintendo' })
     }
-    if (!data.key) return choices
+    // Better these than an error, when the others took all the time there is.
+    if (!data.key || Date.now() >= lookUpEnds) return choices
 
     const game = await steamGridDb(data.key, title)
     if (!game) return choices
@@ -454,6 +636,7 @@ export const searchCovers = createServerFn({ method: 'POST' })
 export const saveCover = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string().regex(/^[\w:. -]+$/u), url: z.url() }))
   .handler(async ({ data }): Promise<string> => {
+    startLookUp()
     const body = await download(data.url)
     if (!body) throw new Error('The picture could not be downloaded.')
     // A new name each time: the shelf remembers pictures by name.

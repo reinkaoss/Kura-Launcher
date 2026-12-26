@@ -110,8 +110,8 @@ export const fetchProfile = createServerFn({ method: 'POST' })
       const user = asked ?? (await onlyUser())
       if (user === null) return shown(next)
       const known = saved?.user === user ? saved : null
-      const file = await read(`/user/home/${user}/username.dat`)
-      const name = (file && userName(file)) || known?.name || FALLBACK_NAME
+      const text = await read(`/user/home/${user}/username.dat`)
+      const name = (text && userName(text)) || known?.name || FALLBACK_NAME
       next = { user, name, avatar: known?.avatar }
 
       const picture = await read(
@@ -119,7 +119,9 @@ export const fetchProfile = createServerFn({ method: 'POST' })
       )
       if (picture && usableAvatar(picture)) {
         const path = avatarFile(user, picture)
-        if (path !== next.avatar) {
+        // Also when the file is there but was cut short, for example by a crash.
+        const file = await fs.stat({ path }).catch(() => null)
+        if (file?.size !== picture.length) {
           await fs.mkdir({ path: FOLDER })
           await fs.writeFile({ path, data: picture })
         }

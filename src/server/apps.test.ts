@@ -39,7 +39,7 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }))
 
-const { fetchAppIcons, iconFile, pngSize, readAppIcons, usableIcon } = await import('./apps')
+const { fetchAppIcons, iconFile, pngSize, savedIcons, usableIcon } = await import('./apps')
 
 function png(width: number, height: number, fill = 0): Uint8Array {
   const b = new Uint8Array(64).fill(fill)
@@ -81,7 +81,7 @@ describe('app icons', () => {
     expect(asked.indexOf(`http://127.0.0.1:8080${STORE}`)).toBeLessThan(
       asked.indexOf(`http://127.0.0.1:8080${STORE_SHIPPED}`),
     )
-    expect(await readAppIcons()).toEqual(icons)
+    expect(await savedIcons()).toEqual(icons)
     expect(
       asked.some((url) => url.includes('NPXS40008')),
       'Settings has no icon file',
@@ -123,7 +123,7 @@ describe('app icons', () => {
     const saved = (await fetchAppIcons()).NPXS40047 ?? ''
     expect(files.has(saved)).toBe(true)
     files.delete(saved)
-    expect(await readAppIcons()).toEqual({})
+    expect(await savedIcons()).toEqual({})
     expect((await fetchAppIcons()).NPXS40047).toBe(saved)
     expect(files.has(saved)).toBe(true)
   })
