@@ -19,6 +19,9 @@ vi.mock('@prosperokit/native/server', () => ({
     writeFile: async ({ path, data }: { path: string; data: string | Uint8Array }) => {
       files.set(path, data)
     },
+    remove: async ({ path }: { path: string }) => {
+      files.delete(path)
+    },
     mkdir: async () => {},
   },
   http: {
@@ -30,6 +33,7 @@ vi.mock('@prosperokit/native/server', () => ({
         throw new Error('timed out')
       }
       if (!online || blocked.some((host) => url.includes(host))) throw new Error('offline')
+      if (url.includes('%25')) return { status: 400, body: new Uint8Array() }
       const hit = [...web].find(([part]) => decodeURIComponent(url).includes(part))?.[1]
       const body = typeof hit === 'string' ? new TextEncoder().encode(hit) : hit
       return { status: body ? 200 : 404, body: body ?? new Uint8Array() }
@@ -364,6 +368,66 @@ describe('covers', () => {
     ])
   })
 
+  it('looks again for a miss that there is a box scan of now', async () => {
+    files.set(INDEX, JSON.stringify({ '#sources': String(ART_SOURCES), 'ps5-astro-bot': null }))
+    expect(await savedOutdated()).toEqual(['ps5-astro-bot'])
+    web.set('/astro-bot--', jpg)
+    const data = { system: 'ps5', title: 'Astro Bot' } as const
+    expect(await fetchScan({ data })).toBe('data://covers/ps5-astro-bot--box.jpg')
+  })
+
+  it('does not take a remaster for another game of that name', async () => {
+    const data = { system: 'ps4', title: 'Call of Duty: Modern Warfare', key: '' } as const
+    expect(await searchCovers({ data })).toEqual([])
+  })
+
+  it('does not ask Steam for the box of an old game, which may be a remake there', async () => {
+    web.set('term=Resident Evil 2', '{"items":[{"id":2,"name":"Resident Evil 2"}]}')
+    web.set('apps/2/library_600x900', jpg)
+    expect(await fetchScan({ data: { system: 'ps1', title: 'Resident Evil 2' } })).toBeNull()
+  })
+
+  it('asks the store in words only, and holds no title against it', async () => {
+    playStation('Ratchet Clank Rift Apart', {
+      name: 'Ratchet & Clank: Rift Apart',
+      images: [{ type: 10, url: 'https://image.api.playstation.com/ratchet.png' }],
+    })
+    web.set('ratchet.png', png)
+    // Steam refuses this one as a bad question; the games after it are still looked for.
+    await fetchScan({ data: { system: 'other', title: '100% Orange Juice' } })
+    const choices = await searchCovers({
+      data: { system: 'ps5', title: 'Ratchet & Clank: Rift Apart', key: '' },
+    })
+    expect(choices.map((choice) => choice.source)).toContain('PlayStation Store')
+    web.set('term=Hades', '{"items":[{"id":3,"name":"Hades"}]}')
+    web.set('apps/3/library_600x900', jpg)
+    expect(await fetchScan({ data: { system: 'other', title: 'Hades' } })).not.toBeNull()
+  })
+
+  it("takes only the game itself from SteamGridDB, and shows the others' covers without it", async () => {
+    web.set('/search/autocomplete/Obscure', '{"data":[{"id":9,"name":"Something Else"}]}')
+    web.set('/heroes/game/9', '{"data":[{"url":"https://x/9.jpg"}]}')
+    web.set('https://x/9.jpg', jpg)
+    const hero = await fetchHero({ data: { system: 'n64', title: 'Obscure', key: 'k' } })
+    expect(hero.file).toBeNull()
+
+    blocked.push('steamgriddb.com')
+    const data = { system: 'ps5', title: 'Astro Bot', key: 'mistyped' } as const
+    expect((await searchCovers({ data })).map((choice) => choice.source)).toEqual(['Box scan'])
+  })
+
+  it('saves a chosen cover for a game in any script, unless it is far too large', async () => {
+    web.set('https://x/cover.png', png)
+    expect(await saveCover({ data: { id: 'n64:ポケモン', url: 'https://x/cover.png' } })).toMatch(
+      /^data:\/\/covers\/own-n64-.*\.png$/,
+    )
+    const huge = new Uint8Array(7 << 20)
+    huge.set(png)
+    web.set('https://x/huge.png', huge)
+    const data = { id: 'n64:a', url: 'https://x/huge.png' }
+    await expect(saveCover({ data })).rejects.toThrow('too large')
+  })
+
   it('replaces an older cover with a box scan, and keeps it until then', async () => {
     const old = 'data://covers/ps5-astro-bot.jpg'
     const other = 'data://covers/ps5-no-such-game.jpg'
@@ -387,7 +451,7 @@ describe('covers', () => {
     const scan = 'data://covers/ps5-astro-bot--box.jpg'
     expect(await fetchScan({ data })).toBe(scan)
     expect(await savedCovers()).toEqual({ 'ps5-astro-bot': scan, 'ps5-no-such-game': other })
-    expect(files.has(old)).toBe(true)
+    expect(files.has(old), 'nothing piles up').toBe(false)
     expect(await savedOutdated()).toEqual([])
     const before = asked.length
     expect(await fetchScan({ data })).toBe(scan)

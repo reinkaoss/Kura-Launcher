@@ -150,5 +150,6 @@ describe('games', () => {
     expect(isSettled({ ...now, file: null, keyed: false }, 'key')).toBe(false)
     expect(isSettled({ ...now, file: null, keyed: true }, 'key')).toBe(true)
     expect(isSettled({ ...now, file: 'data://a.jpg', keyed: false }, 'key')).toBe(true)
+    expect(isSettled({ ...now, file: 'data://a.jpg', logo: null, keyed: false }, 'key')).toBe(false)
   })
 })

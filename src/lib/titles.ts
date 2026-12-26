@@ -49,9 +49,13 @@ export function gameKey(title: string): string {
 const EDITION =
   / (directors cut|remastered|definitive edition|complete edition|game of year edition|goty edition|enhanced edition|hd)$/
 
+/** Names two games share, so that a later edition of the one is not the other. */
+const SHARED = new Set(['call of duty modern warfare'])
+
 /** The key of the game that `key` is a later edition of; `key` itself when it is none. */
 export function withoutEdition(key: string): string {
-  return key.replace(EDITION, '')
+  const first = key.replace(EDITION, '')
+  return SHARED.has(first) ? key : first
 }
 
 /** Whether a store's name means this game, possibly in a later edition. */

@@ -1,5 +1,5 @@
 import { useAppInfo } from '@prosperokit/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { beginStart, endStart } from '@/server/start'
 
 /**
@@ -14,6 +14,29 @@ const PATIENCE_MS = 3000
 // Once each time the app is started.
 let state: 'unknown' | 'asking' | 'clear' = 'unknown'
 const waiting = new Set<() => void>()
+/** From asking for the marker until it is gone again. */
+let marked = false
+
+function setMarked(next: boolean): void {
+  marked = next
+  for (const listener of waiting) listener()
+}
+
+function subscribe(listener: () => void) {
+  waiting.add(listener)
+  return () => {
+    waiting.delete(listener)
+  }
+}
+
+/**
+ * True while the marker may be there. Nothing slow may be asked of the server side
+ * until then: the marker is taken away in the same queue, and a game started in the
+ * meantime would leave it behind, which looks like a crash.
+ */
+export function useStarting(): boolean {
+  return useSyncExternalStore(subscribe, () => marked)
+}
 
 /** Call before closing the app on purpose, so that it is not taken for a crash. */
 export function startIsOver(): Promise<void> {
@@ -34,17 +57,12 @@ export function startIsOver(): Promise<void> {
 export function useSafeStart(wanted: boolean, onCrashed: () => void): boolean {
   const guarded = useAppInfo().platform === 'ps5'
   const [, again] = useState(0)
-  useEffect(() => {
-    const listener = () => again((n) => n + 1)
-    waiting.add(listener)
-    return () => {
-      waiting.delete(listener)
-    }
-  }, [])
+  useEffect(() => subscribe(() => again((n) => n + 1)), [])
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, whoever asks
   useEffect(() => {
     if (!wanted || !guarded || state !== 'unknown') return
     state = 'asking'
+    setMarked(true)
     const settle = (next: typeof state) => {
       clearTimeout(late)
       state = next
@@ -55,16 +73,19 @@ export function useSafeStart(wanted: boolean, onCrashed: () => void): boolean {
       ({ crashed }) => {
         if (crashed) {
           // The marker goes, so that turning 3D on again in Settings is a fresh try.
-          void endStart()
+          void endStart().finally(() => setMarked(false))
           settle('unknown')
           onCrashed()
           return
         }
         settle('clear')
         // Also when the shelf has failed by then: the app is still here, so it is no crash.
-        setTimeout(() => void endStart(), PROVEN_MS)
+        setTimeout(() => void endStart().finally(() => setMarked(false)), PROVEN_MS)
       },
-      () => settle('clear'),
+      () => {
+        settle('clear')
+        setMarked(false)
+      },
     )
   }, [wanted, guarded])
   return wanted && (!guarded || state === 'clear')

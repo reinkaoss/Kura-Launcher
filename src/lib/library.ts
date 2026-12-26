@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from '@/components/ui/toast'
 import { fetchAppIcons } from '@/server/apps'
 import { fetchInstalled } from '@/server/console'
@@ -17,6 +17,8 @@ import { STOCK_APPS } from './apps'
 import { findAppArt, findArt, LISTED } from './collection'
 import { buildGames, type Edit, type Edits, type Game, mergeEdit } from './games'
 import { isSettled } from './heroes'
+import { useLookUps } from './look-ups'
+import { useStarting } from './safe-start'
 import { defaultSettings, type Settings } from './settings'
 import { isTile, type SystemId } from './systems'
 
@@ -200,31 +202,25 @@ export function useLibrary() {
     [sources],
   )
 
-  // Looks for box scans, one at a time. Stops for this session when offline.
-  const looking = useRef(false)
-  const offline = useRef(false)
+  const starting = useStarting()
+  const { lookUps, ended } = useLookUps(client, 'covers')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
-    if (!asked || !found || !outdated || looking.current || offline.current) return
+    if (!asked || starting || !found || !outdated) return
     const next = games.find(
-      (g) => g.scan && (found[g.art] === undefined || outdated.includes(g.art)),
+      (g) =>
+        g.scan && (found[g.art] === undefined || outdated.includes(g.art)) && lookUps.mayAsk(g.art),
     )
     if (!next) return
-    const name = next.art
-    looking.current = true
-    fetchScan({ data: { system: next.system, title: next.title } }).then(
-      (file) => {
-        looking.current = false
-        change(client, (old) => ({
-          found: { ...old.found, [name]: file },
-          outdated: old.outdated.filter((n) => n !== name),
-        }))
-      },
-      () => {
-        looking.current = false
-        offline.current = true
-      },
-    )
-  }, [asked, games, found, outdated, client])
+    const { art: name, system, title } = next
+    lookUps.run(name, async () => {
+      const file = await fetchScan({ data: { system, title } })
+      change(client, (old) => ({
+        found: { ...old.found, [name]: file },
+        outdated: old.outdated.filter((n) => n !== name),
+      }))
+    })
+  }, [asked, starting, games, found, outdated, client, lookUps, ended])
 
   return { games, ready, from, settings, update, edit, preview }
 }
@@ -235,23 +231,21 @@ const SETTLE_MS = 250
 /** Looks for the wide picture of the game in focus, unless that was done before. */
 export function useHero(game: Game | undefined, key: string) {
   const client = useQueryClient()
-  const offline = useRef(false)
+  const starting = useStarting()
+  const { lookUps, ended } = useLookUps(client, 'heroes')
   const { art, system, title } = game ?? {}
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
     // Nobody has key art of a settings screen.
-    if (!art || !system || isTile(system) || !title || offline.current) return
+    if (!art || !system || isTile(system) || !title || starting || !lookUps.mayAsk(art)) return
     const known = client.getQueryData(SHELF.queryKey)?.heroes[art]
     if (known && isSettled(known, key)) return
     const timer = setTimeout(() => {
-      fetchHero({ data: { system, title, key } }).then(
-        (found) => {
-          change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
-        },
-        () => {
-          offline.current = true
-        },
-      )
+      lookUps.run(art, async () => {
+        const found = await fetchHero({ data: { system, title, key } })
+        change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
+      })
     }, SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [client, art, system, title, key])
+  }, [client, art, system, title, key, starting, lookUps, ended])
 }

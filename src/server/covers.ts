@@ -5,7 +5,7 @@ import { ART_SOURCES, type Heroes, heroesSchema, isSettled } from '../lib/heroes
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
-import { readJson, writeJson } from './files'
+import { inTurn, readCache, writeJson } from './files'
 
 const FOLDER = 'data://covers'
 /** What was looked for: a file, or `null` when nobody has it. */
@@ -17,7 +17,7 @@ const HEROES = 'data://heroes.json'
 
 const REGIONS = [' (USA)', ' (Europe)', ' (USA, Europe)', ' (World)', ' (Japan)', '']
 
-const query = z.object({ system: z.enum(SYSTEM_IDS), title: z.string().min(1).max(120) })
+const query = z.object({ system: z.enum(SYSTEM_IDS), title: z.string().min(1).max(300) })
 
 export interface CoverChoice {
   url: string
@@ -104,7 +104,9 @@ export function resetSources(): void {
 /** The text of a page; `null` when there is no such page. Throws when there was no proper answer. */
 async function pageText(url: string): Promise<string | null> {
   const res = await request(url)
-  if (res.status === 404) return null
+  // Refused, or too busy: that is about the asker. Any other of these is about the question.
+  const refused = [401, 403, 408, 429].includes(res.status)
+  if (res.status >= 400 && res.status < 500 && !refused) return null
   if (res.status < 200 || res.status >= 300) throw new Error(`Answered ${res.status}: ${url}`)
   return new TextDecoder().decode(res.body)
 }
@@ -182,7 +184,7 @@ const boxScanName = (name: string) => `${name}--box`
 
 /** Whether a scan of the printed box could take the place of this saved cover. */
 function isOutdated(name: string, file: string | null): boolean {
-  if (!file || file.startsWith(`${FOLDER}/${boxScanName(name)}.`)) return false
+  if (file?.startsWith(`${FOLDER}/${boxScanName(name)}.`)) return false
   const [id = '', ...title] = name.split('-')
   // The name of the artwork is the title's key, which compares like the title itself.
   return boxScanUrl(id, title.join(' ')) !== undefined
@@ -250,9 +252,13 @@ async function playStationGames(id: SystemId, title: string) {
   const key = `${id}:${title}`
   const known = storeGames.get(key)
   if (known) return known
-  // It finds nothing at all for a title with an apostrophe.
+  // It finds nothing at all for a title with an apostrophe, `&` or `:` in it.
+  const words = title
+    .replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}-]+/gu, ' ')
+    .trim()
   const found = await answer(
-    `https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/GB/en/999/${encodeURIComponent(title.replace(/['’]/g, ''))}?suggested_size=10`,
+    `https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/GB/en/999/${encodeURIComponent(words)}?suggested_size=10`,
   )
   const links = found === null ? [] : (tumbler.parse(found).links ?? [])
   const same = links.flatMap((link) => {
@@ -387,14 +393,20 @@ async function nintendoWide(id: SystemId, title: string): Promise<string[]> {
   })
 }
 
-/** Who to ask for a cover, in order: box scans, Steam, then the console maker's own shop. */
+/**
+ * Who to ask for a cover, in order: box scans, Steam, then the console maker's own shop.
+ * Steam is not asked about the older systems: what it sells under the name of one of
+ * their games is often a remake.
+ */
 function coverLooks(id: SystemId, title: string): Look<Found>[] {
   const { libretro, store } = system(id)
   const box = boxScanUrl(id, title)
   const looks: Look<Found>[] = []
   if (box) looks.push(['scan', () => firstPicture([box])])
   if (libretro) looks.push(['scan', () => firstPicture(libretroUrls(id, title))])
-  looks.push(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')])
+  if (!libretro || store === 'playstation') {
+    looks.push(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')])
+  }
   if (store === 'playstation') {
     looks.push(['playstation', () => fromPlayStation(id, title, SQUARE, 600)])
   }
@@ -434,7 +446,7 @@ function logoLooks(id: SystemId, title: string): Look<Found>[] {
 
 /** The index, without the misses of an older list of sources: those are asked again. */
 async function readIndex(): Promise<z.infer<typeof indexSchema>> {
-  const index = await readJson(INDEX, indexSchema, {})
+  const index = await readCache(INDEX, indexSchema, {})
   if (index[MARK] === String(ART_SOURCES)) return index
   const found = Object.entries(index).filter(([, file]) => file !== null)
   return { ...Object.fromEntries(found), [MARK]: String(ART_SOURCES) }
@@ -443,6 +455,7 @@ async function readIndex(): Promise<z.infer<typeof indexSchema>> {
 async function keep(name: string, body: Uint8Array): Promise<string> {
   const type = imageType(body)
   if (!type) throw new Error('This picture is not a JPEG or PNG.')
+  if (body.length > MOST_BYTES) throw new Error('This picture is too large for the console.')
   await fs.mkdir({ path: FOLDER })
   const path = `${FOLDER}/${name}.${type}`
   await fs.writeFile({ path, data: body })
@@ -475,7 +488,11 @@ export const fetchScan = createServerFn({ method: 'POST' })
     const saved = found
       ? await keep(found.url === box ? boxScanName(name) : name, found.body)
       : null
-    if (saved || unanswered === 0) await writeJson(INDEX, { ...(await readIndex()), [name]: saved })
+    if (saved || unanswered === 0) {
+      await inTurn(async () => writeJson(INDEX, { ...(await readIndex()), [name]: saved }))
+    }
+    // Last, so the index never names a file that is gone.
+    if (known && known !== saved) await fs.remove({ path: known }).catch(() => {})
     return saved
   })
 
@@ -491,10 +508,13 @@ export async function savedOutdated(): Promise<string[]> {
   return found.flatMap(([name, file]) => (isOutdated(name, file) ? [name] : []))
 }
 
-const matches = z.object({ data: z.array(z.object({ id: z.number() })) })
+const matches = z.object({ data: z.array(z.object({ id: z.number(), name: z.string() })) })
 
-/** Asks SteamGridDB about one game. `undefined` when it does not know the game. */
-async function steamGridDb(key: string, title: string) {
+/**
+ * Asks SteamGridDB about one game. `undefined` when it does not know the game; with
+ * `alike`, the one with the most similar name will do.
+ */
+async function steamGridDb(key: string, title: string, alike = false) {
   const ask = async (path: string): Promise<unknown> => {
     const res = await request(`https://www.steamgriddb.com/api/v2${path}`, {
       Authorization: `Bearer ${key}`,
@@ -503,7 +523,8 @@ async function steamGridDb(key: string, title: string) {
     if (res.status !== 200) throw new Error(`SteamGridDB answered ${res.status}.`)
     return JSON.parse(new TextDecoder().decode(res.body))
   }
-  const [game] = matches.parse(await ask(`/search/autocomplete/${encodeURIComponent(title)}`)).data
+  const list = matches.parse(await ask(`/search/autocomplete/${encodeURIComponent(title)}`)).data
+  const game = list.find((g) => sameGame(g.name, title)) ?? (alike ? list[0] : undefined)
   return game && { id: game.id, ask }
 }
 
@@ -542,7 +563,7 @@ export const fetchHero = createServerFn({ method: 'POST' })
           return first ? download(first.url) : null
         })
         .catch(quiet)
-      return body && imageType(body) ? body : null
+      return body && body.length <= MOST_BYTES && imageType(body) ? body : null
     }
     const search = async (kind: string, path: (id: number) => string, looks: Look<Found>[]) => {
       const body = await fromGrid(path)
@@ -574,17 +595,16 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const hero = { file, logo, keyed: key !== '', sources: ART_SOURCES }
     // Saved as from no list of sources when one of them was down, so it is asked again next time.
     if (found || sure) {
-      const all = await savedHeroes()
       // The same for SteamGridDB: a mistyped key is no answer.
       const saved = { ...hero, keyed: hero.keyed && !refused, sources: sure ? ART_SOURCES : 0 }
-      await writeJson(HEROES, { ...all, [name]: saved })
+      await inTurn(async () => writeJson(HEROES, { ...(await savedHeroes()), [name]: saved }))
     }
     return hero
   })
 
 /** Every wide picture looked for so far, by artwork name. Asks no network. */
 export function savedHeroes(): Promise<Heroes> {
-  return readJson(HEROES, heroesSchema, {})
+  return readCache(HEROES, heroesSchema, {})
 }
 
 const grids = z.object({
@@ -623,18 +643,24 @@ export const searchCovers = createServerFn({ method: 'POST' })
     // Better these than an error, when the others took all the time there is.
     if (!data.key || Date.now() >= lookUpEnds) return choices
 
-    const game = await steamGridDb(data.key, title)
-    if (!game) return choices
-    const list = grids.parse(await game.ask(`/grids/game/${game.id}?dimensions=600x900&${STATIC}`))
-    for (const g of list.data.slice(0, 11)) {
-      choices.push({ url: g.url, preview: g.thumb, source: 'SteamGridDB' })
+    try {
+      const game = await steamGridDb(data.key, title, true)
+      if (!game) return choices
+      const path = `/grids/game/${game.id}?dimensions=600x900&${STATIC}`
+      for (const g of grids.parse(await game.ask(path)).data.slice(0, 11)) {
+        choices.push({ url: g.url, preview: g.thumb, source: 'SteamGridDB' })
+      }
+    } catch (e) {
+      // A mistyped key takes nothing away from what the others have.
+      if (choices.length === 0) throw e
+      console.warn('covers: nothing from SteamGridDB', e)
     }
     return choices
   })
 
 /** Saves a chosen cover, so it is there without a network. */
 export const saveCover = createServerFn({ method: 'POST' })
-  .validator(z.object({ id: z.string().regex(/^[\w:. -]+$/u), url: z.url() }))
+  .validator(z.object({ id: z.string().regex(/^[\p{L}\p{M}\p{N}_:. -]+$/u), url: z.url() }))
   .handler(async ({ data }): Promise<string> => {
     startLookUp()
     const body = await download(data.url)

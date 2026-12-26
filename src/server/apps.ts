@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { STOCK_APPS } from '../lib/apps'
 import { imageType } from './covers'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
 
 /**
  * The console keeps the icons of its own apps where an app may not look, but
@@ -55,7 +55,7 @@ async function firstIcon(folder: string): Promise<Uint8Array | null> {
 
 /** The icons saved before. One whose file is gone is left out, so it is read again. */
 export async function savedIcons(): Promise<AppIcons> {
-  const index = await readJson(INDEX, indexSchema, {})
+  const index = await readCache(INDEX, indexSchema, {})
   const there: AppIcons = {}
   for (const [id, path] of Object.entries(index)) {
     if (await fs.exists({ path }).catch(() => false)) there[id] = path

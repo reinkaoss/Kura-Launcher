@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { FALLBACK_NAME, PROFILE_NAME_LENGTH, type Profile, profileSchema } from '../lib/profile'
 import { pngSize } from './apps'
 import { imageType } from './covers'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
 
 /**
  * The name and the picture are in folders an app may not look in, but websrv
@@ -77,7 +77,7 @@ async function onlyUser(): Promise<string | null> {
 
 /** What was saved last time. A picture whose file is gone is left out. */
 async function savedProfile(): Promise<Saved | null> {
-  const saved = await readJson(FILE, savedSchema.nullable(), null)
+  const saved = await readCache(FILE, savedSchema.nullable(), null)
   if (!saved?.avatar) return saved
   const there = await fs.exists({ path: saved.avatar }).catch(() => false)
   return there ? saved : { ...saved, avatar: undefined }

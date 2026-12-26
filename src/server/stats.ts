@@ -5,7 +5,7 @@ import { systemOf } from '../lib/games'
 import { openSqlite, type SqlValue } from '../lib/sqlite'
 import { type AllStats, allStatsSchema, type Stats, type Trophies } from '../lib/stats'
 import { countTrophies, readTrophies, trophySet } from '../lib/trophies'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
 
 /**
  * The console counts play time and trophies in files an app may not look at.
@@ -38,7 +38,7 @@ type Saved = z.infer<typeof savedSchema>
 
 const userSchema = z.number().int().nullable()
 
-const readSaved = () => readJson<Saved>(FILE, savedSchema, { games: {} })
+const readSaved = () => readCache<Saved>(FILE, savedSchema, { games: {} })
 
 /** What was saved, unless it is somebody else's. `null`: it is not known who is asking. */
 const ownedBy = (saved: Saved, user: number | null): Saved =>
