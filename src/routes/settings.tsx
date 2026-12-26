@@ -93,8 +93,9 @@ function SettingsPage() {
           })),
           {
             key: 'tab-names',
-            title: 'Tab names',
-            description: 'Rename the tabs on your home screen.',
+            title: 'Customise tabs',
+            description:
+              'Rename, reorder or hide tabs and choose how each one displays your games.',
             onPress: () => router.navigate({ to: '/tabs' }),
           },
           {

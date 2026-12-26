@@ -13,7 +13,7 @@ const TEXT = 56
 export const cardHeight = (tall: boolean) => (tall ? HEIGHT : WIDTH) + GAP + TEXT
 
 /** What stands in for a cover: the colours of the system's own boxes, and the title. */
-function Printed({ game }: { game: Game }) {
+export function Printed({ game }: { game: Game }) {
   const { short, case: box, tile } = system(game.system)
   return (
     <View className="flex-1" style={{ backgroundColor: box.plastic }}>
