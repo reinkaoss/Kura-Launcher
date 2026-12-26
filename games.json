@@ -1,20 +1,66 @@
 {
+  "N64": [
+    {
+      "name": "Super Mario 64",
+      "about": "Jump into paintings and collect Power Stars."
+    },
+    {
+      "name": "Legend of Zelda, The - Ocarina of Time",
+      "about": "Link travels through time to save Hyrule."
+    }
+  ],
   "PS5": [
-    { "name": "God of War Ragnarök", "about": "Kratos and Atreus face the coming of Ragnarök." },
-    { "name": "Elden Ring", "about": "Explore the Lands Between and claim the Elden Ring." },
-    { "name": "Marvel's Spider-Man 2", "about": "Two Spider-Men, one very busy New York." },
-    { "name": "Astro Bot", "about": "Rescue the bot crew across a galaxy of playful levels." }
+    {
+      "name": "God of War Ragnarök",
+      "about": "Kratos and Atreus face the coming of Ragnarök."
+    },
+    {
+      "name": "Elden Ring",
+      "about": "Explore the Lands Between and claim the Elden Ring."
+    },
+    {
+      "name": "Marvel's Spider-Man 2",
+      "about": "Two Spider-Men, one very busy New York."
+    },
+    {
+      "name": "Astro Bot",
+      "about": "Rescue the bot crew across a galaxy of playful levels."
+    }
   ],
   "PS4": [
-    { "name": "Bloodborne", "about": "Hunt beasts through the streets of Yharnam." },
-    { "name": "Red Dead Redemption 2", "about": "An outlaw's story at the end of the frontier." },
-    { "name": "Ghost of Tsushima", "about": "A samurai fights to free his island." },
-    { "name": "The Last of Us Part II", "about": "Ellie's journey through a broken America." }
+    {
+      "name": "Bloodborne",
+      "about": "Hunt beasts through the streets of Yharnam."
+    },
+    {
+      "name": "Red Dead Redemption 2",
+      "about": "An outlaw's story at the end of the frontier."
+    },
+    {
+      "name": "Ghost of Tsushima",
+      "about": "A samurai fights to free his island."
+    },
+    {
+      "name": "The Last of Us Part II",
+      "about": "Ellie's journey through a broken America."
+    }
   ],
   "Switch 2": [
-    { "name": "Mario Kart World", "about": "Race across one connected world." },
-    { "name": "Donkey Kong Bananza", "about": "Smash your way deep underground." },
-    { "name": "The Legend of Zelda: Breath of the Wild", "about": "Wake up and explore a ruined Hyrule." },
-    { "name": "Metroid Prime 4: Beyond", "about": "Samus is stranded on an unfamiliar planet." }
+    {
+      "name": "Mario Kart World",
+      "about": "Race across one connected world."
+    },
+    {
+      "name": "Donkey Kong Bananza",
+      "about": "Smash your way deep underground."
+    },
+    {
+      "name": "The Legend of Zelda: Breath of the Wild",
+      "about": "Wake up and explore a ruined Hyrule."
+    },
+    {
+      "name": "Metroid Prime 4: Beyond",
+      "about": "Samus is stranded on an unfamiliar planet."
+    }
   ]
 }
