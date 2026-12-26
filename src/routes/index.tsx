@@ -15,6 +15,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { FlatShelf } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
+import {
+  cycleView,
+  dimensions,
+  gamesForTab,
+  navigate,
+  orderedTabs,
+} from '@/components/shelf/layout'
+import { useLayout } from '@/components/shelf/layout-store'
+import { LibraryView } from '@/components/shelf/library-view'
 import { StageView } from '@/components/shelf/stage-view'
 import { TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
@@ -44,13 +53,13 @@ function ShelfPage() {
   const [started, setStarted] = useState(false)
   const shelfRef = useRef<NativeHandle | null>(null)
 
-  const shelves = useMemo(() => shelvesOf(games), [games])
+  const { preferences, save } = useLayout()
+  const shelves = useMemo(() => orderedTabs(shelvesOf(games), preferences), [games, preferences])
   const wanted = place ?? (settings.place as typeof place)
   const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
-  const onShelf = useMemo(
-    () => (shelf === 'all' ? games : games.filter((g) => g.system === shelf)),
-    [games, shelf],
-  )
+  const layout = preferences.views[shelf] ?? 'Shelf'
+  const browsing = layout !== 'Shelf'
+  const onShelf = useMemo(() => gamesForTab(games, shelf, preferences), [games, shelf, preferences])
 
   // Stays in the same spot when the game that was there is gone.
   const at = useRef(0)
@@ -69,7 +78,7 @@ function ShelfPage() {
   // The 3D shelf is native code. It runs only when it is switched on, did not
   // take the app down the last time it was started, and is still answering.
   const failed = useSyncExternalStore(stage.subscribe, () => stage.failed)
-  const allowed = useSafeStart(settingsReady && settings.cases3d && !failed, () => {
+  const allowed = useSafeStart(!browsing && settingsReady && settings.cases3d && !failed, () => {
     update({ cases3d: false })
     toast({
       title: '3D cases are switched off',
@@ -79,7 +88,7 @@ function ShelfPage() {
     })
   })
   const three = allowed && !failed
-  const plain = settingsReady && (!settings.cases3d || Boolean(failed))
+  const plain = !browsing && settingsReady && (!settings.cases3d || Boolean(failed))
   const drawing = started && three
   useEffect(() => {
     if (three) return
@@ -222,13 +231,22 @@ function ShelfPage() {
   const idle = mode === 'shelf'
   usePadButton('l1', () => idle && switchShelf(-1))
   usePadButton('r1', () => idle && switchShelf(1))
+  usePadButton('square', () => {
+    if (idle) {
+      save(cycleView(preferences, shelf))
+      shelfRef.current?.focus()
+    }
+  })
+  usePadButton('triangle', () => {
+    if (idle) void router.navigate({ to: '/tabs' })
+  })
   usePadButton('options', () => idle && game && setMode('panel'))
 
   const onKey = (e: NativeEvent<KeyPayload>) => {
     const { button, phase } = e.nativeEvent
     if (phase !== 'down' || !idle || !game) return
-    if (button === 'left') goTo(at.current - 1)
-    else if (button === 'right') goTo(at.current + 1)
+    const next = navigate(layout, at.current, onShelf.length, button)
+    if (next !== at.current) goTo(next)
   }
 
   const playLabel = (g: Game) => (isTile(g.system) ? 'Open' : 'Play Game')
@@ -241,8 +259,20 @@ function ShelfPage() {
       ]
     : []
 
+  hints.unshift(
+    { button: 'square', label: 'Change view' },
+    { button: 'triangle', label: 'Customise tabs' },
+  )
   return (
-    <View className="flex-1">
+    <View
+      className="flex-1"
+      onBack={(e) => {
+        if (!idle) return
+        e.preventDefault()
+        e.stopPropagation()
+        shelfRef.current?.focus()
+      }}
+    >
       {three ? (
         <StageView onReady={() => setStarted(true)} />
       ) : plain ? (
@@ -252,14 +282,16 @@ function ShelfPage() {
         shelves={shelves}
         current={shelf}
         names={settings.tabNames}
+        onSearch={() => router.navigate({ to: '/search' })}
+        onProfile={() => router.navigate({ to: '/profile' })}
         onSettings={() => router.navigate({ to: '/settings' })}
       />
       <View className="flex-1">
-        {game && mode !== 'panel' ? (
+        {!browsing && game && mode !== 'panel' ? (
           <GameInfo
             game={game}
             details={[
-              game.stock ? 'PlayStation app' : system(game.system).name,
+              game.stock ? 'PlayStation app' : '',
               game.stock || game.installed || !onConsole ? '' : 'Not installed',
               game.hidden ? 'Hidden' : '',
             ]
@@ -270,8 +302,20 @@ function ShelfPage() {
             onMore={() => idle && setMode('panel')}
           />
         ) : null}
+        {!browsing && game && mode !== 'panel' ? (
+          <View className="absolute left-[548px] top-[350px] h-[64px] w-[602px] flex-row items-center gap-4">
+            <View className="rounded-md bg-white px-3 py-1">
+              <Text className="text-sm font-bold text-ps-on-selection">
+                {system(game.system).short}
+              </Text>
+            </View>
+            <Text numberOfLines={1} className="flex-1 text-xl font-normal text-white">
+              {game.title}
+            </Text>
+          </View>
+        ) : null}
         {game ? null : (
-          <Text testID="empty" className="px-[96px] pt-[24px] text-xl text-ps-text-muted">
+          <Text testID="empty" className="px-[96px] pt-[160px] text-2xl font-light text-ps-text">
             {!ready
               ? 'Looking for your games…'
               : shelf === 'media'
@@ -283,8 +327,16 @@ function ShelfPage() {
         <Pressable
           ref={shelfRef}
           testID="shelf"
+          nextFocusUp={browsing && index >= dimensions[layout].columns ? shelfRef : undefined}
+          nextFocusDown={browsing ? shelfRef : undefined}
+          nextFocusLeft={shelfRef}
+          nextFocusRight={shelfRef}
           autoFocus
-          className="absolute bottom-0 left-0 right-0 top-[420px]"
+          className={
+            browsing
+              ? 'absolute bottom-0 left-0 right-0 top-0'
+              : 'absolute bottom-0 left-0 right-0 top-[420px]'
+          }
           onKey={onKey}
           onPress={() => {
             if (game && idle) void play(game)
@@ -294,7 +346,13 @@ function ShelfPage() {
             e.preventDefault()
             e.stopPropagation()
           }}
-        />
+        >
+          {({ focused }) =>
+            browsing && game ? (
+              <LibraryView games={shown} index={index} layout={layout} focused={focused} />
+            ) : null
+          }
+        </Pressable>
       </View>
       <View className="h-[96px] flex-row justify-end px-[96px]">
         <Hint items={mode === 'launching' ? [] : hints} />
@@ -302,6 +360,19 @@ function ShelfPage() {
       {mode === 'panel' && game ? (
         <GamePanel
           game={game}
+          pinned={preferences.pinned.includes(game.id)}
+          onPin={() => {
+            const pinned = preferences.pinned.includes(game.id)
+            setPlace({ shelf, game: game.id })
+            save({
+              ...preferences,
+              pinned: pinned
+                ? preferences.pinned.filter((id) => id !== game.id)
+                : [...preferences.pinned, game.id],
+            })
+            setMode('shelf')
+            toast(pinned ? 'Unpinned from the front.' : 'Pinned to the front of your tabs.')
+          }}
           canPlay={canPlay(game)}
           coverKey={settings.steamGridDbKey}
           returnFocusTo={shelfRef}

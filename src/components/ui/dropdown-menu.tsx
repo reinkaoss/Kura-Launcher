@@ -143,7 +143,7 @@ export function MenuRow({
               />
             ) : null}
             {typeof children === 'string' || typeof children === 'number' ? (
-              <Text numberOfLines={1} className={cn('flex-1 text-base font-medium', textClass)}>
+              <Text numberOfLines={1} className={cn('flex-1 text-base font-normal', textClass)}>
                 {children}
               </Text>
             ) : (

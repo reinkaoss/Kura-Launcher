@@ -12,10 +12,10 @@ import {
 import { Hint, UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { Search, X } from 'lucide'
+import { X } from 'lucide'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardHeight, type GridFocus, ResultCard } from '@/components/shelf/result-card'
-import { shelfName } from '@/components/shelf/top-bar'
+import { lens, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game, ShelfId } from '@/lib/games'
 import { useLibrary } from '@/lib/library'
@@ -71,14 +71,14 @@ function Chip({ label, chosen, last, entry, above, testID, onPress }: ChipProps)
       onPress={onPress}
       className={cn(
         'h-[56px] shrink-0 items-center justify-center rounded-full px-7 transition-all duration-150 focus:bg-ps-selection',
-        chosen ? 'bg-ps-surface-strong' : 'bg-transparent',
+        chosen ? 'border-2 border-white/60' : 'bg-transparent',
       )}
     >
       {({ focused }) => (
         <Text
           className={cn(
             'text-base',
-            chosen ? 'font-medium text-ps-text' : 'text-ps-text-muted',
+            chosen ? 'font-bold text-ps-text' : 'text-ps-text-muted',
             focused && 'text-ps-on-selection',
           )}
         >
@@ -194,7 +194,7 @@ function SearchPage() {
           onPress={() => void ask(text)}
           className="h-[96px] flex-1 flex-row items-center gap-6 rounded-full bg-ps-surface px-9 transition-all duration-150 focus:bg-ps-surface-strong focus:ring-[3px] focus:ring-ps-focus focus:ring-offset-4"
         >
-          <UiIcon icon={Search} size={44} strokeWidth={1.75} color={colors.text} />
+          <UiIcon icon={lens} size={44} strokeWidth={1.75} color={colors.text} />
           <Text
             testID="search-text"
             numberOfLines={1}
@@ -238,7 +238,7 @@ function SearchPage() {
               <Chip
                 key={id}
                 testID={`chip-${id}`}
-                label={id === 'all' ? 'All' : shelfName(id, settings.tabNames)}
+                label={shelfName(id, settings.tabNames)}
                 chosen={id === chosen}
                 last={i === shelves.length - 1}
                 entry={entry}
@@ -248,12 +248,8 @@ function SearchPage() {
             ))}
           </ScrollView>
           <View className="mt-[28px] flex-row items-baseline gap-4 px-[96px]">
-            <Text testID="search-heading" className="text-xl text-ps-text">
-              {text
-                ? 'Results'
-                : chosen === 'all'
-                  ? 'All games'
-                  : shelfName(chosen, settings.tabNames)}
+            <Text testID="search-heading" className="text-xl font-light text-ps-text">
+              {text ? 'Results' : shelfName(chosen, settings.tabNames)}
             </Text>
             <Text className="text-lg text-ps-text-muted">{String(shown.length)}</Text>
           </View>

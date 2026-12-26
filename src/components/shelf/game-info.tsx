@@ -3,25 +3,30 @@ import { colors } from '@prosperokit/ui/theme'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
+import { Figures } from './figures'
 
 /** The room for a logo. It fills this one way or the other, from the left. */
-const LOGO = { width: 480, height: 170 }
+const LOGO = { width: 540, height: 146 }
 
 function Logo({ source, title }: { source: string; title: string }) {
-  const [width, setWidth] = useState<number>()
+  const [size, setSize] = useState<typeof LOGO>()
   const [broken, setBroken] = useState(false)
   if (broken) return <Title>{title}</Title>
   return (
-    <View style={LOGO}>
+    <View>
       <Image
         testID="logo"
         source={source}
         resizeMode="contain"
-        onLoad={({ nativeEvent: e }) =>
-          setWidth(Math.min(LOGO.width, (LOGO.height * e.width) / Math.max(1, e.height)))
-        }
+        onLoad={({ nativeEvent: e }) => {
+          const scale = Math.min(
+            LOGO.width / Math.max(1, e.width),
+            LOGO.height / Math.max(1, e.height),
+          )
+          setSize({ width: e.width * scale, height: e.height * scale })
+        }}
         onError={() => setBroken(true)}
-        style={{ width: width ?? LOGO.width, height: LOGO.height, opacity: width ? 1 : 0 }}
+        style={{ ...(size ?? LOGO), opacity: size ? 1 : 0 }}
       />
     </View>
   )
@@ -31,7 +36,7 @@ function Logo({ source, title }: { source: string; title: string }) {
 function Title({ children }: { children: string }) {
   return (
     <View className="max-h-[144px] overflow-hidden">
-      <Text testID="title" className="text-4xl font-bold text-ps-text">
+      <Text testID="title" className="text-4xl font-light text-ps-text">
         {children}
       </Text>
     </View>
@@ -40,7 +45,7 @@ function Title({ children }: { children: string }) {
 
 interface GameInfoProps {
   game: Game
-  /** The line under the tagline: system, and what is unusual about this game. */
+  /** Availability and other exceptional states. */
   details: string
   /** What pressing play is called here; nothing when it cannot be started. */
   play?: string
@@ -55,31 +60,28 @@ interface GameInfoProps {
  */
 export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps) {
   return (
-    <View testID="info" className="absolute right-[96px] top-[8px] w-[640px] gap-4">
+    <View
+      testID="info"
+      className="absolute right-[96px] top-[8px] h-[382px] w-[640px] justify-end gap-5"
+    >
       {game.logo ? (
         <Logo key={game.logo} source={game.logo} title={game.title} />
       ) : (
         <Title>{game.title}</Title>
       )}
-      <View className="gap-2">
-        {game.about ? (
-          <View className="max-h-[76px] overflow-hidden">
-            <Text testID="about" className="text-lg text-ps-text">
-              {game.about}
-            </Text>
-          </View>
-        ) : null}
-        <Text testID="details" numberOfLines={1} className="text-base text-ps-text-muted">
-          {details}
+      {details || game.about ? (
+        <Text testID="about" numberOfLines={1} className="text-sm font-normal text-white">
+          {[details, game.about].filter(Boolean).join('   ·   ')}
         </Text>
-      </View>
-      <View className="flex-row items-center gap-4 pt-2">
+      ) : null}
+      <Figures game={game} />
+      <View className="flex-row items-center gap-4">
         {play ? (
           <Button
             testID="play"
-            variant="secondary"
-            className="min-w-[260px] px-12"
-            labelClassName="text-lg font-bold"
+            variant="default"
+            className="min-w-[288px] px-12"
+            labelClassName="text-lg font-normal"
             onPress={onPlay}
           >
             {play}
@@ -88,7 +90,7 @@ export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps)
         <Button
           testID="more"
           variant="secondary"
-          className="w-[64px] gap-[6px] px-0"
+          className="w-[64px] gap-[6px] bg-white/20 px-0"
           onPress={onMore}
         >
           {({ focused }) =>

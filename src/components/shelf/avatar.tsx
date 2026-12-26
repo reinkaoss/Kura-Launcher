@@ -5,8 +5,8 @@ import type { Profile } from '@/lib/profile'
 const LETTER_BACKDROP = {
   angle: 160,
   stops: [
-    { offset: 0, color: '#7f9cc4' },
-    { offset: 1, color: '#3a5079' },
+    { offset: 0, color: '#67aee8' },
+    { offset: 1, color: '#354881' },
   ],
 }
 
@@ -50,7 +50,7 @@ export function Avatar({ profile, size, online }: AvatarProps) {
           style={{ ...circle, backgroundGradient: LETTER_BACKDROP }}
         >
           <Text
-            className="font-medium text-ps-text"
+            className="font-normal text-ps-text"
             style={{ fontSize: Math.round(size * 0.46), lineHeight: Math.round(size * 0.6) }}
           >
             {letter.toUpperCase()}

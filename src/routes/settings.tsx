@@ -17,8 +17,7 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
   {
     key: 'cases3d',
     title: '3D cases',
-    description:
-      'Off: a plain shelf drawn by the interface itself, with none of the 3D code running',
+    description: 'Turn off to use a flat shelf without the 3D renderer.',
   },
   {
     key: 'reducedMotion',
@@ -33,8 +32,7 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
   {
     key: 'launching',
     title: 'Start games from the shelf',
-    description:
-      'Uses your payload loader or websrv, once this app has closed. Off: the shelf only shows games',
+    description: 'Launch games through your payload loader or websrv after this app closes.',
   },
   {
     key: 'showCollection',
@@ -80,7 +78,9 @@ function SettingsPage() {
 
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <Text className="text-3xl font-semibold text-ps-text">Settings</Text>
+      <View className="gap-2 px-6">
+        <Text className="text-3xl font-light text-ps-text">Settings</Text>
+      </View>
       <SettingsList
         items={[
           ...TOGGLES.map(({ key, title, description }, i) => ({
@@ -93,8 +93,9 @@ function SettingsPage() {
           })),
           {
             key: 'tab-names',
-            title: 'Tab names',
-            description: 'Call the tabs at the top what you like',
+            title: 'Customise tabs',
+            description:
+              'Rename, reorder or hide tabs and choose how each one displays your games.',
             onPress: () => router.navigate({ to: '/tabs' }),
           },
           {
