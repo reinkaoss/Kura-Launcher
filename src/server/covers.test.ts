@@ -406,8 +406,8 @@ describe('covers', () => {
 
   it("takes only the game itself from SteamGridDB, and shows the others' covers without it", async () => {
     web.set('/search/autocomplete/Obscure', '{"data":[{"id":9,"name":"Something Else"}]}')
-    web.set('/heroes/game/9', '{"data":[{"url":"https://x/9.jpg"}]}')
-    web.set('https://x/9.jpg', jpg)
+    web.set('/heroes/game/9', '{"data":[{"url":"https://x.com/9.jpg"}]}')
+    web.set('https://x.com/9.jpg', jpg)
     const hero = await fetchHero({ data: { system: 'n64', title: 'Obscure', key: 'k' } })
     expect(hero.file).toBeNull()
 
@@ -417,21 +417,21 @@ describe('covers', () => {
   })
 
   it('saves a chosen cover for a game in any script, unless it is far too large', async () => {
-    web.set('https://x/cover.png', png)
-    expect(await saveCover({ data: { id: 'n64:ポケモン', url: 'https://x/cover.png' } })).toMatch(
-      /^data:\/\/covers\/own-n64-.*\.png$/,
-    )
+    web.set('https://x.com/cover.png', png)
+    expect(
+      await saveCover({ data: { id: 'n64:ポケモン', url: 'https://x.com/cover.png' } }),
+    ).toMatch(/^data:\/\/covers\/own-n64-.*\.png$/)
     const huge = new Uint8Array(7 << 20)
     huge.set(png)
-    web.set('https://x/huge.png', huge)
-    const data = { id: 'n64:a', url: 'https://x/huge.png' }
+    web.set('https://x.com/huge.png', huge)
+    const data = { id: 'n64:a', url: 'https://x.com/huge.png' }
     await expect(saveCover({ data })).rejects.toThrow('too large')
     // A small file that unpacks to 1.6 gigabytes.
     const bomb = new Uint8Array(64)
     bomb.set(png)
     new DataView(bomb.buffer).setUint32(16, 20000)
     new DataView(bomb.buffer).setUint32(20, 20000)
-    web.set('https://x/huge.png', bomb)
+    web.set('https://x.com/huge.png', bomb)
     await expect(saveCover({ data })).rejects.toThrow('too large')
   })
 

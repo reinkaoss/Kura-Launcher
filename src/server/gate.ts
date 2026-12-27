@@ -1,0 +1,55 @@
+import * as native from '@prosperokit/native/server'
+
+/**
+ * The only way to files and the network. This app is a guest on a console that others
+ * have set up: it writes to its own folder, asks what is running there and changes
+ * none of it. Whatever is not listed here is refused, whoever asks.
+ *
+ * The one thing outside is starting a game: `native/shelf/src/launcher.rs`.
+ */
+
+type HttpRequest = Parameters<typeof native.http.request>[0]
+
+/** `data://` is this app's own folder, which the system lets no other app see. */
+function own(path: string): string {
+  if (!path.startsWith('data://') || path.split('/').includes('..')) {
+    throw new Error(`gate: ${path} is not this app's own file`)
+  }
+  return path
+}
+
+/** What may be asked on the console. Each of these only reads. */
+const QUESTIONS: [method: string, url: RegExp][] = [
+  // websrv: files of the console, and whether it is there at all.
+  ['GET', /^http:\/\/127\.0\.0\.1:8080\/(fs\/|version$)/],
+  // ShadowMountPlus: the list of games. It wants a POST for that.
+  ['POST', /^http:\/\/127\.0\.0\.1:10101\/api\/v1\/games$/],
+]
+
+/** A site on the internet. The console and what else is in the home have no such name. */
+const WEBSITE = /^https:\/\/([a-z\d-]+\.)+(?!local[:/])[a-z][a-z\d-]*(:\d+)?\//i
+
+function harmless({ url, method = 'GET' }: HttpRequest): boolean {
+  if (WEBSITE.test(url)) return method === 'GET'
+  if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
+  return QUESTIONS.some(([m, u]) => m === method && u.test(url))
+}
+
+export const http = {
+  request: async (args: HttpRequest) => {
+    if (!harmless(args)) throw new Error(`gate: ${args.method ?? 'GET'} ${args.url} is not allowed`)
+    return native.http.request(args)
+  },
+}
+
+export const fs = {
+  exists: async ({ path }: { path: string }) => native.fs.exists({ path: own(path) }),
+  stat: async ({ path }: { path: string }) => native.fs.stat({ path: own(path) }),
+  readText: async (path: string) => native.fs.readFile({ path: own(path), encoding: 'utf8' }),
+  writeFile: async ({ path, data }: { path: string; data: Uint8Array | string }) =>
+    native.fs.writeFile({ path: own(path), data }),
+  mkdir: async ({ path }: { path: string }) => native.fs.mkdir({ path: own(path) }),
+  remove: async ({ path }: { path: string }) => native.fs.remove({ path: own(path) }),
+  rename: async ({ from, to }: { from: string; to: string }) =>
+    native.fs.rename({ from: own(from), to: own(to) }),
+}

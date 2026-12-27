@@ -1,5 +1,5 @@
-import { fs } from '@prosperokit/native/server'
 import type { z } from 'zod'
+import { fs } from './gate'
 
 /**
  * Reads a JSON file of the player's own making; `fallback` when there is none yet.
@@ -8,7 +8,7 @@ import type { z } from 'zod'
  */
 export async function readJson<T>(path: string, schema: z.ZodType<T>, fallback: T): Promise<T> {
   if (!(await fs.exists({ path }))) return fallback
-  const text = await fs.readFile({ path, encoding: 'utf8' })
+  const text = await fs.readText(path)
   try {
     return schema.parse(JSON.parse(text))
   } catch (e) {
@@ -22,7 +22,7 @@ export async function readJson<T>(path: string, schema: z.ZodType<T>, fallback: 
 export async function readCache<T>(path: string, schema: z.ZodType<T>, fallback: T): Promise<T> {
   try {
     if (!(await fs.exists({ path }))) return fallback
-    return schema.parse(JSON.parse(await fs.readFile({ path, encoding: 'utf8' })))
+    return schema.parse(JSON.parse(await fs.readText(path)))
   } catch {
     return fallback
   }
