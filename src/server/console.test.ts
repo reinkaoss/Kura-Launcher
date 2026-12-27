@@ -60,6 +60,16 @@ describe('installed games', () => {
     expect(await savedInstalled()).toEqual(games)
   })
 
+  it('keeps the games from last time while the console finds none', async () => {
+    const games = await fetchInstalled()
+    reply = { status: 0, games: [] }
+    expect(await fetchInstalled()).toEqual(games)
+    expect(await savedInstalled()).toEqual(games)
+
+    files.clear()
+    expect(await fetchInstalled()).toEqual([])
+  })
+
   it('still lists the games when the list cannot be kept', async () => {
     full = true
     vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -5,7 +5,7 @@ import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
-import { fs, http } from './gate'
+import { fs, http, mayAskSony } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'
@@ -78,6 +78,12 @@ async function ask<T>([source, look]: Look<T>, again = false): Promise<T | null 
     if (Date.now() < lookUpEnds) down.add(source)
     return undefined
   }
+}
+
+/** Those of `looks` that may be asked from here. */
+async function allowed<T>(looks: Look<T>[]): Promise<Look<T>[]> {
+  if (await mayAskSony()) return looks
+  return looks.filter(([source]) => source !== 'playstation' && source !== 'product')
 }
 
 /** The first source that has it. When none has, `unanswered` counts those that could not say. */
@@ -472,7 +478,7 @@ export const fetchScan = createServerFn({ method: 'POST' })
     if (known !== undefined && !isOutdated(name, known)) return known
     const box = boxScanUrl(id, title)
     const looks: Look<Found>[] =
-      known && box ? [['scan', () => firstPicture([box])]] : coverLooks(id, title)
+      known && box ? [['scan', () => firstPicture([box])]] : await allowed(coverLooks(id, title))
     const { found, unanswered } = await firstOf(looks)
     if (!found && known) return known
     if (!found && unanswered === looks.length) throw offline()
@@ -556,7 +562,8 @@ export const fetchHero = createServerFn({ method: 'POST' })
         .catch(quiet)
       return body && isDrawable(body) ? body : null
     }
-    const search = async (kind: string, path: (id: number) => string, looks: Look<Found>[]) => {
+    const search = async (kind: string, path: (id: number) => string, all: Look<Found>[]) => {
+      const looks = await allowed(all)
       const body = await fromGrid(path)
       const { found, unanswered } = body ? { found: { body }, unanswered: 0 } : await firstOf(looks)
       const file = found ? await keep(`${name}-${kind}`, found.body) : null
@@ -619,7 +626,7 @@ export const searchCovers = createServerFn({ method: 'POST' })
     const steam = await ask(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')], true)
     if (steam) choices.push({ url: steam.url, preview: steam.url, source: 'Steam' })
     const { store } = system(id)
-    if (store === 'playstation') {
+    if (store === 'playstation' && (await mayAskSony())) {
       const art = await ask(['playstation', () => playStationArt(id, title)], true)
       const cover = playStationPicture(art ?? [], SQUARE)
       if (cover) {

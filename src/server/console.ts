@@ -28,7 +28,10 @@ const reply = z.object({
 /** The games the console listed last time. */
 export const savedInstalled = () => readCache(CACHE, z.array(installedSchema), [])
 
-/** Asks the console for its games and saves the list; `null` when it does not answer. */
+/**
+ * Asks the console for its games and saves the list; `null` when it does not answer.
+ * It says "none" while it is still looking for them: then the list from last time stays.
+ */
 export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
   async (): Promise<Installed[] | null> => {
     let games: Installed[]
@@ -52,6 +55,10 @@ export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
         }))
     } catch {
       return null
+    }
+    if (games.length === 0) {
+      const before = await savedInstalled()
+      if (before.length > 0) return before
     }
     // A full disk must not hide the games: the list is right, only not kept.
     await writeJson(CACHE, games).catch((e) => console.warn('console: list not saved', e))

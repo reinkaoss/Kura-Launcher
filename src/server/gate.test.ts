@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+let platform = 'ps5'
 const done = vi.fn(async (_: unknown) => ({ status: 200 }))
 vi.mock('@prosperokit/native/server', () => ({
   fs: {
@@ -14,11 +15,15 @@ vi.mock('@prosperokit/native/server', () => ({
     rename: done,
   },
   http: { request: done },
+  system: { info: async () => ({ platform }) },
 }))
 
 const { fs, http } = await import('./gate')
 
-beforeEach(() => void done.mockClear())
+beforeEach(() => {
+  done.mockClear()
+  platform = 'ps5'
+})
 
 describe('files', () => {
   it('are kept in the folder of the app', async () => {
@@ -74,6 +79,21 @@ describe('requests', () => {
   ] as const)('may not: %s %s', async (method, url) => {
     await expect(http.request({ method, url })).rejects.toThrow('gate')
     expect(done).not.toHaveBeenCalled()
+  })
+})
+
+describe("PlayStation's own sites", () => {
+  it.each([
+    'https://store.playstation.com/x',
+    'https://image.api.playstation.com/x.png',
+    'https://vulcan.dl.playstation.net/x.png',
+    'https://PlayStation.com/x',
+  ])('are asked on a desktop only: %s', async (url) => {
+    await expect(http.request({ url })).rejects.toThrow('gate')
+    expect(done).not.toHaveBeenCalled()
+    platform = 'host'
+    await http.request({ url })
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })
 

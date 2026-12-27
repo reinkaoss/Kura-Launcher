@@ -29,6 +29,17 @@ const QUESTIONS: [method: string, url: RegExp][] = [
 /** A site on the internet. The console and what else is in the home have no such name. */
 const WEBSITE = /^https:\/\/([a-z\d-]+\.)+(?!local[:/])[a-z][a-z\d-]*(:\d+)?\//i
 
+/** What belongs to PlayStation. */
+const SONY = /^https:\/\/([a-z\d-]+\.)*(playstation|sony|sonyentertainmentnetwork)\.(com|net)[:/]/i
+
+/**
+ * Whether PlayStation's own sites may be asked for artwork. Not from a console: one with
+ * homebrew on it is better off when it does not talk to them at all.
+ */
+export async function mayAskSony(): Promise<boolean> {
+  return (await native.system.info()).platform !== 'ps5'
+}
+
 function harmless({ url, method = 'GET' }: HttpRequest): boolean {
   if (WEBSITE.test(url)) return method === 'GET'
   if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
@@ -37,7 +48,8 @@ function harmless({ url, method = 'GET' }: HttpRequest): boolean {
 
 export const http = {
   request: async (args: HttpRequest) => {
-    if (!harmless(args)) throw new Error(`gate: ${args.method ?? 'GET'} ${args.url} is not allowed`)
+    if (!harmless(args) || (SONY.test(args.url) && !(await mayAskSony())))
+      throw new Error(`gate: ${args.method ?? 'GET'} ${args.url} is not allowed`)
     return native.http.request(args)
   },
 }
