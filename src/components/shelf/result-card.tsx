@@ -1,7 +1,8 @@
-import { Image, type NativeHandle, Pressable, Text, View } from '@prosperokit/react'
-import { memo, type RefObject, useRef, useState } from 'react'
+import { type NativeHandle, Pressable, Text, View } from '@prosperokit/react'
+import { memo, type RefObject, useRef } from 'react'
 import type { Game } from '@/lib/games'
 import { isTile, system } from '@/lib/systems'
+import { Cover } from './cover'
 
 /** Every box in one size, so that the rows line up; an app is a square as wide. */
 const WIDTH = 188
@@ -12,33 +13,6 @@ const TEXT = 56
 /** Known beforehand, so that a list can tell which rows are near the screen. */
 export const cardHeight = (tall: boolean) => (tall ? HEIGHT : WIDTH) + GAP + TEXT
 
-/** What stands in for a cover: the colours of the system's own boxes, and the title. */
-export function Printed({ game }: { game: Game }) {
-  const { short, case: box, tile } = system(game.system)
-  return (
-    <View className="flex-1" style={{ backgroundColor: box.plastic }}>
-      {tile ? null : (
-        <View
-          className="h-[36px] justify-center px-3"
-          style={{ backgroundColor: box.band?.color ?? 'rgba(0,0,0,0.3)' }}
-        >
-          <Text
-            numberOfLines={1}
-            className="text-xs font-semibold"
-            style={{ color: box.band?.ink ?? '#ffffff' }}
-          >
-            {short}
-          </Text>
-        </View>
-      )}
-      {/* Darkened, so that white can be read on the palest plastic too. */}
-      <View className="flex-1 justify-center overflow-hidden bg-black/50 px-3">
-        <Text className="text-base font-normal text-white">{game.title}</Text>
-      </View>
-    </View>
-  )
-}
-
 /** What the cards of one grid tell the page, so that it can keep the focus in sight. */
 export interface GridFocus {
   /** The row with the focus. */
@@ -46,12 +20,6 @@ export interface GridFocus {
   /** The first card of every row that is drawn. */
   leads: Map<number, NativeHandle>
 }
-
-/**
- * Covers that could not be drawn. The engine says so once, however often a picture
- * is asked for again, and a card far from the screen is taken away and made anew.
- */
-const broken = new Set<string>()
 
 interface ResultCardProps {
   game: Game
@@ -79,7 +47,6 @@ export const ResultCard = memo(function ResultCard({
   onChoose,
 }: ResultCardProps) {
   const self = useRef<NativeHandle>(null)
-  const [, setFailed] = useState<string>()
   const { name, short } = system(game.system)
   const tile = isTile(game.system)
   const size = { width: WIDTH, height: tile ? WIDTH : HEIGHT }
@@ -105,23 +72,7 @@ export const ResultCard = memo(function ResultCard({
       {({ focused }) => (
         <>
           <View className="justify-end" style={{ height: tall ? HEIGHT : WIDTH }}>
-            <View className="overflow-hidden rounded-md bg-ps-surface" style={size}>
-              {game.cover && !broken.has(game.cover) ? (
-                <Image
-                  key={game.cover}
-                  source={game.cover}
-                  resizeMode="cover"
-                  style={size}
-                  onError={() => {
-                    if (game.cover) broken.add(game.cover)
-                    setFailed(game.cover)
-                  }}
-                />
-              ) : (
-                <Printed game={game} />
-              )}
-            </View>
-            {focused ? <SelectionMark /> : null}
+            <Cover game={game} {...size} active={focused} />
           </View>
           <View style={{ height: TEXT }}>
             <Text numberOfLines={1} className="text-sm font-normal text-ps-text">
@@ -136,12 +87,3 @@ export const ResultCard = memo(function ResultCard({
     </Pressable>
   )
 })
-
-export function SelectionMark() {
-  return (
-    <View
-      className="absolute bottom-[-9px] left-0 right-0 h-[6px] rounded-full"
-      style={{ backgroundColor: '#65d5ff' }}
-    />
-  )
-}

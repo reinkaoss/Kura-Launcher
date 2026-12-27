@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/re
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
+import { Cover } from '@/components/shelf/cover'
 import { createCollection, lastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
 import {
   cycleSort,
@@ -21,7 +22,6 @@ import {
   viewFor,
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
-import { Cover } from '@/components/shelf/library-view'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'

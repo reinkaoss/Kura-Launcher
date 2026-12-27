@@ -15,9 +15,9 @@ import { lastPlayed, playTime, progress } from '@/lib/stats'
 import { isTile, system } from '@/lib/systems'
 import { useStats } from '@/lib/use-stats'
 import { Controls } from './controls'
+import { Cover } from './cover'
 import { statuses } from './layout'
 import { useLayout } from './layout-store'
-import { Cover } from './library-view'
 
 export function Artwork({ game }: { game: Game }) {
   return (

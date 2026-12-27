@@ -1,47 +1,9 @@
-import { Image, Text, View } from '@prosperokit/react'
-import { useState } from 'react'
+import { Text, View } from '@prosperokit/react'
 import type { Game } from '@/lib/games'
-import { isTile, system } from '@/lib/systems'
+import { system } from '@/lib/systems'
+import { Cover } from './cover'
 import { Figures } from './figures'
 import { dimensions, type Layout, windowStart } from './layout'
-import { Printed, SelectionMark } from './result-card'
-
-const broken = new Set<string>()
-export function Cover({
-  game,
-  width,
-  height,
-  active = false,
-}: {
-  game: Game
-  width: number
-  height: number
-  active?: boolean
-}) {
-  const [, redraw] = useState(0)
-  const source = game.cover
-  return (
-    <View style={{ width, height }}>
-      <View className="overflow-hidden rounded-lg bg-ps-surface" style={{ width, height }}>
-        {source && !broken.has(source) ? (
-          <Image
-            key={source}
-            source={source}
-            style={{ width, height }}
-            resizeMode={isTile(game.system) ? 'contain' : 'cover'}
-            onError={() => {
-              broken.add(source)
-              redraw((n) => n + 1)
-            }}
-          />
-        ) : (
-          <Printed game={game} />
-        )}
-      </View>
-      {active ? <SelectionMark /> : null}
-    </View>
-  )
-}
 
 export function LibraryView({
   games,
