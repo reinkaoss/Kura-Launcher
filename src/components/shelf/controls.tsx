@@ -10,6 +10,8 @@ const keys: Partial<Record<HintItem['button'], string>> = {
   l1: 'Q',
   r1: 'E',
   down: '↓',
+  left: '←',
+  right: '→',
   l2: 'Z',
   r2: 'C',
   touchpad: 'F2',

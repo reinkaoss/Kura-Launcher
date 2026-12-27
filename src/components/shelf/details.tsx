@@ -1,5 +1,6 @@
 import {
   FocusScope,
+  Icon,
   Image,
   type NativeHandle,
   Pressable,
@@ -8,7 +9,7 @@ import {
   View,
 } from '@prosperokit/react'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import type { RefObject } from 'react'
+import { type RefObject, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
 import { lastPlayed, playTime, progress } from '@/lib/stats'
@@ -53,6 +54,10 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const { stats, sample } = useStats(game)
   const trophies = stats?.trophies
   const rating = preferences.ratings[game.id] ?? 0
+  const [draft, setDraft] = useState<number>()
+  const ratingButton = useRef<NativeHandle>(null)
+  const editing = draft !== undefined
+  const lock = editing ? ratingButton : undefined
   const status = preferences.progress[game.id]
   const next = statuses[status ? statuses.indexOf(status) + 1 : 0] ?? statuses[0]
   const others = games
@@ -65,7 +70,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
     sample ? 'Sample stats' : '',
   ].filter(Boolean)
   return (
-    <Overlay align="none" onBack={close} dim={false}>
+    <Overlay align="none" onBack={editing ? () => setDraft(undefined) : close} dim={false}>
       <FocusScope {...focus} className="absolute bottom-0 left-0 right-0 top-0 bg-ps-bg">
         {game.hero ? <Artwork game={game} /> : null}
         <View
@@ -151,15 +156,49 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                   {status ?? 'Set status'}
                 </Button>
                 <Button
+                  testID="game-rating"
                   variant="outline"
-                  onPress={() =>
-                    save({
-                      ...preferences,
-                      ratings: { ...preferences.ratings, [game.id]: (rating + 1) % 6 },
-                    })
-                  }
+                  ref={ratingButton}
+                  nextFocusLeft={lock}
+                  nextFocusRight={lock}
+                  nextFocusUp={lock}
+                  nextFocusDown={lock}
+                  onBlur={() => setDraft(undefined)}
+                  onKey={(e) => {
+                    const { button, phase } = e.nativeEvent
+                    if (!editing || !['left', 'right', 'up', 'down', 'square'].includes(button))
+                      return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (phase !== 'down') return
+                    if (button === 'square') setDraft(0)
+                    if (button === 'left') setDraft(Math.max(0, draft - 1))
+                    if (button === 'right') setDraft(Math.min(5, draft + 1))
+                  }}
+                  onPress={() => {
+                    if (!editing) return setDraft(rating || 1)
+                    save({ ...preferences, ratings: { ...preferences.ratings, [game.id]: draft } })
+                    setDraft(undefined)
+                  }}
                 >
-                  {rating ? `My rating   ${rating} / 5` : 'Rate game'}
+                  {({ focused }) => (
+                    <>
+                      <Text
+                        className={
+                          focused ? 'text-base text-ps-on-selection' : 'text-base text-white'
+                        }
+                      >
+                        {editing
+                          ? draft
+                            ? 'Choose rating'
+                            : 'No rating'
+                          : rating
+                            ? 'My rating'
+                            : 'Rate game'}
+                      </Text>
+                      <Stars rating={draft ?? rating} focused={focused} />
+                    </>
+                  )}
                 </Button>
               </View>
             </View>
@@ -191,10 +230,20 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
           ) : null}
           <View className="flex-1 flex-row items-end justify-end">
             <Controls
-              items={[
-                { button: 'cross', label: 'Select' },
-                { button: 'circle', label: 'Back' },
-              ]}
+              items={
+                editing
+                  ? [
+                      { button: 'left', label: 'Less' },
+                      { button: 'right', label: 'More' },
+                      { button: 'square', label: 'Clear' },
+                      { button: 'cross', label: 'Save' },
+                      { button: 'circle', label: 'Cancel' },
+                    ]
+                  : [
+                      { button: 'cross', label: 'Select' },
+                      { button: 'circle', label: 'Back' },
+                    ]
+              }
             />
           </View>
         </View>
@@ -207,6 +256,35 @@ function Fact({ label, value }: { label: string; value: string }) {
     <View>
       <Text className="text-sm text-white/80">{label}</Text>
       <Text className="text-lg text-white">{value}</Text>
+    </View>
+  )
+}
+
+function Stars({ rating, focused }: { rating: number; focused: boolean }) {
+  return (
+    <View className="flex-row gap-1">
+      {[1, 2, 3, 4, 5].map((n) => {
+        const filled = n <= rating
+        return (
+          <Icon
+            key={n}
+            size={30}
+            icon={{
+              viewBox: [24, 24],
+              paths: [
+                {
+                  d: 'M12 2 L15 8.4 L22 9.4 L17 14.4 L18.2 21.5 L12 18.1 L5.8 21.5 L7 14.4 L2 9.4 L9 8.4 Z',
+                  fill: filled ? 'currentColor' : 'none',
+                  stroke: 'currentColor',
+                  strokeWidth: 1.6,
+                  lineJoin: 'round',
+                },
+              ],
+            }}
+            color={filled ? (focused ? '#ad6500' : '#ffcf58') : focused ? '#687689' : '#bec8da'}
+          />
+        )
+      })}
     </View>
   )
 }
