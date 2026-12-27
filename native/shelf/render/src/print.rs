@@ -26,6 +26,8 @@ const SCAN: f32 = 0.05;
 const KEPT: f32 = 0.5;
 /// Spines narrower than this, in millimetres, carry no text.
 const SPINE_TEXT: f32 = 9.0;
+/// From this width on there is room for two lines of it.
+const SPINE_TWO: f32 = 20.0;
 
 pub struct Inputs<'a> {
     pub title: &'a str,
@@ -58,7 +60,7 @@ pub fn accent(spec: &CaseSpec, cover: Option<&Bitmap>) -> V3 {
 }
 
 /// What a cover without a picture is printed on: the more colourful of the band
-/// and the plastic, dark enough for a white title.
+/// and the plastic, dark enough for a white title and light enough to be told from black.
 fn house_colour(spec: &CaseSpec) -> V3 {
     let chroma = |c: V3| c.x.max(c.y).max(c.z) - c.x.min(c.y).min(c.z);
     let c = if chroma(spec.band_color) >= chroma(spec.plastic) {
@@ -66,7 +68,30 @@ fn house_colour(spec: &CaseSpec) -> V3 {
     } else {
         spec.plastic
     };
-    c * (0.16 / luma(c).max(0.001)).min(1.0)
+    let light = luma(c);
+    if light < 0.001 {
+        return v3(0.06, 0.06, 0.06);
+    }
+    c * (light.clamp(0.06, 0.16) / light)
+}
+
+/// A cover without a picture always has a strip that names the system: the one of its
+/// boxes, or a plain one when they have none, or only a corner that the title would touch.
+fn with_strip(spec: &CaseSpec) -> CaseSpec {
+    let none = spec.band <= 0.0;
+    if spec.label.is_empty() || !(none || matches!(spec.band_at, Band::Corner)) {
+        return spec.clone();
+    }
+    let mut s = CaseSpec { band: 18.0, band_at: Band::Top, ..spec.clone() };
+    if none {
+        s.band_color = v3(0.88, 0.90, 0.93);
+        s.band_end = s.band_color;
+        s.rule = s.band_color;
+        s.ink = v3(0.008, 0.009, 0.012);
+    } else {
+        s.rule = s.band_color;
+    }
+    s
 }
 
 fn size((w, h): (f32, f32), dpmm: f32) -> (u32, u32) {
@@ -84,6 +109,13 @@ fn is_scan(b: &Bitmap, ratio: f32) -> bool {
 }
 
 fn front(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
+    let stand_in;
+    let spec = if i.cover.is_none() {
+        stand_in = with_strip(spec);
+        &stand_in
+    } else {
+        spec
+    };
     let (w, h) = size(spec.front_size(), DPMM);
     if let Some(c) = i.cover
         && is_scan(c, spec.front_ratio())
@@ -277,9 +309,24 @@ fn spine(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
     let start = head as f32 + h as f32 * 0.03;
     let room = h as f32 * 0.96 - start;
     let px = (w as f32 * 0.60).min(room / width(SEMI, i.title, 1.0).max(0.1));
-    let px = px.max(w as f32 * 0.30);
-    let title = ellipsis(SEMI, i.title, px, room);
-    text(&mut out, SEMI, &title, baseline(px), start, px, ink, Turn::Down);
+    if px >= w as f32 * 0.42 || spec.spine_size().0 < SPINE_TWO {
+        let px = px.max(w as f32 * 0.30);
+        let title = ellipsis(SEMI, i.title, px, room);
+        text(&mut out, SEMI, &title, baseline(px), start, px, ink, Turn::Down);
+        return out;
+    }
+    // On a thick side a long title has two lines, the first one to the right.
+    let px = w as f32 * 0.32;
+    let mut lines = wrap(SEMI, i.title, px, room);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(ellipsis(SEMI, &rest, px, room));
+    }
+    let middle = (lines.len() - 1) as f32 * 0.5;
+    for (n, line) in lines.iter().enumerate() {
+        let x = baseline(px) + (middle - n as f32) * px * 1.2;
+        text(&mut out, SEMI, line, x, start, px, ink, Turn::Down);
+    }
     out
 }
 
@@ -323,7 +370,7 @@ const SQUEEZE: f32 = 1.07;
 /// The part of `art` to show in a frame of this shape. Of a picture that is too tall it
 /// is the part with the most drawn in it: that is where the title is, at the top of
 /// some covers and at the bottom of others.
-fn best_part(art: &Bitmap, ratio: f32) -> (f32, f32, f32, f32) {
+pub fn best_part(art: &Bitmap, ratio: f32) -> (f32, f32, f32, f32) {
     let (w, h) = (art.w as f32, art.h as f32);
     let own = w / h;
     if own >= ratio {
@@ -634,8 +681,27 @@ mod tests {
             let mut spec = keep();
             (spec.band_color, spec.plastic) = (band, plastic);
             // White on it has a contrast ratio of at least 4.5.
-            assert!(1.05 / (luma(house_colour(&spec)) + 0.05) >= 4.5);
+            let light = luma(house_colour(&spec));
+            assert!(1.05 / (light + 0.05) >= 4.5 && light > 0.055, "{light}");
         }
+    }
+
+    #[test]
+    fn a_cover_without_a_picture_always_names_its_system() {
+        let strip = |spec: &CaseSpec| {
+            let f = compose(spec, &inputs("Game", None)).front;
+            let y = (9.0 * DPMM) as u32;
+            (0..f.w).map(|x| f.get(x, y)).collect::<Vec<_>>()
+        };
+        let bare = CaseSpec { band: 0.0, label: "N64".into(), ..keep() };
+        let row = strip(&bare);
+        assert!(row[2][0] > 200, "a pale strip");
+        assert!(row.iter().any(|p| p[0] < 60), "with its name in dark letters");
+        let corner = CaseSpec { band_at: Band::Corner, ..keep() };
+        assert_eq!(strip(&corner).last(), strip(&corner).first(), "from side to side");
+        // An app has no name to print.
+        let app = CaseSpec { band: 0.0, label: String::new(), ..keep() };
+        assert!(strip(&app)[2][0] < 200);
     }
 
     #[test]

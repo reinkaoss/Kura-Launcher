@@ -1,12 +1,14 @@
 import { z } from 'zod'
 import { type Game, shelvesOf } from '@/lib/games'
-import { isTile, SYSTEM_IDS } from '@/lib/systems'
-import { compareTitles, titleKey } from '@/lib/titles'
+import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
+import { compareTitles, titleKey, withoutEdition } from '@/lib/titles'
 
-export const sorts = ['Default', 'A–Z', 'Z–A', 'System', 'Recent', 'Rating'] as const
-export type Sort = (typeof sorts)[number]
+/** `Default`: by title, with media and apps after the games. */
+export const sorts = ['Default', 'Z–A', 'System', 'Recent', 'Rating'] as const
+/** `A–Z` is in older files. It was the same order, but for the apps. */
+export type Sort = (typeof sorts)[number] | 'A–Z'
 export const sortLabels: Record<Sort, string> = {
-  Default: 'Default',
+  Default: 'Title A–Z',
   'A–Z': 'Title A–Z',
   'Z–A': 'Title Z–A',
   System: 'Console',
@@ -17,7 +19,7 @@ export const layouts = ['Shelf', 'Gallery', 'Compact', 'List'] as const
 export type Layout = (typeof layouts)[number]
 export const dimensions = {
   Shelf: { columns: 1, rows: 1 },
-  Gallery: { columns: 6, rows: 2 },
+  Gallery: { columns: 7, rows: 2 },
   Compact: { columns: 10, rows: 3 },
   List: { columns: 1, rows: 7 },
 }
@@ -27,7 +29,7 @@ const tab = z.union([
   z.templateLiteral(['collection-', z.number()]),
 ])
 export type TabId = z.infer<typeof tab>
-export const statuses = ['Unplayed', 'Playing', 'Completed', 'Abandoned'] as const
+export const statuses = ['Playing', 'Completed', 'Abandoned'] as const
 export const presets = ['Classic', 'Minimal', 'Collector', 'Cinematic'] as const
 export const looks = {
   Classic: { clock: true, hints: true, stats: true, label: true, description: true, idle: 60 },
@@ -90,7 +92,7 @@ export const layoutSchema = z.object({
   progress: tableOf(z.enum(statuses)),
   ratings: tableOf(z.number().int().min(0).max(5)),
   pinned: listOf(z.string()),
-  sorting: tableOf(z.enum(sorts)),
+  sorting: tableOf(z.enum([...sorts, 'A–Z'])),
   order: listOf(tab),
   hidden: listOf(tab),
   views: tableOf(z.enum(layouts)),
@@ -104,11 +106,20 @@ export const defaults = layoutSchema.parse({})
  */
 export function adopt(prefs: Preferences, games: Game[]): Preferences {
   const ids = new Set(games.map((g) => g.id))
+  // By the names that `buildGames` takes a listed game away for: also the one it was found
+  // under, and that of the game it is an edition of.
+  const names = games
+    .filter((g) => g.installed)
+    .flatMap(({ id, system, title, detected }) => [
+      { id, system: detected.system, key: titleKey(detected.title) },
+      { id, system, key: titleKey(title) },
+    ])
   const moved = new Map(
-    games
-      .filter((g) => g.installed)
-      .map((g): [string, string] => [`${g.system}:${titleKey(g.title)}`, g.id])
-      .filter(([old]) => !ids.has(old)),
+    [
+      ...names.map((n): [string, string] => [`${n.system}:${withoutEdition(n.key)}`, n.id]),
+      // Last, so that these count for more when a game and its remaster are both installed.
+      ...names.map((n): [string, string] => [`${n.system}:${n.key}`, n.id]),
+    ].filter(([old]) => !ids.has(old)),
   )
   const lists = [prefs.pinned, ...prefs.collections.map((c) => c.members)]
   const used = [...lists.flat(), ...Object.keys(prefs.ratings), ...Object.keys(prefs.progress)]
@@ -156,8 +167,13 @@ export function cycleView(prefs: Preferences, id: TabId) {
 }
 
 export function navigate(layout: Layout, index: number, count: number, key: string) {
-  if (layout === 'Shelf') return index + (key === 'right' ? 1 : key === 'left' ? -1 : 0)
-  const { columns } = dimensions[layout]
+  const by = key === 'right' ? 1 : key === 'left' ? -1 : 0
+  const { columns, rows } = dimensions[layout]
+  // Along the shelf only left and right move: up and down lead to what is around it.
+  // In a list they turn a page.
+  if (layout === 'Shelf' || (layout === 'List' && by)) {
+    return Math.max(0, Math.min(count - 1, index + by * rows))
+  }
   if (key === 'left' && index % columns) return index - 1
   if (key === 'right' && (index + 1) % columns && index + 1 < count) return index + 1
   if (key === 'up' && index >= columns) return index - columns
@@ -170,12 +186,48 @@ export function windowStart(layout: Layout, index: number, count: number) {
   const { columns, rows } = dimensions[layout]
   const row = Math.floor(index / columns)
   return (
-    Math.max(0, Math.min(row - Math.floor(rows / 2), Math.ceil(count / columns) - rows)) * columns
+    Math.max(0, Math.min(row - Math.floor((rows - 1) / 2), Math.ceil(count / columns) - rows)) *
+    columns
   )
 }
 
+export function sortFor(prefs: Preferences, id: TabId): (typeof sorts)[number] {
+  const sort = prefs.sorting[id] ?? 'Default'
+  return sort === 'A–Z' ? 'Default' : sort
+}
+
+export type Status = (typeof statuses)[number]
+/** What a tab is narrowed down to. `None`: the games without a status. */
+export interface Filter {
+  system?: SystemId
+  status?: Status | 'None'
+}
+export const isFiltered = (filter: Filter) => Boolean(filter.system || filter.status)
+
+/** `keep`: a game that is open. It stays when what is done to it means that it no longer fits. */
+export function filterGames(games: Game[], filter: Filter, prefs: Preferences, keep?: string) {
+  if (!isFiltered(filter)) return games
+  return games.filter(
+    (g) =>
+      g.id === keep ||
+      ((!filter.system || g.system === filter.system) &&
+        (!filter.status || (prefs.progress[g.id] ?? 'None') === filter.status)),
+  )
+}
+
+/** What is said on the button for it: what differs from the order and the games of every tab. */
+export function sortSummary(sort: Sort, { system: id, status }: Filter): string {
+  const parts = [
+    sort !== 'Default' && sortLabels[sort],
+    id && system(id).short,
+    status && statusLabel(status),
+  ]
+  return parts.filter(Boolean).join('  ·  ')
+}
+export const statusLabel = (status: Status | 'None') => (status === 'None' ? 'No status' : status)
+
 export function cycleSort(prefs: Preferences, id: TabId) {
-  const current = prefs.sorting[id] ?? 'Default'
+  const current = sortFor(prefs, id)
   const next = sorts[(sorts.indexOf(current) + 1) % sorts.length] ?? 'Default'
   return { ...prefs, sorting: { ...prefs.sorting, [id]: next } }
 }
@@ -205,7 +257,7 @@ export function gamesForTab(
 
   const items =
     id === 'all' ? games : games.filter((g) => (group ? members.has(g.id) : g.system === id))
-  const sort = prefs.sorting[id] ?? 'Default'
+  const sort = sortFor(prefs, id)
   if (sort === 'Default' && !prefs.pinned.length) return items
   const pinned = new Set(prefs.pinned)
   return [...items].sort((a, b) => {
@@ -220,6 +272,36 @@ export function gamesForTab(
       return SYSTEM_IDS.indexOf(a.system) - SYSTEM_IDS.indexOf(b.system)
     return compareTitles(a.title, b.title) * (sort === 'Z–A' ? -1 : 1)
   })
+}
+
+/** `5 games`, or `5 apps` where there is nothing else. */
+export function countOf(games: Game[]): string {
+  const apps = games.length > 0 && games.every((g) => isTile(g.system))
+  return `${games.length} ${apps ? 'app' : 'game'}${games.length === 1 ? '' : 's'}`
+}
+
+/** What a tab says while there is nothing on it. */
+export function emptyText(id: TabId): { title: string; advice: string } {
+  if (id === 'recent') {
+    // Either nothing was played, or the console did not say so: there is no telling which.
+    return {
+      title: 'No play times yet',
+      advice: 'Games you play show up here, the latest first. This needs websrv on the console.',
+    }
+  }
+  if (id === 'media') {
+    return {
+      title: 'No media or homebrew yet',
+      advice: 'Homebrew and media apps you install show up here.',
+    }
+  }
+  if (id.startsWith('collection-')) {
+    return {
+      title: 'This collection is empty',
+      advice: 'To add a game, press Options on it and choose Collections.',
+    }
+  }
+  return { title: 'No games here yet', advice: 'Games you install show up here.' }
 }
 
 export function viewFor(prefs: Preferences, id: TabId): Layout {

@@ -10,14 +10,14 @@ export const settingsSchema = z.object({
    * preview always does, see `src/server/gate.ts`.
    */
   onlineArt: z.boolean().catch(false),
+  /** It was said once that artwork can be looked for. */
+  artTold: z.boolean().catch(false),
   reducedMotion: z.boolean().catch(false),
   /** Colours the controller's light bar after the game in focus. */
   lightBar: z.boolean().catch(true),
   /** Also shows games from `games.json` that are not installed. */
   showCollection: z.boolean().catch(true),
   showHidden: z.boolean().catch(false),
-  /** Also shows what comes with the console: the Store, Settings and so on. */
-  showApps: z.boolean().catch(true),
   /** Your own SteamGridDB key, for cover search. Stays on the console. */
   steamGridDbKey: z.string().max(100).catch(''),
   /** Your own names for the tabs, by shelf: `{ ps5: 'Sony' }`. */

@@ -3,13 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Shelf } from '@/server/shelf'
+import { Busy } from './busy'
 import type { Edits, Installed } from './games'
 import { defaultSettings, type Settings } from './settings'
 
 const server = {
   readShelf: vi.fn<() => Promise<Shelf>>(),
   fetchInstalled: vi.fn<() => Promise<Installed[] | null>>(),
-  fetchAppIcons: vi.fn(async () => ({})),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
   fetchFacts: vi.fn(async () => ({ system: null, about: null, story: null })),
@@ -19,7 +19,6 @@ const server = {
 const toast = vi.fn()
 vi.mock('@/server/shelf', () => server)
 vi.mock('@/server/console', () => server)
-vi.mock('@/server/apps', () => server)
 vi.mock('@/server/covers', () => server)
 vi.mock('@/server/facts', () => server)
 vi.mock('@/server/logos', () => server)
@@ -29,20 +28,19 @@ vi.mock('@/server/start', () => ({
   endStart: async () => {},
 }))
 vi.mock('@/components/ui/toast', () => ({ toast }))
-vi.mock('./collection', () => ({ LISTED: [], findArt: () => undefined, findAppArt: () => '' }))
+vi.mock('./collection', () => ({ LISTED: [], findArt: () => undefined }))
 
 const never = () => new Promise<never>(() => {})
 const astro: Installed = { titleId: 'PPSA00001', name: 'Astro', system: 'ps5' }
 const zelda: Installed = { titleId: 'PPSA00002', name: 'Zelda', system: 'ps5' }
 const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
-  settings: { ...defaultSettings, showApps: false, onlineArt: true },
+  settings: { ...defaultSettings, onlineArt: true },
   edits: {},
   installed: [astro],
   found: { 'ps5-astro': 'data://astro.jpg', 'ps5-zelda': null },
   outdated: [],
   heroes: {},
   facts: {},
-  icons: {},
   logos: { ps5: 'data://logos/ps5.png' },
   ...more,
 })
@@ -172,7 +170,9 @@ describe('useLibrary', () => {
     expect(last.ready).toBe(true)
     await act(async () => last.update({ reducedMotion: true }))
     expect(server.writeSettings).not.toHaveBeenCalled()
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Not saved' }))
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Your change was not saved' }),
+    )
   })
 
   it('swaps a saved cover for a box scan, and shows it until the scan is there', async () => {
@@ -192,7 +192,7 @@ describe('useLibrary', () => {
   })
 
   it('looks nothing up on a console until that is switched on and saved', async () => {
-    const settings = { ...defaultSettings, showApps: false }
+    const settings = { ...defaultSettings }
     server.readShelf.mockImplementation(async () => shelfWith({ settings, found: {} }))
     let written = () => {}
     server.writeSettings.mockImplementation(() => new Promise((done) => (written = done)))
@@ -222,6 +222,25 @@ describe('useLibrary', () => {
     await wait()
     expect(server.fetchScan.mock.calls.map(([{ data }]) => data.title)).toEqual(['Astro', 'Zelda'])
     expect(last.games.map((g) => g.cover)).toContain('data://zelda.jpg')
+  })
+
+  it('tries a game again later when a site was asked too often, and goes on meanwhile', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ found: {} }))
+    let isTooMuch = true
+    server.fetchScan.mockImplementation(async ({ data }) => {
+      if (data.title === 'Astro' && isTooMuch) throw new Busy('wikipedia')
+      return `data://${data.title}.jpg`
+    })
+    open()
+    await wait()
+    await wait()
+    const asked = () => server.fetchScan.mock.calls.map(([{ data }]) => data.title)
+    expect(asked()).toEqual(['Astro', 'Zelda'])
+    isTooMuch = false
+    await wait(41_000)
+    await wait()
+    expect(asked()).toEqual(['Astro', 'Zelda', 'Astro'])
+    expect(last.games.map((g) => g.cover)).toContain('data://Astro.jpg')
   })
 
   it('looks for one wide picture at a time: next, the one of the game in focus by then', async () => {

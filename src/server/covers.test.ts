@@ -8,6 +8,8 @@ let online = true
 let platform = 'host'
 /** Hosts that do not answer, as on a console that blocks them. */
 const blocked: string[] = []
+/** These say that they were asked too often. */
+const busy: string[] = []
 /** Hosts that never answer: each question takes as long as it is given. */
 const silent: string[] = []
 const waits: number[] = []
@@ -35,6 +37,7 @@ vi.mock('@prosperokit/native/server', () => ({
         throw new Error('timed out')
       }
       if (!online || blocked.some((host) => url.includes(host))) throw new Error('offline')
+      if (busy.some((host) => url.includes(host))) return { status: 429, body: new Uint8Array() }
       if (url.includes('%25')) return { status: 400, body: new Uint8Array() }
       const hit = [...web].find(([part]) => decodeURIComponent(url).includes(part))?.[1]
       const body = typeof hit === 'string' ? new TextEncoder().encode(hit) : hit
@@ -57,6 +60,7 @@ const {
   fetchHero,
   fetchScan,
   isBlack,
+  isLogoOf,
   resetSources,
   savedCovers,
   savedHeroes,
@@ -64,9 +68,17 @@ const {
   saveCover,
   searchCovers,
 } = await import('./covers')
-const { imageType } = await import('./pictures')
+const { imageType, isClear } = await import('./pictures')
 const jpg = new Uint8Array([0xff, 0xd8, 1])
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
+/** Only as much of a PNG as says how large it is and how its colours are stored. */
+const pngOf = (colours: number, ...rest: number[]) => {
+  const start = new Uint8Array(40)
+  start.set(png)
+  start.set([0, 0, 1, 0, 0, 0, 1, 0, 8, colours], 16)
+  start.set(rest, 30)
+  return start
+}
 
 beforeEach(() => {
   files.clear()
@@ -75,6 +87,7 @@ beforeEach(() => {
   online = true
   platform = 'host'
   blocked.length = 0
+  busy.length = 0
   silent.length = 0
   waits.length = 0
   now = 1_000_000
@@ -139,6 +152,7 @@ describe('covers', () => {
     const game = { system: 'ps5', title: 'Elden Ring', key: '' } as const
     expect(await fetchHero({ data: game })).toEqual({
       file: 'data://covers/ps5-elden-ring-hero.jpg',
+      titled: false,
       logo: null,
       keyed: false,
       sources: ART_SOURCES,
@@ -168,6 +182,7 @@ describe('covers', () => {
     const data = { system: 'pc', title: 'Elden Ring', key: '' } as const
     const hero = {
       file: 'data://covers/pc-elden-ring-hero.jpg',
+      titled: false,
       logo: 'data://covers/pc-elden-ring-logo.png',
       keyed: false,
       sources: ART_SOURCES,
@@ -221,6 +236,115 @@ describe('covers', () => {
     web.set('Named_Logos/Mario Kart 64 (Europe).png', png)
     const hero = await fetchHero({ data: { system: 'n64', title: 'Mario Kart 64', key: '' } })
     expect(hero.logo).toBe('data://covers/n64-mario-kart-64-logo.png')
+  })
+
+  it('finds a file of the archive that is not named in the usual way, and asks only for that', async () => {
+    const file = 'Named_Logos/Sonic Adventure (USA) (En,Ja,Fr,De,Es).png'
+    web.set(file, png)
+    const hero = await fetchHero({
+      data: { system: 'dreamcast', title: 'Sonic Adventure', key: '' },
+    })
+    expect(hero.logo).toBe('data://covers/dreamcast-sonic-adventure-logo.png')
+    expect(askedOf('Named_Logos')).toHaveLength(1)
+  })
+
+  it("takes a logo from the game's page on a Wikipedia that shows it there", async () => {
+    const page = (title: string, pageimage: string, source: string) =>
+      JSON.stringify({ query: { pages: { 1: { title, pageimage, thumbnail: { source } } } } })
+    const from = 'https://thumb.wikimedia.org/a/500px-Super_Mario_Odyssey_Logo.png'
+    web.set(
+      'fr.wikipedia.org',
+      page('Super Mario Odyssey', 'Super_Mario_Odyssey_Logo.png', `${from}?utm_source=x`),
+    )
+    web.set(from, pngOf(6))
+    const data = { system: 'switch', title: 'SUPER MARIO ODYSSEY', key: '' } as const
+    expect(await fetchHero({ data })).toMatchObject({
+      logo: 'data://covers/switch-super-mario-odyssey-logo.png',
+    })
+    // The page is not found by a title all in capitals.
+    expect(askedOf('fr.wikipedia.org')[0]).toContain('Super%20Mario%20Odyssey')
+    expect(asked.at(-1)).toBe(from)
+
+    // A logo on a white sheet is no better than the title.
+    resetSources()
+    files.clear()
+    web.set(from, pngOf(2))
+    expect((await fetchHero({ data })).logo).toBeNull()
+  })
+
+  it('asks Wikipedia about the next games too, and rests when that was too much', async () => {
+    const picture = (name: string) => `https://thumb.wikimedia.org/${name}`
+    const page = (title: string, file: string) => ({
+      title,
+      pageimage: file,
+      thumbnail: { source: picture(file) },
+    })
+    web.set(
+      'fr.wikipedia.org',
+      JSON.stringify({
+        query: {
+          redirects: [{ from: 'Splatoon 3', to: 'Splatoon trois' }],
+          pages: {
+            1: page('Metroid Dread', 'Metroid_Dread_Logo.svg'),
+            2: page('Splatoon trois', 'Splatoon_3_logo.png'),
+          },
+        },
+      }),
+    )
+    web.set(picture('Metroid_Dread_Logo.svg'), pngOf(6))
+    web.set(picture('Splatoon_3_logo.png'), pngOf(6))
+    const [system, key, ahead] = ['switch', '', ['Metroid Dread', 'Splatoon 3']] as const
+    const look = (title: string) => fetchHero({ data: { system, title, key, ahead: [...ahead] } })
+    expect((await look('Metroid Dread')).logo).toContain('metroid-dread-logo')
+    expect((await look('Splatoon 3')).logo).toContain('splatoon-3-logo')
+    expect(askedOf('fr.wikipedia.org')).toHaveLength(1)
+
+    busy.push('wikipedia.org')
+    expect(await look('Pikmin 4')).toMatchObject({ logo: null, sources: 0, later: true })
+    const before = askedOf('wikipedia.org').length
+    expect(await look('Super Mario Odyssey')).toMatchObject({ later: true })
+    expect(askedOf('wikipedia.org')).toHaveLength(before)
+    busy.length = 0
+    now += 31_000
+    expect(await look('Pikmin 4')).not.toHaveProperty('later')
+    expect(askedOf('wikipedia.org').length).toBeGreaterThan(before)
+  })
+
+  it('takes the box from Wikipedia when no archive has it, and not a logo or another page', async () => {
+    const at = 'https://upload.wikimedia.org/wikipedia/en/3/3c/'
+    const page = (title: string, file: string, about: string) => ({
+      title,
+      pageimage: file,
+      thumbnail: { source: `${at}${file}?utm_source=x`, width: 256, height: 325 },
+      pageprops: { 'wikibase-shortdesc': about },
+    })
+    const show = (...pages: object[]) =>
+      web.set('en.wikipedia.org', JSON.stringify({ query: { pages: { ...pages } } }))
+    web.set(`${at}Halo_3_final_boxshot.JPG`, jpg)
+    show(page('Halo 3', 'Halo_3_final_boxshot.JPG', '2007 video game'))
+    const look = (title: string) => fetchScan({ data: { system: 'xbox360', title } })
+    expect(await look('Halo 3')).toContain('halo-3')
+    show(page('Fable (video game)', 'Fable_logo.png', '2004 video game'))
+    expect(await look('Fable')).toBeNull()
+    show(page('Journey', 'A_long_road.jpg', 'Travel from one place to another'))
+    expect(await look('Journey')).toBeNull()
+  })
+
+  it('knows the logo of this very game by the name of the file', () => {
+    expect(isLogoOf('Patapon', 'Patapon (jeu vidéo)', 'Logo_du_jeu_"Patapon".png')).toBe(true)
+    expect(isLogoOf('Splatoon 3', 'Splatoon 3', 'Splatoon_3.svg')).toBe(true)
+    expect(isLogoOf('Persona 5 Royal', 'Persona 5', 'Persona_5_logo.svg')).toBe(false)
+    expect(isLogoOf('Wii Sports', 'Wii Sports', 'Duo_playing_Wii_Sports.png')).toBe(false)
+    expect(isLogoOf('Daxter', 'Daxter', 'Daxter-logo.jpg')).toBe(false)
+    const arceus = 'Pokemon_Legends_Arceus_logo_FR.png'
+    expect(isLogoOf('Pokémon Legends: Arceus', 'Légendes Pokémon : Arceus', arceus)).toBe(false)
+  })
+
+  it('can tell whether a PNG may have a clear background', () => {
+    const tRNS = [...'tRNS'].map((c) => c.charCodeAt(0))
+    const clear = [pngOf(4), pngOf(6), pngOf(3, ...tRNS)]
+    expect(clear.map(isClear)).toEqual([true, true, true])
+    expect([pngOf(0), pngOf(2), pngOf(3), jpg].map(isClear)).toEqual([false, false, false, false])
   })
 
   it('follows no link to another folder', async () => {
@@ -391,7 +515,7 @@ describe('covers', () => {
   })
 
   it('goes by the miss for now when only SteamGridDB answers', async () => {
-    blocked.push('store.steampowered.com', 'store.playstation.com', 'www.wikidata.org')
+    blocked.push('store.steampowered.com', 'store.playstation.com', 'wiki')
     web.set('search/autocomplete/Blocked', '{"data":[]}')
     const data = { system: 'ps5', title: 'Blocked', key: 'good' } as const
     expect(await fetchHero({ data })).toMatchObject({ file: null, keyed: true })
@@ -589,6 +713,7 @@ describe('covers', () => {
     const data = { system: 'ps5', title: "Marvel's Spider-Man 2", key: '' } as const
     expect(await fetchHero({ data })).toEqual({
       file: 'data://covers/ps5-marvels-spider-man-2-hero.jpg',
+      titled: false,
       logo: 'data://covers/ps5-marvels-spider-man-2-logo.png',
       keyed: false,
       sources: ART_SOURCES,

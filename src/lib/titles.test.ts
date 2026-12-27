@@ -55,6 +55,11 @@ describe('titles', () => {
       'Horizon Zero Dawn:',
       'Complete Edition',
     ])
+    // At the colon, even when the lines are not as long as each other then.
+    expect(titleLines('Death Stranding 2: On the Beach', 188, 18)).toEqual([
+      'Death Stranding 2:',
+      'On the Beach',
+    ])
     // No word is left alone, and a title that only just fails to fit is not cut.
     expect(titleLines('Animal Crossing: New Horizons', 640, 56)).toEqual([
       'Animal Crossing:',

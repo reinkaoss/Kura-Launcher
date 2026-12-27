@@ -1,14 +1,16 @@
 import { Pressable, Text, View } from '@prosperokit/react'
 import { formatClock, useClock } from '@prosperokit/ui'
-import { ButtonGlyph, UiIcon } from '@prosperokit/ui/primitives'
+import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
-import { type IconNode, Settings } from 'lucide'
+import { ChevronLeft, ChevronRight, type IconNode, Settings } from 'lucide'
 import { SYSTEM_IDS, system } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
 import { useProfile } from '@/lib/use-profile'
 import { cn } from '@/lib/utils'
 import { Avatar } from './avatar'
+import { Key } from './controls'
 import type { TabId as ShelfId } from './layout'
+import { BOLD } from './lines'
 
 export const lens: IconNode = [
   ['circle', { cx: '10', cy: '10', r: '7.25' }],
@@ -21,18 +23,17 @@ const ROOM = 14
 /** The longest name a tab can be given, as the settings allow. */
 export const NAME_LENGTH = 18
 
-/** The widest a tab is drawn, the size of its letters, and what is between two tabs. */
+/** The widest a tab is drawn, and the size of its letters, with room for them to be bold. */
 const TAB_WIDTH = 330
-const LETTERS = 32
-const GAP = 28
-/** What the ring around the current tab adds to it. */
-const RING = 52
+const LETTERS = 32 * BOLD
+/** What is around the name of each. The same for all, so that none moves with the ring. */
+const ROUND = 40
 /** What the tabs can take between L1 and R1, on a screen 1920 wide. */
-const TABS_WIDTH = 1130
+const TABS_WIDTH = 1210
 
 export function defaultShelfName(id: ShelfId): string {
   if (id === 'all') return 'All games'
-  if (id === 'recent') return 'Continue Playing'
+  if (id === 'recent') return 'Continue playing'
   const platform = SYSTEM_IDS.find((s) => s === id)
   return platform ? system(platform).short : 'Collection'
 }
@@ -70,8 +71,8 @@ export function tabsFor(
   for (let room = ROOM; room > 1; room--) {
     const tabs = visibleTabs(shelves, current, room)
     const taken = tabs.reduce(
-      (sum, id) => sum + Math.min(TAB_WIDTH, textWidth(shelfName(id, names), LETTERS)) + GAP,
-      RING,
+      (sum, id) => sum + Math.min(TAB_WIDTH, textWidth(shelfName(id, names), LETTERS)) + ROUND,
+      0,
     )
     if (taken <= width) return tabs
   }
@@ -84,58 +85,91 @@ interface TopBarProps {
   /** Your own names for the tabs, from the settings. */
   names: Record<string, string>
   clock?: boolean
+  /** One of the buttons on the right has the focus. */
+  onFocus: () => void
   onSearch: () => void
   onProfile: () => void
   onSettings: () => void
 }
+
+/** Says that there are more tabs on this side. */
+function More({ icon, on }: { icon: IconNode; on: boolean }) {
+  return (
+    <View className="w-[24px]">
+      {on ? <UiIcon icon={icon} size={24} color="#ffffffb3" /> : null}
+    </View>
+  )
+}
+
+const ROUND_BUTTON =
+  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4'
 
 export function TopBar({
   shelves,
   current,
   names,
   clock = true,
+  onFocus,
   onSearch,
   onProfile,
   onSettings,
 }: TopBarProps) {
   const now = useClock()
   const profile = useProfile()
+  const tabs = tabsFor(shelves, current, names)
+  const several = shelves.length > 1
   return (
     <View className="h-[120px] flex-row items-center gap-6 px-[96px]">
-      <View className="flex-1 flex-row items-center gap-7 overflow-hidden">
-        {shelves.length > 1 ? <ButtonGlyph button="l1" size={40} /> : null}
-        {tabsFor(shelves, current, names).map((id) => (
+      <View className="flex-1 flex-row items-center overflow-hidden">
+        {several ? (
+          <View className={current === shelves[0] ? 'opacity-35' : ''}>
+            <Key button="l1" />
+          </View>
+        ) : null}
+        <More icon={ChevronLeft} on={tabs[0] !== shelves[0]} />
+        {tabs.map((id) => (
           <View
             key={id}
-            className={id === current ? 'rounded-full border-2 border-white/60 px-6 py-2' : ''}
+            className={cn(
+              'rounded-full border-2 px-[18px] py-2',
+              id === current ? 'border-white/60' : 'border-transparent',
+            )}
           >
-            <Text
-              testID={`tab-${id}`}
-              numberOfLines={1}
-              className={cn(
-                'max-w-[330px] text-xl',
-                id === current ? 'font-bold text-white' : 'font-light text-white/80',
-              )}
-            >
+            {/* Never seen. It keeps the room for the bold name, so that no tab moves with it. */}
+            <Text numberOfLines={1} className="max-w-[330px] text-xl font-bold opacity-0">
               {shelfName(id, names)}
             </Text>
+            <View className="absolute bottom-0 left-0 right-0 top-0 items-center justify-center">
+              <Text
+                testID={`tab-${id}`}
+                numberOfLines={1}
+                className={cn(
+                  'max-w-[330px] text-xl',
+                  id === current ? 'font-bold text-white' : 'font-light text-white/80',
+                )}
+              >
+                {shelfName(id, names)}
+              </Text>
+            </View>
           </View>
         ))}
-        {shelves.length > 1 ? <ButtonGlyph button="r1" size={40} /> : null}
+        <More icon={ChevronRight} on={tabs.at(-1) !== shelves.at(-1)} />
+        {several ? (
+          <View className={current === shelves.at(-1) ? 'opacity-35' : ''}>
+            <Key button="r1" />
+          </View>
+        ) : null}
       </View>
-      <Pressable
-        testID="open-search"
-        onPress={onSearch}
-        className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection"
-      >
+      <Pressable testID="open-search" onFocus={onFocus} onPress={onSearch} className={ROUND_BUTTON}>
         {({ focused }) => (
           <UiIcon icon={lens} size={36} color={focused ? colors.onSelection : colors.text} />
         )}
       </Pressable>
       <Pressable
         testID="open-settings"
+        onFocus={onFocus}
         onPress={onSettings}
-        className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection"
+        className={ROUND_BUTTON}
       >
         {({ focused }) => (
           <UiIcon icon={Settings} size={34} color={focused ? colors.onSelection : colors.text} />
@@ -143,8 +177,9 @@ export function TopBar({
       </Pressable>
       <Pressable
         testID="open-profile"
+        onFocus={onFocus}
         onPress={onProfile}
-        className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:ring-[3px] focus:ring-ps-focus"
+        className={ROUND_BUTTON}
       >
         <Avatar profile={profile} size={52} />
       </Pressable>

@@ -1,5 +1,6 @@
 import { Text, useAppInfo, View } from '@prosperokit/react'
-import { Hint, type HintItem } from '@prosperokit/ui/primitives'
+import { ButtonGlyph, type HintItem, UiIcon } from '@prosperokit/ui/primitives'
+import { Menu } from 'lucide'
 
 const keys: Partial<Record<HintItem['button'], string>> = {
   square: 'Space',
@@ -23,18 +24,36 @@ export const BASIC: HintItem[] = [
   { button: 'circle', label: 'Back' },
 ]
 
-/** Match the desktop host's keyboard bindings while keeping console glyphs on PS5. */
-export function Controls({ items }: { items: HintItem[] }) {
+/** Buttons that are told apart by what is written on them. The pictures of them are too small. */
+const LETTERS: HintItem['button'][] = ['l1', 'r1', 'l2', 'r2']
+
+/** One button: as it looks on the controller, or the key that stands for it on a computer. */
+export function Key({ button }: { button: HintItem['button'] }) {
   const { platform } = useAppInfo()
-  if (platform === 'ps5') return <Hint items={items} />
+  const console = platform === 'ps5'
+  if (console && button !== 'options' && !LETTERS.includes(button)) {
+    return <ButtonGlyph button={button} size={36} />
+  }
   return (
-    <View className="flex-row items-center gap-7">
+    <View className="h-[32px] min-w-[44px] items-center justify-center rounded-md border border-white/50 bg-white/10 px-2">
+      {console && button === 'options' ? (
+        <UiIcon icon={Menu} size={22} color="#ffffff" />
+      ) : (
+        <Text className="text-xs font-semibold text-white">
+          {console ? button.toUpperCase() : (keys[button] ?? button)}
+        </Text>
+      )}
+    </View>
+  )
+}
+
+export function Controls({ items }: { items: HintItem[] }) {
+  return (
+    <View className="flex-row items-center gap-8">
       {items.map(({ button, label }) => (
         <View key={button} className="flex-row items-center gap-3">
-          <View className="min-w-[36px] items-center rounded-md border border-white/60 px-2 py-1">
-            <Text className="text-xs text-white">{keys[button] ?? button}</Text>
-          </View>
-          <Text className="text-xs text-white/80">{label}</Text>
+          <Key button={button} />
+          <Text className="text-sm text-white/85">{label}</Text>
         </View>
       ))}
     </View>

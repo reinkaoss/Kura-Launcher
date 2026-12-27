@@ -1,4 +1,3 @@
-import * as native from '@prosperokit/native/client'
 import {
   FlatList,
   type NativeEvent,
@@ -13,12 +12,24 @@ import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { X } from 'lucide'
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type Ref,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Controls } from '@/components/shelf/controls'
 import { setLastPlace, useLocalLibrary } from '@/components/shelf/home'
-import { cardHeight, type GridFocus, ResultCard } from '@/components/shelf/result-card'
+import { askText } from '@/components/shelf/keyboard'
+import { countOf, emptyText } from '@/components/shelf/layout'
+import { ScrollBar, scrolled } from '@/components/shelf/library-view'
+import { Notice } from '@/components/shelf/notice'
+import { CARD_HEIGHT, type GridFocus, ResultCard } from '@/components/shelf/result-card'
 import { lens, shelfName } from '@/components/shelf/top-bar'
-import { toast } from '@/components/ui/toast'
 import type { Game, ShelfId } from '@/lib/games'
 import { searchGames } from '@/lib/search'
 import { isTile, SYSTEM_IDS } from '@/lib/systems'
@@ -28,9 +39,13 @@ export const Route = createFileRoute('/search')({ component: SearchPage })
 
 /** Cards beside each other: as many as fit between the edges of the page. */
 const COLUMNS = 8
-const ROW_GAP = 32
-/** Above the first row, for the outline of a card in focus. */
-const GRID_TOP = 20
+/** How many rows are on the screen at once. */
+const ROWS = 2
+const ROW_GAP = 24
+/** From one row to the next. */
+const ROW = CARD_HEIGHT + ROW_GAP
+/** Above the first row, for a card that comes forward. After scrolling it is as much. */
+const GRID_TOP = 16
 const TEXT_LENGTH = 60
 
 function rowsOf(games: Game[]): Game[][] {
@@ -41,9 +56,8 @@ function rowsOf(games: Game[]): Game[][] {
 
 /** Whether a row has a box in it, and not only apps, which are lower. */
 const isTall = (row: Game[]) => row.some((game) => !isTile(game.system))
-const rowHeight = (row: Game[]) => cardHeight(isTall(row)) + ROW_GAP
 /** How far out of sight the focus may be: with the d-pad it is ahead of the list for a moment. */
-const LEASH = cardHeight(true) + ROW_GAP
+const LEASH = ROW
 
 interface ChipProps {
   label: string
@@ -53,10 +67,11 @@ interface ChipProps {
   entry: RefObject<NativeHandle | null>
   above: RefObject<NativeHandle | null>
   testID: string
+  onFocus: () => void
   onPress: () => void
 }
 
-function Chip({ label, chosen, last, entry, above, testID, onPress }: ChipProps) {
+function Chip({ label, chosen, last, entry, above, testID, onFocus, onPress }: ChipProps) {
   const self = useRef<NativeHandle>(null)
   return (
     <Pressable
@@ -68,6 +83,7 @@ function Chip({ label, chosen, last, entry, above, testID, onPress }: ChipProps)
       nextFocusUp={above}
       // Without this, Right would go to a card far below.
       nextFocusRight={last ? self : undefined}
+      onFocus={onFocus}
       onPress={onPress}
       className={cn(
         'h-[56px] shrink-0 items-center justify-center rounded-full px-7 transition-all duration-150 focus:bg-ps-selection',
@@ -89,13 +105,18 @@ function Chip({ label, chosen, last, entry, above, testID, onPress }: ChipProps)
   )
 }
 
-function Notice({ title, advice }: { title: string; advice?: string }) {
+/**
+ * Where the rows on the screen are among all of them. `move` is told of every step of the
+ * list, and only this is drawn again for it: the cards cost the console too much.
+ */
+function Position({ move, rows }: { move: Ref<(at: number) => void>; rows: number }) {
+  const [at, setAt] = useState(0)
+  useImperativeHandle(move, () => setAt, [])
+  if (rows <= ROWS) return null
   return (
-    <View testID="notice" className="flex-1 items-center justify-center gap-4 px-[96px]">
-      <Text numberOfLines={1} className="text-2xl font-light text-ps-text">
-        {title}
-      </Text>
-      {advice ? <Text className="text-lg text-ps-text-muted">{advice}</Text> : null}
+    // At the same place as in the views of the home screen.
+    <View className="absolute right-[56px]" style={{ top: GRID_TOP }}>
+      <ScrollBar height={ROWS * ROW - ROW_GAP} at={at} shown={ROWS / rows} />
     </View>
   )
 }
@@ -123,40 +144,29 @@ function SearchPage() {
   const rows = useMemo(() => rowsOf(shown), [shown])
 
   const [grid] = useState<GridFocus>(() => ({ row: 0, leads: new Map() }))
+  /** Whether one of the cards has the focus, and not something above them. */
+  const [among, setAmong] = useState(false)
+  const onCard = useCallback(() => setAmong(true), [])
+  const onOther = () => setAmong(false)
+  const moveBar = useRef<(at: number) => void>(null)
   /**
    * The right stick moves the list and leaves the focus where it was. A card far from
    * the screen is not drawn any more, and the focus would jump to the search field. So
    * it is brought along before that, to the first row that is whole on the screen.
    */
-  const follow = ({ nativeEvent: { y, viewportH } }: NativeEvent<ScrollPayload>) => {
-    let top = GRID_TOP
-    const tops = rows.map((row) => {
-      const at = top
-      top += rowHeight(row)
-      return at
-    })
-    const at = tops[grid.row] ?? y
-    if (at + rowHeight(rows[grid.row] ?? []) > y - LEASH && at < y + viewportH + LEASH) return
-    grid.leads.get(tops.findIndex((t) => t >= y))?.focus()
+  const follow = ({ nativeEvent }: NativeEvent<ScrollPayload>) => {
+    moveBar.current?.(scrolled(nativeEvent))
+    const { y, viewportH } = nativeEvent
+    const at = GRID_TOP + grid.row * ROW
+    if (at + ROW > y - LEASH && at < y + viewportH + LEASH) return
+    grid.leads.get(Math.ceil((y - GRID_TOP) / ROW))?.focus()
   }
 
   const ask = useCallback(async (initial: string) => {
-    try {
-      const typed = await native.ime.open({
-        title: 'Search your games',
-        initial,
-        maxLength: TEXT_LENGTH,
-      })
-      if (typed === null) return
-      setText(typed.trim())
-      setFilter('all')
-    } catch (e) {
-      toast({
-        title: 'No keyboard',
-        description: e instanceof Error ? e.message : String(e),
-        variant: 'destructive',
-      })
-    }
+    const typed = await askText({ title: 'Search your games', initial, maxLength: TEXT_LENGTH })
+    if (typed === null) return
+    setText(typed.trim())
+    setFilter('all')
   }, [])
   // Whoever opens this page wants to type.
   useEffect(() => {
@@ -181,7 +191,7 @@ function SearchPage() {
   )
 
   return (
-    <View className="flex-1 pt-[56px]">
+    <View className="flex-1 pt-[44px]">
       <View className="flex-row items-center gap-5 px-[96px]">
         <Pressable
           ref={field}
@@ -191,6 +201,7 @@ function SearchPage() {
           nextFocusLeft={field}
           nextFocusRight={text ? eraser : field}
           nextFocusDown={entry}
+          onFocus={onOther}
           onPress={() => void ask(text)}
           className="h-[96px] flex-1 flex-row items-center gap-6 rounded-full bg-ps-surface px-9 transition-all duration-150 focus:bg-ps-surface-strong focus:ring-[3px] focus:ring-ps-focus focus:ring-offset-4"
         >
@@ -205,6 +216,11 @@ function SearchPage() {
           >
             {text || 'Search your games'}
           </Text>
+          {shown.length ? (
+            <Text testID="search-count" className="text-lg text-ps-text-muted">
+              {countOf(shown)}
+            </Text>
+          ) : null}
         </Pressable>
         {text ? (
           <Pressable
@@ -212,6 +228,7 @@ function SearchPage() {
             testID="search-clear"
             nextFocusRight={eraser}
             nextFocusDown={entry}
+            onFocus={onOther}
             onPress={clear}
             className="h-[96px] w-[96px] items-center justify-center rounded-full bg-ps-surface transition-all duration-150 focus:bg-ps-selection"
           >
@@ -243,67 +260,64 @@ function SearchPage() {
                 last={i === shelves.length - 1}
                 entry={entry}
                 above={field}
+                onFocus={onOther}
                 onPress={() => setFilter(id)}
               />
             ))}
           </ScrollView>
-          <View className="mt-[28px] flex-row items-baseline gap-4 px-[96px]">
-            <Text testID="search-heading" className="text-xl font-light text-ps-text">
-              {text ? 'Results' : shelfName(chosen, settings.tabNames)}
-            </Text>
-            <Text className="text-lg text-ps-text-muted">{String(shown.length)}</Text>
-          </View>
           {/* A new list for each search, so that it starts at the top. Only the rows near
               the screen are drawn, as a card costs the console far more than a desktop. */}
-          <FlatList
-            key={`${chosen} ${text}`}
-            testID="search-results"
-            className="flex-1"
-            data={rows}
-            keyExtractor={(row) => row[0]?.id ?? ''}
-            // Only the length is read; the list adds them up itself.
-            getItemLayout={(_, index) => ({ length: rowHeight(rows[index] ?? []), offset: 0 })}
-            initialNumToRender={3}
-            windowSize={3}
-            onScroll={follow}
-            contentContainerStyle={{
-              paddingHorizontal: 96,
-              paddingTop: GRID_TOP,
-              paddingBottom: 16,
-            }}
-            renderItem={({ item: row, index }) => (
-              <View className="flex-row gap-8" style={{ height: rowHeight(row) }}>
-                {row.map((game, i) => (
-                  <ResultCard
-                    key={game.id}
-                    game={game}
-                    grid={grid}
-                    row={index}
-                    tall={isTall(row)}
-                    above={index === 0 ? entry : undefined}
-                    first={i === 0}
-                    last={i === row.length - 1}
-                    onChoose={choose}
-                  />
-                ))}
-              </View>
-            )}
-          />
+          <View className="mt-3 flex-1">
+            <FlatList
+              key={`${chosen} ${text}`}
+              testID="search-results"
+              className="flex-1"
+              data={rows}
+              keyExtractor={(row) => row[0]?.id ?? ''}
+              // Only the length is read; the list adds them up itself.
+              getItemLayout={() => ({ length: ROW, offset: 0 })}
+              initialNumToRender={3}
+              windowSize={3}
+              onScroll={follow}
+              contentContainerStyle={{
+                paddingHorizontal: 96,
+                paddingTop: GRID_TOP,
+                paddingBottom: 16,
+              }}
+              renderItem={({ item: row, index }) => (
+                <View className="flex-row gap-8" style={{ height: ROW }}>
+                  {row.map((game, i) => (
+                    <ResultCard
+                      key={game.id}
+                      game={game}
+                      grid={grid}
+                      among={among}
+                      row={index}
+                      tall={isTall(row)}
+                      above={index === 0 ? entry : undefined}
+                      first={i === 0}
+                      last={i === row.length - 1}
+                      onFocus={onCard}
+                      onChoose={choose}
+                    />
+                  ))}
+                </View>
+              )}
+            />
+            <Position key={`bar ${chosen} ${text}`} move={moveBar} rows={rows.length} />
+          </View>
         </>
       ) : !ready ? (
         <Notice title="Looking for your games…" />
       ) : text ? (
         <Notice
           title={`Nothing found for “${text}”`}
-          advice="Try fewer letters, one word of the title, or a system such as PS4 or Switch."
+          advice="Try fewer letters, one word of the title, or a console such as PS4 or Switch."
         />
       ) : (
-        <Notice
-          title="No games yet"
-          advice="Install a game, or add some to games.json, and it can be found here."
-        />
+        <Notice {...emptyText('all')} />
       )}
-      <View className="h-[80px] flex-row items-center justify-end px-[96px]">
+      <View className="h-[96px] flex-row items-center justify-end px-[96px]">
         <Controls
           items={[
             { button: 'cross', label: 'Select' },

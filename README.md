@@ -6,20 +6,25 @@ class names, a Rust engine, and a software renderer for the cases (`native/shelf
 
 ## On the console
 
-| Button       | What it does                      |
-| ------------ | --------------------------------- |
-| ✕            | Start the game in focus           |
-| Options      | Play, system, rename, cover, hide |
-| Left / right | Previous or next game             |
-| Up           | The Play and ··· buttons          |
-| L1 / R1      | Previous or next tab              |
+| Button       | What it does                       |
+| ------------ | ---------------------------------- |
+| ✕            | Start the game in focus            |
+| Options      | Play, console, rename, cover, hide |
+| Left / right | Previous or next game              |
+| Up           | The Play and ··· buttons           |
+| Down or L2   | Details of the game                |
+| L1 / R1      | Previous or next tab               |
+| R2           | Cinema: only the picture           |
+| □            | Another view of the tab            |
+| △            | Customise tabs                     |
+| Touchpad     | Sort and filter                    |
 
 The game in focus is shown at the upper right the way the console's home screen shows it: its logo
 when one is found (its name otherwise), a line about it, then _Play Game_ and _···_ (the same as ✕
 and Options).
 
 **A game under the wrong system**, for example an N64 game installed as a package and listed as
-PS5: press Options, choose System, and pick the right one. It moves to that system's tab, in that
+PS5: press Options, choose Console, and pick the right one. It moves to that system's tab, in that
 system's box, and still starts with ✕. With online look-ups on, most of Nintendo's own games are
 recognised without that: a package is moved when Nintendo sells a game of exactly that name which is
 neither on Steam nor known as a PS4 or PS5 box. Of a game with a Switch remake and an older original,
@@ -60,29 +65,26 @@ Nintendo's site for Nintendo's systems, then Steam, then Wikipedia (which is nam
 
 **Media** is the tab for what is not a game. Anything installed whose title ID is not a retail
 game's (`PPSA…`, `CUSA…` and the like) goes there as a square tile with its own icon: homebrew,
-media apps. Options → System moves a title in or out of it.
+media apps. Options → Console moves a title in or out of it.
 
-**Tabs** can be renamed in Settings → Tab names.
+**Tabs** can be renamed, moved and hidden in Settings → _Customise tabs_. Each has its own view:
+Shelf, Gallery (seven covers a row), Compact (ten covers a row) or List.
+
+**Sort and filter** is the button at the top left of every tab with more than one game. The d-pad
+goes there, and the touchpad opens it from anywhere on the tab. It sorts the tab, and shows only the
+games of one console or with one status. A filter lasts until the app is closed.
 
 **If something goes wrong.** This is an ordinary app: the PS button leaves it and closing it leaves
 the console as it was. The 3D cases are drawn by native code, so three things guard them. Settings →
-_3D cases_ switches them off: the shelf is then drawn flat by the interface and none of that code
-runs. If the app closed while starting the 3D shelf, the next start switches them off by itself and
-says so. If the shelf stops drawing for three seconds, the flat shelf takes over until the app is
-started again. Settings → _Start games from the shelf_ switches off the one thing that reaches
+_3D cases_ switches them off: the shelf is then drawn flat by the interface, and no native code draws
+or reads a picture. If the app closed while starting them, the next start switches them off by
+itself and says so. If the shelf stops drawing for three seconds, the flat shelf takes over until the app is
+started again. Settings → _Start games from this app_ switches off the one thing that reaches
 outside the app: the helper sent to your payload loader when you press ✕.
 
 **What it may touch.** The app writes to its own folder only. It asks ShadowMountPlus for the list of
 games and reads files through websrv, and changes nothing there. It never talks to PlayStation's servers. `src/server/gate.ts` refuses
 anything else, and its test fails when code goes around it.
-
-**PlayStation apps** (the Store, Explore, PlayStation Plus, Game Library, Media Gallery, Music,
-Remote Play and Settings) stand after the games as square tiles, and have a tab of their own.
-ShadowMountPlus does not list them, so they come from `src/lib/apps.ts`. Their pictures in
-`src/apps/` are plain drawings made for this project; with websrv running, the console's own icons
-are read once each time the app starts and take their place. Only Remote Play is a program that can
-be started; the others are screens of the home menu, and ✕ says so. Settings can hide all of them,
-and Options can hide one.
 
 `games.json` lists the games you own that are not installed. Settings can hide them.
 
@@ -97,13 +99,14 @@ pnpm deploy                    # FTP upload to /data/homebrew/<TITLE_ID> (pass t
 pnpm preview                   # production build in the desktop host
 pnpm art                       # optional: bundles artwork for games.json (SGDB_KEY, TGDB_KEY, custom/)
 node scripts/box-scans.mjs     # optional: renews the list of box scans (titles and paths only)
+node scripts/archive-names.mjs # optional: renews the names that libretro uses for boxes and logos
 pnpm test && pnpm test:native  # TypeScript and Rust tests
 pnpm lint && pnpm typecheck
 ```
 
 In the desktop window: arrows, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
-F1 = Options. A controller plugged into the computer works too. Games cannot be started there, and
-the window has no console to ask, so every listed game counts as installed.
+F1 = Options, F2 = touchpad. A controller plugged into the computer works too. Games cannot be
+started there, and the window has no console to ask, so every listed game counts as installed.
 
 `pnpm dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit
 0.1.0-alpha.3 leaves native modules out of the desktop host.
@@ -112,11 +115,10 @@ the window has no console to ask, so every listed game counts as installed.
 
 | Path                        | What                                                                                         |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
-| `src/routes/`               | the shelf, Settings and Tab names                                                            |
+| `src/routes/`               | the shelf, search, profile, Settings and Customise tabs                                      |
 | `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                         |
 | `src/lib/systems.ts`        | every system: box size, colours, label. Add new ones here                                    |
 | `src/lib/system-logos.ts`   | where each console's logo is looked up; the pictures are not in this repository              |
-| `src/lib/apps.ts`           | what comes with the console, and where its icons are                                         |
 | `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                        |
 | `src/server/`               | installed games, artwork and saved settings; runs on the console                             |
 | `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed                      |

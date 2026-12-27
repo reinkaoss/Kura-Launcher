@@ -11,14 +11,16 @@ import {
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { type RefObject, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import type { Game } from '@/lib/games'
+import { type Game, isTitled } from '@/lib/games'
 import { lastPlayed, playTime, progress } from '@/lib/stats'
-import { isTile, type SystemId, system } from '@/lib/systems'
+import { isTile, printColours, type SystemId, system } from '@/lib/systems'
 import { useStats } from '@/lib/use-stats'
+import { cn } from '@/lib/utils'
 import { Controls } from './controls'
-import { Cover, CoverTitle } from './cover'
+import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
 import { statuses } from './layout'
 import { useLayout } from './layout-store'
+import { Lines } from './lines'
 import { SystemBadge } from './system-badge'
 
 export function Artwork({ game }: { game: Game }) {
@@ -42,11 +44,13 @@ export function Artwork({ game }: { game: Game }) {
 
 /** The row of other games, from one margin of the screen to the other. */
 const ROW = { width: 1920 - 2 * 96, height: 212, gap: 28 }
+/** The least a title needs. */
+const NARROW = 128
 /** All of them are for one system, so a card is as wide as that system's boxes are. */
-function cardWidth(id: SystemId): number {
-  const { w, h } = system(id).case
-  return Math.round(Math.min(250, Math.max(150, 0.9 * ROW.height * (w / h))))
-}
+const cardWidth = (id: SystemId) => Math.max(NARROW, boxSize(id, 250, ROW.height).width)
+
+/** A button that is seen on any picture, and white only while it has the focus. */
+const SOFT = 'border-transparent bg-white/15 focus:border-transparent focus:bg-ps-selection'
 
 interface Props {
   game: Game
@@ -68,16 +72,34 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const editing = draft !== undefined
   const lock = editing ? ratingButton : undefined
   const status = preferences.progress[game.id]
-  const next = statuses[status ? statuses.indexOf(status) + 1 : 0] ?? statuses[0]
+  // After the last one there is none again.
+  const setStatus = () => {
+    const { [game.id]: _, ...progress } = preferences.progress
+    const next = statuses[status ? statuses.indexOf(status) + 1 : 0]
+    save({ ...preferences, progress: next ? { ...progress, [game.id]: next } : progress })
+  }
   const card = cardWidth(game.system)
-  const others = games
-    .filter((other) => other.id !== game.id && other.system === game.system)
-    .slice(0, Math.floor((ROW.width + ROW.gap) / (card + ROW.gap)))
+  // Those after this one first, then round to the start, so that all of them come by.
+  const same = games.filter((other) => other.system === game.system)
+  const here = same.findIndex((other) => other.id === game.id)
+  const others = [...same.slice(here + 1), ...same.slice(0, Math.max(0, here))].slice(
+    0,
+    Math.floor((ROW.width + ROW.gap) / (card + ROW.gap)),
+  )
+  /** Whether one of the other games has the focus, and not a button. */
+  const [among, setAmong] = useState(false)
+  const onButton = () => setAmong(false)
+  const button = useRef<NativeHandle>(null)
+  const firstCard = useRef<NativeHandle>(null)
+  const lastCard = useRef<NativeHandle>(null)
+  const below = others.length ? firstCard : undefined
   const platform = useAppInfo().platform
   const facts = [
     game.installed ? 'Installed' : platform === 'ps5' ? 'Not installed' : 'Preview',
     sample ? 'Sample stats' : '',
   ].filter(Boolean)
+  // A logo in the picture itself would be read through the buttons.
+  const [middle, right] = isTitled(game) ? ['f0', 'e0'] : ['e0', 'a0']
   return (
     <Overlay align="none" onBack={editing ? () => setDraft(undefined) : close} dim={false}>
       <FocusScope {...focus} className="absolute bottom-0 left-0 right-0 top-0 bg-ps-bg">
@@ -85,28 +107,38 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
         <View
           className="absolute bottom-0 left-0 right-0 top-0"
           style={{
-            backgroundGradient: {
-              angle: 90,
-              stops: [
-                { offset: 0, color: '#070e1bf7' },
-                { offset: 1, color: '#070e1ba0' },
-              ],
-            },
+            backgroundGradient: game.hero
+              ? {
+                  angle: 90,
+                  stops: [
+                    { offset: 0, color: '#070e1bf7' },
+                    { offset: 0.7, color: `#070e1b${middle}` },
+                    { offset: 1, color: `#070e1b${right}` },
+                  ],
+                }
+              : {
+                  // The colour that the case brings to the shelf.
+                  angle: 180,
+                  stops: [
+                    { offset: 0, color: `${printColours(game.system).bottom}cc` },
+                    { offset: 0.8, color: '#070e1b00' },
+                  ],
+                },
           }}
         />
         <View className="flex-1 gap-8 px-[96px] pt-[64px]">
-          <View className="flex-row items-center gap-[64px]">
+          <View className="flex-row items-start gap-[64px]">
             <Cover game={game} width={372} height={476} at="left" raised />
-            <View className="flex-1 gap-5">
+            <View className="min-h-[476px] flex-1 gap-5">
               <View className="flex-row items-center gap-5">
                 <SystemBadge id={game.system} />
                 <Text className="text-base text-white/80">{facts.join('    ·    ')}</Text>
               </View>
-              <View className="max-h-[148px] overflow-hidden">
-                <Text className="text-4xl font-light text-white">{game.title}</Text>
-              </View>
+              <Lines width={1280} size={56} className="font-light text-white">
+                {game.title}
+              </Lines>
               {game.story ? (
-                <View className="max-h-[96px] max-w-[1080px] overflow-hidden">
+                <View className="max-h-[96px] max-w-[1180px] overflow-hidden">
                   <Text className="text-base text-white">{game.story}</Text>
                 </View>
               ) : null}
@@ -155,27 +187,41 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               <View className="flex-row gap-5 pt-2">
                 {canPlay ? (
                   // Not white by itself: here only the button in focus is.
-                  <Button autoFocus variant="outline" onPress={play}>
+                  <Button
+                    ref={button}
+                    autoFocus
+                    variant="outline"
+                    className={SOFT}
+                    nextFocusDown={below}
+                    onFocus={onButton}
+                    onPress={play}
+                  >
                     {isTile(game.system) ? 'Open' : 'Play Game'}
                   </Button>
                 ) : null}
                 <Button
+                  ref={canPlay ? undefined : button}
+                  testID="game-status"
                   autoFocus={!canPlay}
                   variant="outline"
-                  onPress={() =>
-                    save({ ...preferences, progress: { ...preferences.progress, [game.id]: next } })
-                  }
+                  // The longest one fits, so that the next button stays where it is.
+                  className={cn(SOFT, 'min-w-[282px]')}
+                  nextFocusDown={below}
+                  onFocus={onButton}
+                  onPress={setStatus}
                 >
-                  {status ?? 'Set status'}
+                  {status ? `Status: ${status}` : 'Set status'}
                 </Button>
                 <Button
                   testID="game-rating"
                   variant="outline"
+                  className={cn(SOFT, 'min-w-[412px]')}
                   ref={ratingButton}
                   nextFocusLeft={lock}
-                  nextFocusRight={lock}
+                  nextFocusRight={ratingButton}
                   nextFocusUp={lock}
-                  nextFocusDown={lock}
+                  nextFocusDown={lock ?? below}
+                  onFocus={onButton}
                   onBlur={() => setDraft(undefined)}
                   onKey={(e) => {
                     const { button, phase } = e.nativeEvent
@@ -207,7 +253,9 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                             : 'No rating'
                           : rating
                             ? 'My rating'
-                            : 'Rate game'}
+                            : isTile(game.system)
+                              ? 'Rate app'
+                              : 'Rate game'}
                       </Text>
                       <Stars rating={draft ?? rating} focused={focused} />
                     </>
@@ -222,33 +270,41 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                 More on {system(game.system).name}
               </Text>
               <View className="flex-row" style={{ gap: ROW.gap }}>
-                {others.map((other) => (
+                {others.map((other, i) => (
                   <Pressable
                     key={other.id}
+                    ref={(handle) => {
+                      if (i === 0) firstCard.current = handle
+                      if (i === others.length - 1) lastCard.current = handle
+                    }}
                     testID={`more-${other.id}`}
+                    nextFocusUp={button}
+                    // At the ends it stays, instead of going to a button far above.
+                    nextFocusLeft={i === 0 ? firstCard : undefined}
+                    nextFocusRight={i === others.length - 1 ? lastCard : undefined}
+                    onFocus={() => setAmong(true)}
                     onPress={() => choose(other)}
-                    className="gap-3 opacity-80 transition-all duration-150 focus:scale-[1.08] focus:opacity-100"
                   >
                     {({ focused }) => (
-                      <>
+                      <View className={stance(standing(focused, among))} style={{ gap: 12 }}>
                         <Cover
                           game={other}
                           width={card}
                           height={ROW.height}
-                          at="floor"
+                          at="base"
                           raised={focused}
                         />
-                        <CoverTitle width={card} bright={focused}>
+                        <CoverTitle width={card} most={3} left>
                           {other.title}
                         </CoverTitle>
-                      </>
+                      </View>
                     )}
                   </Pressable>
                 ))}
               </View>
             </View>
           ) : null}
-          <View className="absolute bottom-[40px] right-[96px]">
+          <View className="absolute bottom-[30px] right-[96px]">
             <Controls
               items={
                 editing

@@ -1,4 +1,3 @@
-import * as native from '@prosperokit/native/client'
 import { useAppInfo } from '@prosperokit/react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
@@ -7,13 +6,12 @@ import type { Game } from '@/lib/games'
 import { useLibrary } from '@/lib/library'
 import { sampleStats, useStats } from '@/lib/use-stats'
 import { readStats } from '@/server/stats'
-import { adopt, type Preferences, type TabId } from './layout'
+import { askText } from './keyboard'
+import { adopt, type Filter, type Preferences, type TabId } from './layout'
 import { useLayout } from './layout-store'
 
-// Exclude the stock shell shortcuts while retaining installed homebrew apps.
 export function useLocalLibrary() {
   const library = useLibrary()
-  const games = useMemo(() => library.games.filter((game) => !game.stock), [library.games])
   const { preferences, save, ready } = useLayout()
   // biome-ignore lint/correctness/useExhaustiveDependencies: `save` is new each time
   useEffect(() => {
@@ -21,7 +19,7 @@ export function useLocalLibrary() {
     const adopted = adopt(preferences, library.games)
     if (adopted !== preferences) save(adopted)
   }, [ready, preferences, library.games])
-  return { ...library, games }
+  return library
 }
 
 // UI tabs also include collections and play history, which aren't console systems.
@@ -30,6 +28,12 @@ export const lastPlace = () => place
 export function setLastPlace(next: NonNullable<typeof place>) {
   place = next
 }
+
+/** The game that was in focus on each tab, to be found again when it is opened again. */
+export const spots: Partial<Record<TabId, string>> = {}
+
+/** What each tab was narrowed down to, for as long as the app is open. */
+export const filters: Partial<Record<TabId, Filter>> = {}
 
 export function useHistory(games: Game[]) {
   const preview = useAppInfo().platform !== 'ps5'
@@ -55,29 +59,31 @@ export function useHistory(games: Game[]) {
   }, [games, data, preview])
 }
 
+/** Asks for a name. The new collection's id, or nothing when there is none. */
 export async function createCollection(
   prefs: Preferences,
-  save: (next: Preferences) => void,
+  save: (next: Preferences) => boolean,
   game?: Game,
-) {
-  try {
-    const name = (
-      await native.ime.open({ title: 'New collection', initial: '', maxLength: 18 })
-    )?.trim()
-    if (!name) return
-    if (prefs.collections.some((c) => c.name.toLowerCase() === name.toLowerCase()))
-      return toast('A collection with that name already exists.')
-    const id = `collection-${Date.now()}` as const
-    save({
-      ...prefs,
-      collections: [...prefs.collections, { id, name, members: game ? [game.id] : [] }],
-    })
-    toast(
-      game
-        ? `Added ${game.title} to ${name}.`
-        : `Created ${name}. Add games from Options → Collections.`,
-    )
-  } catch {
-    toast('Could not open the keyboard.')
+): Promise<TabId | undefined> {
+  const name = (await askText({ title: 'New collection', initial: '', maxLength: 18 }))?.trim()
+  if (!name) return
+  if (prefs.collections.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+    toast(`You already have a collection called ${name}.`)
+    return
   }
+  const id = `collection-${Date.now()}` as const
+  const saved = save({
+    ...prefs,
+    collections: [...prefs.collections, { id, name, members: game ? [game.id] : [] }],
+  })
+  if (!saved) return
+  toast(
+    game
+      ? `${game.title} is now in ${name}.`
+      : {
+          title: `${name} is ready`,
+          description: 'To add a game, press Options on it and choose Collections.',
+        },
+  )
+  return id
 }

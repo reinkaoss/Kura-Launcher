@@ -1,13 +1,16 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { Busy } from '../lib/busy'
 import { describeGame } from '../lib/descriptions'
-import { type Fact, type Facts, factsSchema, shorten } from '../lib/facts'
+import { FACT_RULES, type Fact, type Facts, factsSchema, shorten } from '../lib/facts'
 import { isTile, type SystemId, system } from '../lib/systems'
-import { artName, gameKey, sameGame } from '../lib/titles'
+import { artName, gameKey } from '../lib/titles'
 import {
   answer,
   ask,
   hasBoxScan,
+  isAnyResting,
+  isGamePage,
   type Look,
   mustBeOnline,
   nintendoGames,
@@ -20,8 +23,8 @@ import { inTurn, readCache, writeJson } from './files'
 const FACTS = 'data://facts.json'
 
 /** Room for the two lines on the home screen, and for the text on the page of the game. */
-const LINE = 110
-const STORY = 180
+const LINE = 96
+const STORY = 260
 
 /** What Nintendo's site calls its consoles, oldest first. */
 const NINTENDO: [string, SystemId][] = [
@@ -80,8 +83,20 @@ function plain(text: string): string {
     .trim()
 }
 
+const sentencesOf = (text: string) => text.split(/(?<=[.!?])\s+(?=\S)/)
+
+/** And not about who made it, when it came out or what it follows. */
+const isAboutPlaying = (sentence: string) =>
+  /\b(players?|story|plot|follows|set in|takes place|controls?)\b/i.test(sentence) &&
+  !/\b(released?|published|develop\w*|instal?lments?|sequel|critics?|reviews?|remaster\w*)\b/i.test(
+    sentence,
+  )
+
 function textOf(raw: string | null | undefined): Text | null {
-  const text = plain(raw ?? '')
+  // Some of Nintendo's texts are only about the page they stand on.
+  const text = sentencesOf(plain(raw ?? ''))
+    .filter((s) => !/\bofficial (web)?site\b/i.test(s))
+    .join(' ')
   return text ? { about: shorten(text, LINE), story: shorten(text, STORY) } : null
 }
 
@@ -98,7 +113,7 @@ async function steamText(title: string): Promise<Text | null> {
   )
   const text = found ? steamDetails.parse(found)[app]?.data?.short_description : null
   // It is told here of a game for a console.
-  const sentences = plain(text ?? '').split(/(?<=[.!?])\s+(?=\S)/)
+  const sentences = sentencesOf(plain(text ?? ''))
   return textOf(sentences.filter((s) => !/\b(PC|Steam)\b/.test(s)).join(' '))
 }
 
@@ -120,23 +135,27 @@ const wikipedia = z.object({
 /** Its text may be used by anyone who says where it is from. */
 async function wikipediaText(title: string): Promise<Text | null> {
   const found = await answer(
-    `https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&generator=search&gsrlimit=5&gsrsearch=${encodeURIComponent(`${title} video game`)}&prop=extracts%7Cpageprops&ppprop=wikibase-shortdesc&exintro=1&explaintext=1&exsentences=2&exlimit=5`,
+    `https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&generator=search&gsrlimit=5&gsrsearch=${encodeURIComponent(`${title} video game`)}&prop=extracts%7Cpageprops&ppprop=wikibase-shortdesc&exintro=1&explaintext=1&exsentences=6&exlimit=5`,
   )
   const pages = Object.values((found ? wikipedia.parse(found).query?.pages : null) ?? {})
-  const page = pages.find(
-    (p) =>
-      sameGame(p.title.replace(/ \([^)]*\)$/, ''), title) &&
-      // One game, not a series of them.
-      /\bvideo game$/i.test(p.pageprops?.['wikibase-shortdesc'] ?? ''),
-  )
+  const page = pages.find((p) => isGamePage(p.title, p.pageprops?.['wikibase-shortdesc'], title))
   // Other spellings and names in brackets take more room than the game itself.
   const text = plain(page?.extract ?? '').replace(/ \([^()]*\)/g, '')
   if (!text) return null
   const [first = text] = text.split(/,? (?:developed|published|created|produced) (?:and|by) /)
   const source = ' (Wikipedia)'
+  // Its title stands right above it.
+  const about = first.replace(/^.{1,80}? (?:is|was) a(n?) (?=[\w-])/, 'A$1 ')
+  // "A 1998 platform game" says little: what one does in it is better.
+  const isPlain = /^An? (\d{4} )?([\w-]+ ){0,4}(video )?game\.?$/.test(about)
+  const played = isPlain ? sentencesOf(text).slice(1).find(isAboutPlaying) : undefined
   return {
-    // Its title stands right above it.
-    about: shorten(first.replace(/^.{1,80}? (?:is|was) a(n?) (?=[\w-])/, 'A$1 '), LINE),
+    about: played
+      ? shorten(
+          played.replace(/^In [^,]{1,60}, (\w)/, (_, c: string) => c.toUpperCase()),
+          LINE,
+        )
+      : shorten(about.replace(/(?<![.!?])$/, '.'), LINE),
     story: shorten(text, STORY - source.length) + source,
   }
 }
@@ -166,7 +185,7 @@ export const fetchFacts = createServerFn({ method: 'POST' })
     startLookUp()
     const name = artName(data.system, data.title)
     const known = (await savedFacts())[name]
-    if (known) return known
+    if (known?.rules === FACT_RULES) return known
     await mustBeOnline()
 
     const listed = data.system
@@ -185,8 +204,10 @@ export const fetchFacts = createServerFn({ method: 'POST' })
         if (found === undefined) sure = false
       }
     }
-    const fact: Fact = { system: other ?? null, ...text }
-    if (!sure && !fact.system && !fact.about) throw new Error('Nobody could be asked about it.')
+    const fact: Fact = { system: other ?? known?.system ?? null, ...text, rules: FACT_RULES }
+    if (!sure && !fact.system && !fact.about) {
+      throw isAnyResting() ? new Busy(data.title) : new Error('Nobody could be asked about it.')
+    }
     if (sure) await inTurn(async () => writeJson(FACTS, { ...(await savedFacts()), [name]: fact }))
     return fact
   })

@@ -7,6 +7,22 @@ use crate::math::{V3, v3};
 /// More than twice what fills the screen. `src/server/pictures.ts` has the same limit.
 const MOST_ACROSS: u32 = 4096;
 
+/// Less loose black than this, as a part of what is drawn, is a speck, such as the ™ of a logo.
+const SPECK: f32 = 0.015;
+/// Into how many squares the longer side of a logo is cut to see what is where.
+const SQUARES: usize = 250;
+/// The most places that black lettering is looked for in.
+const PLACES: usize = 6;
+
+/// Where a logo has black lettering.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Black {
+    /// The places with nothing else in them, as `Bitmap::drawn` has them.
+    pub places: Vec<[f32; 4]>,
+    /// Too much of it is in between the rest of the logo, so there are no places for it.
+    pub mixed: bool,
+}
+
 /// Straight RGBA8, row major.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bitmap {
@@ -52,6 +68,102 @@ impl Bitmap {
         self.px[y as usize * self.w as usize + x as usize]
     }
 
+    /// The part of it that is not clear, as left, top, width and height in parts of its
+    /// size. All of it when nothing is drawn.
+    pub fn drawn(&self) -> [f32; 4] {
+        let (mut left, mut top, mut right, mut bottom) = (self.w, self.h, 0, 0);
+        for (y, row) in (0..).zip(self.px.chunks_exact(self.w as usize)) {
+            let Some(first) = row.iter().position(seen) else { continue };
+            let last = row.iter().rposition(seen).unwrap_or(first);
+            left = left.min(first as u32);
+            right = right.max(last as u32 + 1);
+            top = top.min(y);
+            bottom = y + 1;
+        }
+        if right <= left {
+            return [0.0, 0.0, 1.0, 1.0];
+        }
+        let (w, h) = (self.w as f32, self.h as f32);
+        [left as f32 / w, top as f32 / h, (right - left) as f32 / w, (bottom - top) as f32 / h]
+    }
+
+    /// The black lettering in a logo with nothing around it, which is lost on a dark page.
+    /// The black outline of coloured letters does not count.
+    pub fn black(&self) -> Black {
+        let loose = self.loose();
+        let drawn = self.px.iter().filter(|p| seen(p)).count();
+        let few = |n: usize| n as f32 <= drawn as f32 * SPECK;
+        if few(loose.iter().filter(|l| **l).count()) {
+            return Black::default();
+        }
+        // In small squares, so that a large logo takes no longer: how much of it is in each,
+        // and whether something else is.
+        let (w, h) = (self.w as usize, self.h as usize);
+        let side = w.max(h).div_ceil(SQUARES);
+        let (across, down) = (w.div_ceil(side), h.div_ceil(side));
+        let mut squares = vec![(0, false); across * down];
+        for (i, (p, loose)) in self.px.iter().zip(&loose).enumerate() {
+            let square = &mut squares[i / w / side * across + i % w / side];
+            if *loose {
+                square.0 += 1;
+            } else {
+                square.1 |= seen(p);
+            }
+        }
+        let alone = |[left, top, right, bottom]: [usize; 4]| {
+            (top..bottom).all(|y| squares[y * across + left..y * across + right].iter().all(|s| !s.1))
+        };
+        let mut places: Vec<[usize; 4]> = Vec::new();
+        let mut left_out = 0;
+        for (i, (count, _)) in squares.iter().enumerate().filter(|(_, s)| s.0 > 0) {
+            let (x, y) = (i % across, i / across);
+            let with = |p: [usize; 4]| [p[0].min(x), p[1].min(y), p[2].max(x + 1), p[3].max(y + 1)];
+            if let Some(place) = places.iter_mut().find(|p| with(**p) == **p || alone(with(**p))) {
+                *place = with(*place);
+            } else if places.len() < PLACES && alone([x, y, x + 1, y + 1]) {
+                places.push([x, y, x + 1, y + 1]);
+            } else {
+                left_out += count;
+            }
+        }
+        if !few(left_out) {
+            return Black { places: Vec::new(), mixed: true };
+        }
+        let part = |n: usize, of: usize| (n * side).min(of) as f32 / of as f32;
+        let places = places.iter().map(|[left, top, right, bottom]| {
+            let (x, y) = (part(*left, w), part(*top, h));
+            [x, y, part(*right, w) - x, part(*bottom, h) - y]
+        });
+        Black { places: places.collect(), mixed: false }
+    }
+
+    /// Which pixels are black from one clear end to the other, along their row and their column.
+    fn loose(&self) -> Vec<bool> {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let mut loose = vec![false; self.px.len()];
+        for (row, out) in self.px.chunks_exact(w).zip(loose.chunks_exact_mut(w)) {
+            let mut from = 0;
+            for run in row.chunk_by(|a, b| seen(a) == seen(b)) {
+                out[from..from + run.len()].fill(seen(&run[0]) && run.iter().all(black));
+                from += run.len();
+            }
+        }
+        for x in 0..w {
+            let (mut from, mut all) = (0, true);
+            for y in 0..=h {
+                if y < h && seen(&self.px[y * w + x]) {
+                    all &= loose[y * w + x];
+                    continue;
+                }
+                if !all {
+                    (from..y).for_each(|y| loose[y * w + x] = false);
+                }
+                (from, all) = (y + 1, true);
+            }
+        }
+        loose
+    }
+
     /// Average colour (linear light).
     pub fn mean(&self) -> V3 {
         let lut = to_linear();
@@ -68,6 +180,16 @@ impl Bitmap {
         }
         sum * (1.0 / n.max(1.0))
     }
+}
+
+/// Whether a pixel is there to be seen at all.
+fn seen(p: &[u8; 4]) -> bool {
+    p[3] > 24
+}
+
+/// Close to black. The rim of a letter is half clear, and says nothing.
+fn black(p: &[u8; 4]) -> bool {
+    p[..3].iter().all(|c| *c < 72)
 }
 
 pub fn to_linear() -> &'static [f32; 256] {
@@ -266,6 +388,47 @@ mod tests {
     use super::*;
 
     const NO: (f32, f32) = (0.0, 0.0);
+
+    #[test]
+    fn finds_the_drawn_part_of_a_logo() {
+        let mut b = Bitmap::new(20, 10, [0, 0, 0, 0]);
+        assert_eq!(b.drawn(), [0.0, 0.0, 1.0, 1.0]);
+        // Hardly there, so it does not count.
+        b.px[0] = [255, 255, 255, 10];
+        for (x, y) in [(5, 4), (14, 6)] {
+            b.px[y * 20 + x] = [255, 0, 0, 255];
+        }
+        assert_eq!(b.drawn(), [0.25, 0.4, 0.5, 0.3]);
+    }
+
+    #[test]
+    fn finds_black_letters_and_leaves_black_outlines_alone() {
+        let paint = |boxes: &[(usize, usize, usize, usize, [u8; 4])]| {
+            let mut b = Bitmap::new(100, 50, [0, 0, 0, 0]);
+            for &(x, y, w, h, c) in boxes {
+                (y..y + h).for_each(|y| b.px[y * 100 + x..y * 100 + x + w].fill(c));
+            }
+            b.black()
+        };
+        let (dark, red) = ([10, 10, 10, 255], [200, 0, 0, 255]);
+        assert_eq!(paint(&[]), Black::default());
+        assert_eq!(paint(&[(10, 10, 30, 20, red)]), Black::default());
+        // Red with an outline.
+        assert_eq!(paint(&[(8, 8, 34, 24, dark), (10, 10, 30, 20, red)]), Black::default());
+        // Red, and black letters at its side and under it.
+        let letters = [(10, 10, 30, 20, red), (50, 10, 4, 5, dark), (60, 11, 4, 5, dark), (10, 35, 30, 5, dark)];
+        let found = paint(&letters);
+        assert!(!found.mixed);
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert_eq!(found.places.len(), 2, "{found:?}");
+        assert!(near(found.places[0], [0.5, 0.2, 0.14, 0.12]), "{found:?}");
+        assert!(near(found.places[1], [0.1, 0.7, 0.3, 0.1]), "{found:?}");
+        // A speck, which nobody misses.
+        assert_eq!(paint(&[(10, 10, 30, 20, red), (60, 10, 2, 2, dark)]), Black::default());
+        // Black along the edge of red, which takes too many places.
+        let stairs: Vec<_> = (0..50).flat_map(|i| [(i, i, 2, 1, dark), (i + 3, i, 40, 1, red)]).collect();
+        assert_eq!(paint(&stairs), Black { places: vec![], mixed: true });
+    }
 
     #[test]
     fn a_picture_far_larger_than_the_screen_is_refused() {

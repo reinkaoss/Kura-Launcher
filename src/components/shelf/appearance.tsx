@@ -1,26 +1,39 @@
 import { FocusScope, type NativeHandle, Text, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
+import { pageGradient } from '@prosperokit/ui/theme'
 import type { RefObject } from 'react'
 import { Switch } from '@/components/ui/switch'
-import { Controls } from './controls'
+import { BASIC, Controls } from './controls'
 import { type Look, looks, presets } from './layout'
 import { useLayout } from './layout-store'
 
 const switches = [
-  ['clock', 'Clock', 'Show the time beside your avatar.'],
-  ['label', 'Case label', 'Show the system and title above the selected case.'],
+  ['clock', 'Clock', 'Show the time on the home screen and in Cinema.'],
+  ['label', 'Case label', 'Show the console and the title above the selected case.'],
   ['description', 'Description', 'Show a line about the game below its logo.'],
-  ['stats', 'Game stats', 'Show play time, trophies and last played on the home screen.'],
-  ['hints', 'Button hints', 'Show shortcuts at the bottom of the home screen.'],
+  [
+    'stats',
+    'Game stats',
+    'Show play time, last played and trophies. On the console this needs websrv.',
+  ],
+  ['hints', 'Button hints', 'At the bottom of the home screen, show what each button does.'],
 ] as const
 const delays = [0, 15, 30, 60, 120, 300]
 const captions = {
-  Classic: '3D shelf with all game information and controls.',
-  Collector: 'Gallery by default, with no automatic idle screen.',
-  Minimal: 'Keep the title and actions. Hide captions, stats and shortcuts.',
-  Cinematic: 'Put the artwork first. Show the idle screen after 30 seconds.',
+  Classic: 'Everything about the game beside the cases.',
+  Collector: 'Tabs open as a gallery, and Cinema does not start by itself.',
+  Minimal: 'Only the logo, the clock and the Play button.',
+  Cinematic: 'The artwork first, with Cinema after 30 seconds.',
 }
+const waits = (seconds: number) =>
+  seconds === 0
+    ? 'Off'
+    : seconds < 60
+      ? `After ${seconds} seconds`
+      : seconds === 60
+        ? 'After 1 minute'
+        : `After ${seconds / 60} minutes`
 export function Appearance({
   close,
   anchor,
@@ -33,12 +46,17 @@ export function Appearance({
   const look = preferences.appearance
   const change = (patch: Partial<Look>) =>
     save({ ...preferences, appearance: { ...look, ...patch } })
-  const next = presets[(presets.indexOf(look.preset) + 1) % presets.length] ?? 'Classic'
+  const base: Partial<Look> = looks[look.preset]
+  const edited = Object.entries(base).some(([key, value]) => look[key as keyof Look] !== value)
+  const following = presets[(presets.indexOf(look.preset) + 1) % presets.length] ?? 'Classic'
+  // First back to the preset as it was, so that a change is undone with one press.
+  const next = edited ? look.preset : following
   return (
     <Overlay align="none" onBack={close}>
       <FocusScope
         {...focus}
-        className="absolute bottom-0 left-0 right-0 top-0 gap-6 bg-ps-bg px-[96px] py-[56px]"
+        className="absolute bottom-0 left-0 right-0 top-0 gap-5 px-[96px] pb-[30px] pt-[48px]"
+        style={{ backgroundGradient: pageGradient }}
       >
         <Text className="px-6 text-3xl font-light text-white">Appearance</Text>
         <SettingsList
@@ -47,28 +65,30 @@ export function Appearance({
               key: 'preset',
               autoFocus: true,
               title: 'Preset',
-              description: `${captions[look.preset]} Individual tab views take priority.`,
+              description: edited
+                ? `Based on ${look.preset}. Press to go back to it.`
+                : captions[look.preset],
               onPress: () => change({ preset: next, ...looks[next] }),
-              trailing: ({ focused }) => (
+              trailing: ({ focused }: { focused: boolean }) => (
                 <Text
                   className={focused ? 'text-base text-ps-on-selection' : 'text-base text-white'}
                 >
-                  {look.preset}
+                  {edited ? 'Custom' : look.preset}
                 </Text>
               ),
             },
             {
               key: 'delay',
-              title: 'Cinematic idle',
+              title: 'Cinema',
               description:
-                'Show the game artwork and clock after inactivity. Press any button to return.',
+                'Show only the picture of the game when no button is pressed for a while.',
               onPress: () =>
                 change({ idle: delays[(delays.indexOf(look.idle) + 1) % delays.length] ?? 0 }),
-              trailing: ({ focused }) => (
+              trailing: ({ focused }: { focused: boolean }) => (
                 <Text
                   className={focused ? 'text-base text-ps-on-selection' : 'text-base text-white'}
                 >
-                  {look.idle ? `${look.idle} seconds` : 'Off'}
+                  {waits(look.idle)}
                 </Text>
               ),
             },
@@ -77,17 +97,12 @@ export function Appearance({
               title,
               description,
               onPress: () => change({ [key]: !look[key] }),
-              trailing: <Switch focusable={false} checked={look[key]} />,
+              trailing: <Switch focusable={false} checked={look[key]} className="min-h-0 px-0" />,
             })),
-          ]}
+          ].map((item) => ({ ...item, className: 'h-[82px] min-h-0 py-0' }))}
         />
         <View className="flex-row justify-end">
-          <Controls
-            items={[
-              { button: 'cross', label: 'Change' },
-              { button: 'circle', label: 'Back' },
-            ]}
-          />
+          <Controls items={BASIC} />
         </View>
       </FocusScope>
     </Overlay>

@@ -1,4 +1,3 @@
-import * as native from '@prosperokit/native/client'
 import { type NativeHandle, Pressable, ScrollView, Text, View } from '@prosperokit/react'
 import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
@@ -7,8 +6,8 @@ import { Check } from 'lucide'
 import { type RefObject, useRef } from 'react'
 import { Avatar } from '@/components/shelf/avatar'
 import { BASIC, Controls } from '@/components/shelf/controls'
+import { askText } from '@/components/shelf/keyboard'
 import { Item } from '@/components/ui/item'
-import { toast } from '@/components/ui/toast'
 import { useSettings } from '@/lib/library'
 import { chosenName, PROFILE_NAME_LENGTH, type Profile } from '@/lib/profile'
 import { AVATARS, useConsoleProfile, useProfile } from '@/lib/use-profile'
@@ -28,25 +27,17 @@ function ProfilePage() {
   const drawn = AVATARS.some(({ id }) => id === settings.avatar)
 
   const askName = async () => {
-    try {
-      const typed = await native.ime.open({
-        title: 'Your name (leave empty for the one on this console)',
-        initial: profile.name,
-        maxLength: PROFILE_NAME_LENGTH,
-      })
-      if (typed !== null) update({ profileName: chosenName(typed, own) })
-    } catch (e) {
-      toast({
-        title: 'No keyboard',
-        description: e instanceof Error ? e.message : String(e),
-        variant: 'destructive',
-      })
-    }
+    const typed = await askText({
+      title: 'Your name (leave empty for the one on this console)',
+      initial: profile.name,
+      maxLength: PROFILE_NAME_LENGTH,
+    })
+    if (typed !== null) update({ profileName: chosenName(typed, own) })
   }
 
   return (
-    <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <Text className="px-6 text-3xl font-light text-ps-text">Local profile</Text>
+    <View className="flex-1 gap-8 px-[96px] pb-[30px] pt-[48px]">
+      <Text className="px-6 text-3xl font-light text-ps-text">Your profile</Text>
       <ScrollView className="flex-1" contentContainerStyle={{ gap: 40, paddingBottom: 24 }}>
         <View className="flex-row items-center gap-10 px-6 pt-2">
           <Avatar profile={profile} size={192} />
@@ -59,7 +50,7 @@ function ProfilePage() {
               {profile.name}
             </Text>
             <Text className="text-base text-ps-text-muted">
-              Your name and avatar only change in this app.
+              What you change here is only used in this app.
             </Text>
           </View>
         </View>
@@ -68,24 +59,25 @@ function ProfilePage() {
           title="Name"
           description={
             settings.profileName && own
-              ? `“${own.name}” on this console`
-              : 'Call yourself what you like'
+              ? `“${own.name}” on this console.`
+              : 'Call yourself what you like.'
           }
+          className="h-[82px] min-h-0 py-0"
           autoFocus
           nextFocusDown={current}
           onPress={askName}
           trailing={({ focused }) => (
             <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
-              {settings.profileName ? 'Your own' : 'From this console'}
+              {profile.name}
             </Text>
           )}
         />
         <View className="gap-6">
           <Text className="px-6 text-lg font-light text-ps-text">Avatar</Text>
-          <View className="flex-row flex-wrap gap-[21px] px-6">
+          <View className="flex-row justify-between px-6">
             <Choice
               testID="avatar-console"
-              label="From this console"
+              label="This console"
               profile={{ name: profile.name, avatar: own?.avatar }}
               chosen={!drawn}
               handle={drawn ? undefined : current}
@@ -128,7 +120,7 @@ function Choice({ testID, label, profile, chosen, handle, onPress }: ChoiceProps
       testID={testID}
       ref={handle}
       onPress={onPress}
-      className="w-[168px] items-center gap-4 pt-2 transition-all duration-150 focus:scale-[1.05] active:scale-[0.98]"
+      className="w-[152px] items-center gap-4 pt-2 transition-all duration-150 focus:scale-[1.05] active:scale-[0.98]"
     >
       {({ focused }) => (
         <>
@@ -148,7 +140,7 @@ function Choice({ testID, label, profile, chosen, handle, onPress }: ChoiceProps
           </View>
           <Text
             numberOfLines={1}
-            className={cn('text-xs', focused || chosen ? 'text-ps-text' : 'text-ps-text-muted')}
+            className={cn('text-sm', focused || chosen ? 'text-ps-text' : 'text-ps-text-muted')}
           >
             {label}
           </Text>

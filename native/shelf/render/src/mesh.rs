@@ -40,7 +40,6 @@ pub struct Slab {
     pub bevel: f32,
 }
 
-const CORNER_STEPS: usize = 5;
 const BEVEL_STEPS: usize = 3;
 
 pub fn slab(s: Slab) -> Mesh {
@@ -56,8 +55,10 @@ pub fn slab(s: Slab) -> Mesh {
     for (cx, cy, r, a0) in corners {
         let r = r.max(s.bevel + 0.01);
         let (ox, oy) = (cx - r * cx.signum(), cy - r * cy.signum());
-        for i in 0..=CORNER_STEPS {
-            let a = a0 + FRAC_PI_2 * i as f32 / CORNER_STEPS as f32;
+        // A wide corner takes more straight pieces before it looks round.
+        let steps = (r.ceil() as usize).clamp(5, 14);
+        for i in 0..=steps {
+            let a = a0 + FRAC_PI_2 * i as f32 / steps as f32;
             let (sin, cos) = a.sin_cos();
             outline.push((ox + r * cos, oy + r * sin, cos, sin));
         }
@@ -137,6 +138,15 @@ mod tests {
         assert!((max(|v| v.p.y) - 85.5).abs() < 1e-3);
         assert!((max(|v| v.p.z) - 7.0).abs() < 1e-3);
         assert!((max(|v| -v.p.z) - 7.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_wide_corner_has_more_pieces() {
+        let pieces = |r: f32| {
+            let m = slab(Slab { w: 118.0, h: 118.0, z0: -3.5, z1: 3.5, r_spine: r, r_open: r, bevel: 0.8 });
+            m.tris.iter().filter(|(_, face)| *face == Face::Front).count()
+        };
+        assert!(pieces(15.0) > pieces(4.0) * 2);
     }
 
     #[test]

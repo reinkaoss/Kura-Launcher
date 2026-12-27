@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FACT_RULES } from './facts'
 import {
   buildGames,
   type Edits,
@@ -82,35 +83,10 @@ describe('games', () => {
     expect(cover({ PPSA01234: { cover: 'plain' } })).toBeUndefined()
   })
 
-  it('stands what comes with the console after the games, in its own order', () => {
-    const stock = [
-      { id: 'NPXS40047', name: 'PlayStation Store', icon: 'apps/store.png', starts: false },
-      { id: 'NPXS40074', name: 'Remote Play', icon: 'apps/remote.png', starts: true },
-      { id: 'NPXS40008', name: 'Settings', starts: false },
-    ]
-    const games = build({}, { stock })
-    expect(games.map((g) => g.id).slice(-3)).toEqual(['NPXS40047', 'NPXS40074', 'NPXS40008'])
-    expect(shelvesOf(games)).toEqual(['all', 'ps5', 'n64', 'media', 'app'])
-    expect(byId(games, 'NPXS40047')).toMatchObject({
-      system: 'app',
-      stock: true,
-      installed: false,
-      scan: false,
-      cover: 'apps/store.png',
-    })
-    expect(byId(games, 'NPXS40074').installed).toBe(true)
-    expect(byId(games, 'NPXS40008').cover, 'a printed title when nothing was drawn').toBeUndefined()
-    expect(byId(games, 'PPSA01234')).toMatchObject({ stock: false, installed: true })
-    expect(games.find((g) => g.title === 'Super Mario 64')?.installed).toBe(false)
-  })
-
-  it("lets a game that is really an app join the apps, behind the console's own", () => {
-    const stock = [{ id: 'NPXS40008', name: 'Settings', starts: false }]
-    const games = build({ PPSA01234: { system: 'app' } }, { stock })
-    expect(games.map((g) => g.id).slice(-2)).toEqual(['NPXS40008', 'PPSA01234'])
-    expect(byId(games, 'PPSA01234')).toMatchObject({ cover: 'http://icon', scan: false })
-    const hidden = build({ NPXS40008: { hidden: true } }, { stock })
-    expect(byId(hidden, 'NPXS40008').hidden).toBe(true)
+  it('stands a game that is really an app after the games, with its icon', () => {
+    const games = build({ PPSA01234: { system: 'app' } })
+    expect(games.at(-1)).toMatchObject({ id: 'PPSA01234', cover: 'http://icon', scan: false })
+    expect(shelvesOf(games)).toEqual(['all', 'n64', 'media', 'app'])
   })
 
   it('puts what is not a retail game under Media, as a tile after the games', () => {
@@ -126,16 +102,14 @@ describe('games', () => {
       system: systemOf('ITEM00001', 'ps4'),
       icon: 'http://brew',
     }
-    const stock = [{ id: 'NPXS40008', name: 'Settings', starts: false }]
     const games = buildGames({
       installed: [zelda, brew],
       listed,
-      stock,
       edits: {},
       art: () => undefined,
       found: { 'media-itemzflow': 'data://covers/never.png' },
     })
-    expect(games.map((g) => g.id).slice(-2)).toEqual(['ITEM00001', 'NPXS40008'])
+    expect(games.at(-1)?.id).toBe('ITEM00001')
     expect(byId(games, 'ITEM00001')).toMatchObject({
       system: 'media',
       installed: true,
@@ -156,7 +130,9 @@ describe('games', () => {
 
 describe('what was found out online', () => {
   const name = 'ps5-legend-of-zelda-ocarina-of-time'
-  const facts = { [name]: { system: 'switch2', about: null, story: null } } as const
+  const facts = {
+    [name]: { system: 'switch2', about: null, story: null, rules: FACT_RULES },
+  } as const
 
   it('asks about a package until it is known what is in it', () => {
     expect(byId(build(), 'PPSA01234').ask).toEqual({ name, system: 'ps5', title: zelda.name })
@@ -186,7 +162,7 @@ describe('what was found out online', () => {
   })
 
   it('uses a text from the internet only for a game without one of its own', () => {
-    const text = { system: null, about: 'Found.', story: 'Found online.' }
+    const text = { system: null, about: 'Found', story: 'Found online.', rules: FACT_RULES }
     const listed: Listed[] = [
       { name: 'Super Mario 64', system: 'n64' },
       { name: 'Patapon', system: 'psp' },
@@ -197,5 +173,34 @@ describe('what was found out online', () => {
     expect(byId(games, 'n64:super mario 64').about).toMatch(/Peach/)
     expect(byId(build({}, { installed: [], listed }), 'n64:super mario 64').ask).toBeUndefined()
     expect(byId(build({}, { installed: [], listed }), 'psp:patapon').ask).toBeDefined()
+  })
+
+  it('asks again about a game whose text was made by older rules', () => {
+    const listed: Listed[] = [{ system: 'psp', name: 'Patapon' }]
+    const old = { system: null, about: 'A 2007 game', story: null, rules: 1 }
+    const [game] = build({}, { installed: [], listed, facts: { 'psp-patapon': old } })
+    expect(game).toMatchObject({ about: 'A 2007 game.' })
+    expect(game?.ask).toBeDefined()
+  })
+
+  it('keeps the pictures of a game that is moved to another console', () => {
+    const heroes = {
+      'ps5-legend-of-zelda': {
+        file: 'data://wide.jpg',
+        logo: 'data://logo.png',
+        keyed: false,
+        sources: 1,
+      },
+    }
+    const packed: Installed = { titleId: 'PPSA00009', name: 'The Legend of Zelda', system: 'ps5' }
+    const more = { installed: [packed], listed: [], heroes }
+    const moved = { hero: 'data://wide.jpg', logo: 'data://logo.png', titled: false }
+    expect(build({ PPSA00009: { system: 'nes' } }, more)[0]).toMatchObject(moved)
+    const own = { file: 'data://nes.jpg', logo: null, keyed: false, sources: 7, titled: true }
+    const both = { ...more, heroes: { ...heroes, 'nes-legend-of-zelda': own } }
+    expect(build({ PPSA00009: { system: 'nes' } }, both)[0]).toMatchObject({
+      hero: 'data://nes.jpg',
+      titled: true,
+    })
   })
 })

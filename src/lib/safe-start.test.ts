@@ -1,5 +1,5 @@
 import { act, installMockBridge, renderNative } from '@prosperokit/testing'
-import { createElement } from 'react'
+import { createElement, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const server = {
@@ -16,8 +16,13 @@ let starting: boolean
 let close = () => {}
 let hooks: typeof import('./safe-start')
 
+let use: 'shelf' | 'pictures' = 'shelf'
+let again = () => {}
+
 function Screen() {
-  allowed = hooks.useSafeStart(true, crashed)
+  const [, draw] = useState(0)
+  again = () => draw((n) => n + 1)
+  allowed = hooks.useSafeStart(use, crashed)
   starting = hooks.useStarting()
   return null
 }
@@ -36,6 +41,7 @@ describe('useSafeStart', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    use = 'shelf'
     server.beginStart.mockImplementation(async () => ({ crashed: false }))
     server.endStart.mockImplementation(async () => {})
   })
@@ -98,6 +104,27 @@ describe('useSafeStart', () => {
     expect(told).toEqual(['marked'])
     await wait(2000)
     expect(told).toEqual(['marked', 'proven'])
+  })
+
+  it('guards a tab that opens without the shelf, and then the shelf by itself', async () => {
+    use = 'pictures'
+    await open()
+    await wait()
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 1])
+    // The marker of the one must not be taken for a crash of the other.
+    use = 'shelf'
+    act(again)
+    await wait(1000)
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([false, 1])
+    await wait(1100)
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 2])
+    await wait(2100)
+    expect([server.endStart.mock.calls.length, starting]).toEqual([2, false])
+    // The shelf looks at pictures too.
+    use = 'pictures'
+    act(again)
+    await wait()
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 2])
   })
 
   it('leaves no marker in the preview, which is closed all the time', async () => {

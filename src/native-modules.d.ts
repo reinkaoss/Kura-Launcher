@@ -12,6 +12,26 @@ export interface ShelfGame {
   logo?: string
   /** Fills the screen behind the cases while this game is in focus. */
   hero?: string
+  /** The game's logo is part of that picture. */
+  titled?: boolean
+}
+
+/** A place in a picture, in parts of its size. */
+export interface Place {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** The part of a picture to show, and what else there is to know about it. */
+export interface Part extends Place {
+  /** Width over height of the whole picture. */
+  ratio: number
+  /** Where a logo has black lettering, which is lost on a dark page, and nothing else. */
+  black: Place[]
+  /** It has too much of that in between the rest of it. */
+  mixed: boolean
 }
 
 declare module '@prosperokit/native' {
@@ -33,6 +53,13 @@ declare module '@prosperokit/native' {
       motion(args: { reduced: boolean }): Promise<void>
       /** What the last moving frame took. */
       stats(): Promise<{ ms: number; threads: number }>
+      /** Must finish before the first `part`. */
+      ready(): Promise<void>
+      /**
+       * The part of a saved picture to show: of a logo where something is drawn; of a cover,
+       * for a sheet of this `shape` (width over height), what a case has of it.
+       */
+      part(args: { uri: string; shape?: number }): Promise<Part>
       /** Whoever is signed in, by the console's own number; `null` when it does not say. */
       user(): Promise<{ id: number | null }>
     }

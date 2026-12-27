@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { describeGame } from './descriptions'
-import type { Facts } from './facts'
+import { FACT_RULES, type Facts } from './facts'
 import type { Heroes } from './heroes'
-import { isTile, SYSTEM_IDS, type SystemId } from './systems'
-import { artName, compareTitles, displayTitle, titleKey } from './titles'
+import { isTile, SYSTEM_IDS, type SystemId, system } from './systems'
+import { artName, compareTitles, displayTitle, titleKey, withoutEdition } from './titles'
 
 /** A title installed on the console. */
 export const installedSchema = z.object({
@@ -53,17 +53,6 @@ export const savedEditsSchema: z.ZodType<Edits> = z.record(
     .catch({}),
 )
 
-/** Part of the console itself rather than a game: the Store, Settings and so on. */
-export interface Stock {
-  /** Title ID. */
-  id: string
-  name: string
-  /** The console's own icon once it has been read, a drawing until then. */
-  icon?: string
-  /** Can be started by title ID. */
-  starts: boolean
-}
-
 /** A game listed in `games.json`: part of the collection, installed or not. */
 export interface Listed {
   name: string
@@ -83,6 +72,8 @@ export interface Game {
   cover?: string
   /** The wide picture behind the cases while this game is in focus. */
   hero?: string
+  /** Whether that picture has the game's name in it, as Nintendo's have. */
+  titled?: boolean
   /** The game's name as its own artwork, shown in place of the plain title. */
   logo?: string
   icon?: string
@@ -94,9 +85,9 @@ export interface Game {
   ask?: { name: string; system: SystemId; title: string }
   /** Can be started on this console. */
   installed: boolean
-  /** Comes with the console. */
-  stock: boolean
   edited: boolean
+  /** The cover someone picked for it: the title alone, or a picture. */
+  chosen?: 'plain' | 'own'
   hidden: boolean
   detected: { title: string; system: SystemId }
 }
@@ -110,8 +101,6 @@ export type FindArt = (name: string) => string | undefined
 interface Sources {
   installed: Installed[]
   listed: Listed[]
-  /** In the order they stand, after the games. */
-  stock?: Stock[]
   edits: Edits
   art: FindArt
   /** Covers looked for online, by artwork name; `null` when there is none. */
@@ -120,11 +109,14 @@ interface Sources {
   facts?: Facts
 }
 
+const nintendo = (id: SystemId) => system(id).store === 'nintendo'
+/** Every line ends like a sentence, whoever wrote it. */
+const ended = (line: string) => (!line || /[.!?…]$/.test(line) ? line : `${line}.`)
+
 /** Everything that belongs on the shelf, hidden games included, in shelf order. */
 export function buildGames({
   installed,
   listed,
-  stock = [],
   edits,
   art,
   found = {},
@@ -135,17 +127,12 @@ export function buildGames({
   const list = new Map(listed.map((g) => [key(g.system, g.name), g]))
   const onConsole = new Set<string>()
 
-  const make = (
-    id: string,
-    name: string,
-    detected: SystemId,
-    have?: { icon?: string; starts: boolean; stock?: boolean },
-  ): Game => {
+  const make = (id: string, name: string, detected: SystemId, have?: { icon?: string }): Game => {
     const icon = have?.icon
     const edit = edits[id] ?? {}
     const title = edit.title ?? displayTitle(name)
     // The console calls every package its own, whatever game is in it.
-    const packed = have !== undefined && !have.stock && isBoxed(detected)
+    const packed = have !== undefined && isBoxed(detected)
     const auto = (packed ? facts[artName(detected, title)]?.system : undefined) ?? detected
     const listedAs = edit.system ?? detected
     const fact = facts[artName(listedAs, title)]
@@ -161,46 +148,65 @@ export function buildGames({
         ? (icon ?? bundled)
         : (bundled ?? found[file] ?? icon)
     // Also under its own name: a game that was renamed keeps its text.
-    const own = (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about
+    const own = (
+      list.get(key(system, title)) ??
+      list.get(key(detected, name)) ??
+      list.get(`${system}:${withoutEdition(titleKey(title))}`)
+    )?.about
     const known = tile ? undefined : (describeGame(title) ?? describeGame(name))
     const about = own ?? known?.about ?? fact?.about ?? ''
     const wanted = (packed && !edit.system) || (!tile && !own && !known)
+    // A game that is moved to another console keeps its pictures until there are others.
+    const here = heroes[file]
+    const before = heroes[artName(detected, title)]
+    const wide = art(`${file}-hero`)
+    const from = here?.file ? here : before
     return {
       id,
       title,
-      about,
-      story: own ?? known?.story ?? fact?.story ?? about,
+      about: ended(about),
+      story: own ?? known?.story ?? fact?.story ?? ended(about),
       ask:
-        fact || !wanted ? undefined : { name: artName(listedAs, title), system: listedAs, title },
+        fact?.rules === FACT_RULES || !wanted
+          ? undefined
+          : { name: artName(listedAs, title), system: listedAs, title },
       system,
       cover: cover ?? picture,
-      hero: art(`${file}-hero`) ?? heroes[file]?.file ?? undefined,
-      logo: heroes[file]?.logo ?? undefined,
+      hero: wide ?? from?.file ?? undefined,
+      // Not known of one that was saved long ago: then by whose shop was asked first.
+      titled:
+        !wide &&
+        Boolean(from?.file) &&
+        (from?.titled ?? nintendo(from === here ? system : detected)),
+      logo: here?.logo ?? before?.logo ?? undefined,
       icon,
       art: file,
       scan: !tile && !edit.cover && !bundled,
-      installed: have?.starts ?? false,
-      stock: have?.stock ?? false,
+      installed: have !== undefined,
       edited: Boolean(edit.system || edit.title || edit.cover),
+      chosen: edit.cover ? (edit.cover === 'plain' ? 'plain' : 'own') : undefined,
       hidden: edit.hidden ?? false,
       detected: { title: displayTitle(name), system: auto },
     }
   }
 
   const games = installed.map((g) => {
-    const game = make(g.titleId, g.name, g.system, { icon: g.icon, starts: true })
-    onConsole.add(key(game.system, game.title)).add(key(g.system, g.name))
+    const game = make(g.titleId, g.name, g.system, { icon: g.icon })
+    for (const [system, title] of [
+      [game.system, game.title],
+      [g.system, g.name],
+    ] as const) {
+      onConsole.add(key(system, title)).add(`${system}:${withoutEdition(titleKey(title))}`)
+    }
     return game
   })
   for (const [k, g] of list) {
     // An installed copy replaces the listed one.
     if (!onConsole.has(k)) games.push(make(k, g.name, g.system))
   }
-  for (const s of stock) games.push(make(s.id, s.name, 'app', { ...s, stock: true }))
-  // Games by title, then media, then the apps: the console's own first, as listed.
-  const place = new Map(stock.map((s, i) => [s.id, i]))
+  // Games by title, those that can be started first; then media, then the apps.
   const rank = (g: Game) =>
-    g.system === 'app' ? 2 + (place.get(g.id) ?? stock.length) : g.system === 'media' ? 1 : 0
+    g.system === 'app' ? 3 : g.system === 'media' ? 2 : g.installed ? 0 : 1
   return games.sort(
     (a, b) => rank(a) - rank(b) || compareTitles(a.title, b.title) || (a.id < b.id ? -1 : 1),
   )
@@ -224,3 +230,5 @@ export function mergeEdit(edits: Edits, game: Game, change: Edit): Edits {
   const { [game.id]: _, ...rest } = edits
   return Object.keys(kept).length ? { ...rest, [game.id]: kept } : rest
 }
+
+export const isTitled = (game: Game) => game.titled === true

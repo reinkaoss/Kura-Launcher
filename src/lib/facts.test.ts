@@ -21,7 +21,13 @@ describe('shorten', () => {
     )
   })
 
+  it('ends with a part of a sentence when that is most of the room', () => {
+    expect(shorten('A new land with new characters, new abilities and new foes.', 48)).toBe(
+      'A new land with new characters.',
+    )
+  })
+
   it('otherwise ends between two words', () => {
-    expect(shorten('A poker game, with jokers and more', 16)).toBe('A poker game…')
+    expect(shorten('A poker game with jokers and more', 16)).toBe('A poker game…')
   })
 })

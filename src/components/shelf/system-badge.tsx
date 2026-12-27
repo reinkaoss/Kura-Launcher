@@ -6,13 +6,67 @@ import { useArt } from './art'
 
 /** `small` stands in a list; the other beside a title. */
 const SIZES = {
-  normal: { height: 48, field: 56, wide: 128, tall: 26, side: 16 },
-  small: { height: 32, field: 40, wide: 84, tall: 17, side: 11 },
+  normal: { height: 48, wide: 128, tall: 26, side: 16, radius: 10 },
+  small: { height: 32, wide: 84, tall: 17, side: 11, radius: 7 },
 }
+/** For one long line of letters, which would be too low to read in the width of the others. */
+const LONG = { ratio: 6, normal: { wide: 176, side: 12 }, small: { wide: 98, side: 6 } }
 /** A logo that is nearly as high as it is wide needs more of the height to be read. */
 const SQUARE = 1.6
-/** For systems whose boxes have no strip in a colour of their own. */
-const PLAIN = { color: '#2b3242', ink: '#ffffff' }
+/** For systems whose boxes have no strip, or a black one that is lost on a dark page. */
+const PLAIN = { color: '#3a4358', ink: '#ffffff' }
+/** For logos in colours of their own. */
+const WHITE = { color: '#ffffff', ink: undefined }
+
+function badgeColours(band: { color: string; ink: string } | undefined) {
+  if (!band) return PLAIN
+  const lightest = Math.max(
+    ...[1, 3, 5].map((i) => Number.parseInt(band.color.slice(i, i + 2), 16)),
+  )
+  return lightest < 48 ? PLAIN : band
+}
+
+/** What has been looked up of a console's logo, if it can be shown. */
+export function useLogo(id: SystemId) {
+  const source = useSystemLogo(id)
+  const art = useArt(source)
+  const logo = source && !art.failed ? SYSTEM_LOGOS[id] : undefined
+  return { source, logo, events: art.events }
+}
+
+/** The part of a logo that is shown, this high, in `ink` when it is only an outline. */
+export function LogoMark({
+  id,
+  height,
+  widest,
+  ink,
+}: {
+  id: SystemId
+  height: number
+  widest: number
+  ink?: string
+}) {
+  const { source, logo, events } = useLogo(id)
+  if (!source || !logo) return null
+  const part = logo.part ?? 1
+  const shown = logo.ratio / part
+  const tall = Math.min(widest / shown, height)
+  const width = Math.round(tall * shown)
+  return (
+    <View className="overflow-hidden" style={{ width, height: Math.round(tall) }}>
+      <Image
+        source={source}
+        resizeMode="contain"
+        style={{
+          width,
+          height: Math.round(tall / part),
+          ...(ink && { tintColor: ink }),
+        }}
+        {...events}
+      />
+    </View>
+  )
+}
 
 /**
  * Which console a game is for: its logo in the colours of its boxes, in one size and
@@ -21,56 +75,49 @@ const PLAIN = { color: '#2b3242', ink: '#ffffff' }
 export function SystemBadge({ id, small = false }: { id: SystemId; small?: boolean }) {
   const size = SIZES[small ? 'small' : 'normal']
   const { short, case: box } = system(id)
-  const source = useSystemLogo(id)
-  const art = useArt(source)
-  const logo = source && !art.failed ? SYSTEM_LOGOS[id] : undefined
-  if (source && logo?.kind === 'field') {
-    const field = { width: Math.round(size.field * logo.ratio), height: size.field }
+  const { logo } = useLogo(id)
+  if (logo?.kind === 'field' && !logo.ground) {
     return (
       <View
         testID={`badge-${id}`}
         className="overflow-hidden"
-        style={{ ...field, borderRadius: Math.round(size.field * 0.16) }}
+        style={{ borderRadius: size.radius }}
       >
-        <Image source={source} resizeMode="contain" style={field} {...art.events} />
+        <LogoMark id={id} height={size.height} widest={size.height * logo.ratio} />
       </View>
     )
   }
-  const { color, ink } =
-    logo?.kind === 'colours' ? { color: '#ffffff', ink: '' } : (box.band ?? PLAIN)
-  // The part of the logo that is shown, and the size that this fits in at.
-  const part = logo?.part ?? 1
-  const shown = logo ? logo.ratio / part : 1
-  const height = Math.min(size.wide / shown, shown < SQUARE ? size.tall * 1.45 : size.tall)
+  const { color, ink } = logo?.ground
+    ? { color: logo.ground, ink: undefined }
+    : logo?.kind === 'colours'
+      ? WHITE
+      : badgeColours(box.band)
+  const shown = logo ? logo.ratio / (logo.part ?? 1) : 1
+  const { wide, side } = shown > LONG.ratio ? LONG[small ? 'small' : 'normal'] : size
   return (
     <View
       testID={`badge-${id}`}
       className="items-center justify-center"
       style={{
         height: size.height,
-        paddingHorizontal: size.side,
-        borderRadius: small ? 7 : 10,
+        paddingHorizontal: side,
+        borderRadius: size.radius,
         backgroundColor: color,
+        // Some are white, and so is a row in focus.
+        borderWidth: 1,
+        borderColor: '#00000033',
       }}
     >
-      {source && logo ? (
-        <View
-          className="overflow-hidden"
-          style={{ width: Math.round(height * shown), height: Math.round(height) }}
-        >
-          <Image
-            source={source}
-            resizeMode="contain"
-            style={{
-              width: Math.round(height * shown),
-              height: Math.round(height / part),
-              ...(ink && { tintColor: ink }),
-            }}
-            {...art.events}
-          />
-        </View>
+      {logo ? (
+        <LogoMark
+          id={id}
+          height={shown < SQUARE ? size.tall * 1.45 : size.tall}
+          widest={wide}
+          ink={ink}
+        />
       ) : (
         <Text
+          numberOfLines={1}
           className={small ? 'text-xs font-bold' : 'text-base font-bold'}
           style={{ color: ink }}
         >

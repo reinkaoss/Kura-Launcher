@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use pk_platform::{HttpRequest, LogLevel, Services};
 use shelf_render::backdrop::Backdrop;
-use shelf_render::format::CaseSpec;
-use shelf_render::print::{Inputs, accent, compose};
+use shelf_render::format::{CaseSpec, Kind};
+use shelf_render::print::{Inputs, accent, best_part, compose};
 use shelf_render::raster::Renderer;
 use shelf_render::shade::Art;
 use shelf_render::sprite::draw;
 use shelf_render::stage::{Sprites, Stage};
-use shelf_render::texture::{Bitmap, Texture, encode};
+use shelf_render::texture::{Bitmap, Black, Texture, encode};
 
 /// Where the UI bundle lives; matches how the engine resolves `<Image source>`.
 const BUNDLE: &str = "app0://www/";
@@ -40,6 +40,8 @@ pub struct Game {
     pub logo: Option<String>,
     /// The wide picture behind the cases while this game is in focus.
     pub hero: Option<String>,
+    /// The game's logo is part of that picture.
+    pub titled: bool,
 }
 
 impl Game {
@@ -55,7 +57,7 @@ impl Game {
     pub fn backdrop_key(&self) -> u64 {
         let mut h = DefaultHasher::new();
         match (&self.hero, &self.cover) {
-            (Some(hero), _) => ("hero", hero).hash(&mut h),
+            (Some(hero), _) => ("hero", hero, self.titled).hash(&mut h),
             (None, Some(cover)) => ("cover", cover, boxed(&self.spec)).hash(&mut h),
             // Only the colours of the system are left.
             (None, None) => format!("{:?}{:?}", self.spec.band_color, self.spec.plastic).hash(&mut h),
@@ -64,9 +66,9 @@ impl Game {
     }
 }
 
-/// Not a built-in app, whose square tile has neither a label nor a band.
+/// Not an app, whose square tile is a carton with neither a label nor a band.
 fn boxed(spec: &CaseSpec) -> bool {
-    !spec.label.is_empty() || spec.band > 0.0
+    spec.kind == Kind::Keep || !spec.label.is_empty() || spec.band > 0.0
 }
 
 /// Finished work, by the key of what was asked for.
@@ -273,7 +275,7 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
 /// whether that is final: what could not be read may be there another time.
 pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> (Backdrop, bool) {
     if let Some(hero) = load(g, &g.hero, services, hush) {
-        return (Backdrop::picture(w, h, &hero), true);
+        return (Backdrop::picture(w, h, &hero, g.titled), true);
     }
     let cover = load(g, &g.cover, services, hush);
     let whole = g.hero.is_none() && (cover.is_some() || !g.cover.as_deref().is_some_and(is_service));
@@ -327,6 +329,36 @@ pub fn make(
 
 fn is_service(uri: &str) -> bool {
     uri.starts_with("http://") || uri.starts_with("https://")
+}
+
+/// What `part` finds out about a picture. Places are left, top, width and height, in parts
+/// of its size.
+pub struct Part {
+    /// Width over height of all of it.
+    pub ratio: f32,
+    /// What to show of it.
+    pub place: [f32; 4],
+    pub black: Black,
+}
+
+/// The part of a saved picture to show: of a logo where something is drawn, and where it has
+/// black lettering; of a cover what is printed on a case with a sheet of this `shape` (width
+/// over height).
+pub fn part(uri: &str, shape: Option<f32>, services: &Services) -> Result<Part, String> {
+    // It is waited for, so nothing is fetched.
+    if is_service(uri) {
+        return Err("only pictures that were saved".into());
+    }
+    let art = Bitmap::decode(&read(uri, services, &Hush::default())?)?;
+    let (w, h) = (art.w as f32, art.h as f32);
+    let (place, black) = match shape.filter(|s| *s > 0.0) {
+        Some(shape) => {
+            let (left, top, wide, tall) = best_part(&art, shape);
+            ([left / w, top / h, wide / w, tall / h], Black::default())
+        }
+        None => (art.drawn(), art.black()),
+    };
+    Ok(Part { ratio: w / h, place, black })
 }
 
 /// A picture that cannot be read is only logged: the case still gets a printed title.
@@ -394,7 +426,7 @@ mod tests {
     #[test]
     fn the_picture_behind_is_painted_again_when_something_better_arrives() {
         let spec = CaseSpec {
-            kind: shelf_render::format::Kind::Keep,
+            kind: Kind::Keep,
             w: 135.0,
             h: 170.0,
             d: 14.0,
@@ -413,8 +445,10 @@ mod tests {
             ink: Default::default(),
             label: "PS5".into(),
         };
-        let tile = CaseSpec { band: 0.0, label: String::new(), ..spec.clone() };
-        assert!(boxed(&spec) && !boxed(&tile));
+        // The plain case of a game for no known system.
+        let plain = CaseSpec { band: 0.0, label: String::new(), ..spec.clone() };
+        let tile = CaseSpec { kind: Kind::Carton, ..plain.clone() };
+        assert!(boxed(&spec) && boxed(&plain) && !boxed(&tile));
         let game = |spec: &CaseSpec, cover: Option<&str>, hero: Option<&str>| Game {
             id: "a".into(),
             spec: Arc::new(spec.clone()),
@@ -422,6 +456,7 @@ mod tests {
             cover: cover.map(String::from),
             logo: None,
             hero: hero.map(String::from),
+            titled: false,
         };
         let keys = [
             game(&spec, None, None),
@@ -432,6 +467,22 @@ mod tests {
         ]
         .map(|g| g.backdrop_key());
         assert_eq!(HashSet::from(keys).len(), 4);
+    }
+
+    #[test]
+    fn a_part_comes_with_the_shape_of_the_whole_picture() {
+        let console = test_services();
+        console.fs.put("data://wide.png", include_bytes!("../../../branding/background.png"));
+        let ask = |uri: &str, shape| part(uri, shape, &console.services);
+        let whole = ask("data://wide.png", None).unwrap();
+        assert_eq!(whole.place, [0.0, 0.0, 1.0, 1.0]);
+        let cut = ask("data://wide.png", Some(1.0)).unwrap();
+        assert_eq!(cut.ratio, whole.ratio);
+        // A square of it, or a little more that is squeezed.
+        let shape = cut.ratio * cut.place[2] / cut.place[3];
+        assert!((1.0..1.1).contains(&shape), "{shape}");
+        assert!(ask("data://none.png", None).is_err());
+        assert!(ask("http://127.0.0.1/icon", None).is_err());
     }
 
     #[test]

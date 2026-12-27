@@ -1,7 +1,7 @@
-import { Image, Text, View } from '@prosperokit/react'
-import type { Game } from '@/lib/games'
-import { isTile, system } from '@/lib/systems'
-import { useArt } from './art'
+import { Image, View } from '@prosperokit/react'
+import { type Game, isTitled } from '@/lib/games'
+import { isTile, printColours, system } from '@/lib/systems'
+import { Front } from './cover'
 
 // The same numbers as the 3D shelf, so that changing from one to the other moves nothing.
 // They are kept here on purpose: this file must work when the 3D shelf does not.
@@ -14,8 +14,9 @@ const GAP = 44
 /** Pixels a millimetre: in focus and on the shelf. */
 const LARGE = 3.07
 const SMALL = 2.35
-/** How much of a case not in focus is shown. */
-const DIMMED = 0.8
+/** The middle of a case that is held up beside a panel. */
+const HELD = { x: 600, y: 605 }
+const DIM = 'rgba(0,0,0,0.3)'
 /** Millimetres: the hinge side, the opening side, and corners no system gives. */
 const SPINE = 4.5
 const EDGE = 1.6
@@ -32,39 +33,55 @@ export interface FlatPlace {
   scale: number
 }
 
+const place = (game: Game, focus: boolean, left: number): FlatPlace => {
+  const scale = focus ? LARGE : SMALL
+  const { w, h } = system(game.system).case
+  const [width, height] = [Math.round(w * scale), Math.round(h * scale)]
+  return { game, focus, left, top: FLOOR - height, width, height, scale }
+}
+
 /**
  * Where each case stands: the one in focus first, the games after it to its
- * right until the screen is full. `lifted` leaves the case in focus alone.
+ * right until the screen is full.
  */
-export function flatPlaces(games: Game[], index: number, lifted: boolean): FlatPlace[] {
+export function flatPlaces(games: Game[], index: number): FlatPlace[] {
   const places: FlatPlace[] = []
   if (!Number.isInteger(index) || index < 0) return places
   let left = LEFT
   for (let i = index; i < games.length && left < SCREEN.width; i++) {
     const game = games[i]
     if (!game) break
-    const focus = i === index
-    const scale = focus ? LARGE : SMALL
-    const { w, h } = system(game.system).case
-    const width = Math.round(w * scale)
-    const height = Math.round(h * scale)
-    places.push({ game, focus, left, top: FLOOR - height, width, height, scale })
-    if (lifted) break
-    left += width + GAP
+    const next = place(game, i === index, left)
+    places.push(next)
+    left += next.width + GAP
   }
   return places
 }
 
+/** All that is drawn: also the case before it, which stands partly off the screen. */
+function drawn(games: Game[], index: number, lifted: boolean): FlatPlace[] {
+  const places = flatPlaces(games, index)
+  const [first] = places
+  if (!first) return places
+  if (lifted) {
+    const { width, height } = first
+    const at = { left: HELD.x - Math.round(width / 2), top: HELD.y - Math.round(height / 2) }
+    return [{ ...first, ...at }]
+  }
+  const before = games[index - 1]
+  if (!before) return places
+  const { width } = place(before, false, 0)
+  return [place(before, false, LEFT - GAP - width), ...places]
+}
+
 function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
-  const shape = system(game.system).case
+  const box = system(game.system).case
   const tile = isTile(game.system)
-  const { failed, events } = useArt(game.cover)
-  const radius = Math.round((shape.radius ?? CORNER) * scale)
+  const radius = Math.round((box.radius ?? CORNER) * scale)
   // A tile is all front: no hinge and no opening.
   const spine = tile ? 0 : Math.round(SPINE * scale)
   const edge = tile ? 0 : Math.round(EDGE * scale)
   const front = { width: width - spine - edge, height }
-  const print = Math.round(9 * scale)
   return (
     <View
       testID={focus ? 'flat-focus' : undefined}
@@ -74,9 +91,8 @@ function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
         top,
         width,
         height,
-        opacity: focus ? 1 : DIMMED,
         borderRadius: radius,
-        backgroundColor: shape.plastic,
+        backgroundColor: box.plastic,
         shadowColor: '#000000',
         shadowOffset: { width: Math.round(4 * scale), height: Math.round(6 * scale) },
         shadowOpacity: 0.55,
@@ -110,38 +126,14 @@ function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
             />
           </View>
         )}
-        {game.cover && !failed ? (
-          <Image
-            key={game.cover}
-            source={game.cover}
-            resizeMode="cover"
-            style={front}
-            {...events}
-          />
-        ) : (
-          // Darkened, so that white can be read on the palest plastic too.
-          <View
-            style={{
-              ...front,
-              justifyContent: 'center',
-              padding: Math.round(8 * scale),
-              backgroundColor: 'rgba(0,0,0,0.5)',
-            }}
-          >
-            <Text
-              numberOfLines={4}
-              style={{
-                color: '#ffffff',
-                fontSize: print,
-                lineHeight: Math.round(print * 1.2),
-                fontWeight: 'bold',
-              }}
-            >
-              {game.title}
-            </Text>
-          </View>
-        )}
+        <Front game={game} {...front} frame={tile ? 0 : SPINE + EDGE} />
         {tile ? null : <View style={{ width: edge, height, backgroundColor: 'rgba(0,0,0,0.3)' }} />}
+        {focus ? null : (
+          // Not in focus. Seen through, the picture behind it would show.
+          <View
+            style={{ position: 'absolute', left: 0, top: 0, width, height, backgroundColor: DIM }}
+          />
+        )}
       </View>
     </View>
   )
@@ -161,21 +153,64 @@ export function FlatShelf({
   index: number
   lifted: boolean
 }) {
-  const hero = games[index]?.hero
+  const game = games[index]
+  const hero = game?.hero
+  // A logo in the picture itself is all but gone behind the one beside the cases. The
+  // characters to the left of it stay as they are.
+  const side: [Stop, Stop] =
+    game && isTitled(game)
+      ? [
+          [0.36, '#070e1b00'],
+          [0.54, '#070e1bf7'],
+        ]
+      : [
+          [0.34, '#070e1b00'],
+          [0.61, '#070e1b99'],
+        ]
   return (
     <View testID="flat-shelf" style={{ position: 'absolute', left: 0, top: 0, ...SCREEN }}>
       {hero ? (
-        <Image
-          key={hero}
-          source={hero}
-          resizeMode="cover"
-          style={{ ...SCREEN, opacity: 0.35 }}
-          testID="flat-hero"
+        <>
+          <Image
+            key={hero}
+            source={hero}
+            resizeMode="cover"
+            style={{ ...SCREEN, opacity: 0.9 }}
+            testID="flat-hero"
+          />
+          <Shade angle={180} from={[0, '#070e1bb3']} to={[0.24, '#070e1b00']} />
+          <Shade angle={90} from={side[0]} to={side[1]} />
+          <Shade angle={180} from={[0.36, '#070e1b00']} to={[1, '#070e1bcc']} />
+        </>
+      ) : game ? (
+        // The colour of its box, as far as a page may have one.
+        <Shade
+          angle={180}
+          from={[0, `${printColours(game.system).top}80`]}
+          to={[0.8, '#070e1b00']}
         />
       ) : null}
-      {flatPlaces(games, index, lifted).map((place) => (
-        <FlatCase key={place.game.id} {...place} />
+      {drawn(games, index, lifted).map((p) => (
+        <FlatCase key={p.game.id} {...p} />
       ))}
     </View>
+  )
+}
+
+type Stop = [offset: number, color: string]
+
+/** Darkens a side of the picture, so that what stands there can be read. */
+function Shade({ angle, from, to }: { angle: number; from: Stop; to: Stop }) {
+  const stops = [from, to].map(([offset, color]) => ({ offset, color }))
+  return (
+    <View
+      style={{
+        ...SCREEN,
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        backgroundGradient: { angle, stops },
+      }}
+    />
   )
 }

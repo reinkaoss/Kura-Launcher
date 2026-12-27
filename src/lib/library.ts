@@ -8,15 +8,14 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from '@/components/ui/toast'
-import { fetchAppIcons } from '@/server/apps'
 import { fetchInstalled } from '@/server/console'
 import { fetchHero, fetchScan } from '@/server/covers'
 import { fetchFacts } from '@/server/facts'
 import { fetchLogo } from '@/server/logos'
 import { writeEdits, writeSettings } from '@/server/settings'
 import { readShelf, type Shelf } from '@/server/shelf'
-import { STOCK_APPS } from './apps'
-import { findAppArt, findArt, LISTED } from './collection'
+import { findArt, LISTED } from './collection'
+import { FACT_RULES } from './facts'
 import { buildGames, type Edit, type Edits, type Game, mergeEdit } from './games'
 import { isSettled } from './heroes'
 import { useLookUps } from './look-ups'
@@ -61,8 +60,13 @@ function useOverdue(done: boolean): boolean {
   return overdue
 }
 
-function notSaved(error: Error) {
-  toast({ title: 'Not saved', description: error.message, variant: 'destructive' })
+export function notSaved(error: Error) {
+  console.error('save:', error)
+  toast({
+    title: 'Your change was not saved',
+    description: 'Check that the console has free space, then try again.',
+    variant: 'destructive',
+  })
 }
 
 /** Whether artwork may be looked for: on a console only while it is switched on. */
@@ -82,14 +86,17 @@ export function useSettings() {
     onError: notSaved,
   })
   const update = useCallback(
-    /** Resolves once it is saved, or could not be, which is told on screen. */
-    async (patch: Partial<Settings>): Promise<void> => {
+    /** Whether it is saved. When it could not be, that is told on screen. */
+    async (patch: Partial<Settings>): Promise<boolean> => {
       if (!client.getQueryData(SHELF.queryKey)) {
         const error = await saved(client).then(
           () => null,
           (e: Error) => e,
         )
-        if (error) return notSaved(error)
+        if (error) {
+          notSaved(error)
+          return false
+        }
       }
       // The server goes by the file, so look-ups may start only once it says so.
       if (patch.onlineArt) {
@@ -99,7 +106,7 @@ export function useSettings() {
           () => false,
         )
         if (done) change(client, (old) => ({ settings: { ...old.settings, ...patch } }))
-        return
+        return done
       }
       change(client, ({ settings, heroes }) => ({
         settings: { ...settings, ...patch },
@@ -111,7 +118,10 @@ export function useSettings() {
         }),
       }))
       const { settings } = await saved(client)
-      await mutateAsync(settings).catch(() => {})
+      return mutateAsync(settings).then(
+        () => true,
+        () => false,
+      )
     },
     [client, mutateAsync],
   )
@@ -119,14 +129,13 @@ export function useSettings() {
 }
 
 /**
- * Asks the console what is installed and for its own icons, once each time the
- * app is started, and only when the shelf is open: either may take seconds.
+ * Asks the console what is installed, once each time the app is started, and only when
+ * the shelf is open: it may take seconds. `ask` does so again.
  */
-function useConsole(showApps: boolean) {
+function useConsole() {
   const client = useQueryClient()
-  const { platform } = useAppInfo()
   const { data: shelf } = useQuery(SHELF)
-  const list = useQuery({
+  const { data, isFetched, isFetching, refetch } = useQuery({
     queryKey: ['console', 'games'],
     enabled: shelf !== undefined,
     gcTime: Number.POSITIVE_INFINITY,
@@ -140,58 +149,40 @@ function useConsole(showApps: boolean) {
       return (await saved(client)).installed.length ? 'saved' : 'nowhere'
     },
   })
-  useQuery({
-    queryKey: ['console', 'icons'],
-    enabled: list.isFetched && showApps && platform === 'ps5',
-    gcTime: Number.POSITIVE_INFINITY,
-    queryFn: async () => {
-      await startProven()
-      const icons = await fetchAppIcons()
-      change(client, () => ({ icons }))
-      return true
-    },
-  })
-  return { from: list.data, asked: list.isFetched }
+  const ask = useCallback(() => void refetch(), [refetch])
+  return { from: data, asked: isFetched, asking: isFetching, ask }
 }
 
 /** The games on the shelf, and the one way to change them. */
 export function useLibrary() {
   const client = useQueryClient()
   const { settings, update } = useSettings()
-  const { showCollection, showHidden, showApps } = settings
+  const { showCollection, showHidden } = settings
   const { data: shelf, isFetched } = useQuery(SHELF)
-  const { from, asked } = useConsole(showApps)
+  const { from, asked, asking, ask } = useConsole()
   // With no list from last time, the console's answer is worth a short wait.
   const complete = isFetched && (asked || !shelf || shelf.installed.length > 0)
   const overdue = useOverdue(complete)
   const ready = complete || overdue
 
-  const { installed, icons, edits, found, heroes, facts, outdated } = shelf ?? {}
+  const { installed, edits, found, heroes, facts, outdated } = shelf ?? {}
   const sources = useMemo(
     () => ({
       installed: installed ?? [],
       listed: LISTED,
-      stock: showApps
-        ? STOCK_APPS.map(({ id, name, art, starts }) => ({
-            id,
-            name,
-            starts,
-            icon: icons?.[id] ?? findAppArt(art),
-          }))
-        : [],
       edits: edits ?? {},
       art: findArt,
       found,
       heroes,
       facts,
     }),
-    [installed, icons, edits, found, heroes, facts, showApps],
+    [installed, edits, found, heroes, facts],
   )
   const games = useMemo(
     () =>
       ready
         ? buildGames(sources).filter(
-            (g) => (showCollection || g.installed || g.stock) && (showHidden || !g.hidden),
+            (g) => (showCollection || g.installed) && (showHidden || !g.hidden),
           )
         : [],
     [ready, sources, showCollection, showHidden],
@@ -222,6 +213,9 @@ export function useLibrary() {
     (game: Game, id: SystemId): Game =>
       buildGames({
         ...sources,
+        // Only this one is wanted, and it is asked for at every step through the list.
+        installed: sources.installed.filter((g) => g.titleId === game.id),
+        listed: game.installed ? [] : sources.listed,
         edits: mergeEdit(sources.edits, game, { system: id }),
       }).find((g) => g.id === game.id) ?? game,
     [sources],
@@ -247,7 +241,9 @@ export function useLibrary() {
       const { name, system, title } = next.ask
       lookUps.run(`about ${name}`, async () => {
         const fact = await fetchFacts({ data: { system, title } })
-        change(client, ({ facts }) => ({ facts: { ...facts, [name]: fact } }))
+        // Asked just now, so never again before the app is started anew.
+        const now = { ...fact, rules: FACT_RULES }
+        change(client, ({ facts }) => ({ facts: { ...facts, [name]: now } }))
       })
       return
     }
@@ -263,7 +259,7 @@ export function useLibrary() {
 
   useSystemLogos(games, online && asked && !starting)
 
-  return { games, ready, from, settings, update, edit, preview }
+  return { games, ready, from, asking, askAgain: ask, settings, update, edit, preview }
 }
 
 /** Between two console logos, and after one too many: Wikimedia counts them. */
@@ -346,7 +342,9 @@ export function useHeroes(games: readonly Game[], key: string) {
     const timer = setTimeout(
       () => {
         lookUps.run(art, async () => {
-          const found = await fetchHero({ data: { system, title, key } })
+          const ahead = games.map((g) => g.title)
+          const { later, ...found } = await fetchHero({ data: { system, title, key, ahead } })
+          if (later) lookUps.delay(art)
           change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
         })
       },

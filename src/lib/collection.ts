@@ -21,16 +21,3 @@ const art = new Map(
 )
 
 export const findArt: FindArt = (name) => art.get(name)
-
-// Drawn for this project. On a console its own icons take their place.
-const drawings = import.meta.glob<string>('../apps/*.png', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-})
-const apps = new Map(
-  Object.entries(drawings).map(([path, url]) => [path.replace(/^.*\/|\.png$/g, ''), url]),
-)
-
-/** The drawing for one of `STOCK_APPS`, by its `art`. */
-export const findAppArt: FindArt = (name) => apps.get(name)

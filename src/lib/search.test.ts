@@ -17,7 +17,6 @@ const games = buildGames({
     ...list('switch', 'Super Mario Odyssey', 'Splatoon 2'),
     ...list('switch2', 'Mario Kart World', 'The Legend of Zelda: Breath of the Wild'),
   ],
-  stock: [{ id: 'NPXS40008', name: 'Settings', starts: false }],
   edits: {},
   art: () => undefined,
 })

@@ -1,10 +1,44 @@
-import { Text, View } from '@prosperokit/react'
+import { type ScrollPayload, Text, View } from '@prosperokit/react'
+import type { ReactNode } from 'react'
 import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
-import { Cover, CoverTitle, stance, standing } from './cover'
+import { cn } from '@/lib/utils'
+import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
 import { Figures } from './figures'
 import { dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
+
+/** What a cover may take, and what is between two of them: across they fill the page. */
+const CELLS = {
+  Gallery: { width: 230, height: 290, across: 19, down: 28 },
+  Compact: { width: 156, height: 197, across: 18, down: 36 },
+}
+/** The height of a cover's title, and what is above it. */
+const TITLE = 48 + 14
+const ROW = { height: 96, gap: 8 }
+
+/** As high as the highest box on the tab, so that a tab with only low ones has no holes. */
+function cellHeight(layout: keyof typeof CELLS, games: Game[]) {
+  const { width, height } = CELLS[layout]
+  return Math.max(...games.map((game) => boxSize(game.system, width, height).height))
+}
+
+/** How far a list is scrolled, from 0 to 1. */
+export const scrolled = ({ y, contentH, viewportH }: ScrollPayload) =>
+  y / Math.max(1, contentH - viewportH)
+
+/** Where the rows on the screen are among all of them: `at` from 0 to 1, and which part is `shown`. */
+export function ScrollBar({ height, at, shown }: { height: number; at: number; shown: number }) {
+  const thumb = Math.max(48, Math.round(height * shown))
+  return (
+    <View className="w-[4px] rounded-full bg-white/20" style={{ height }}>
+      <View
+        className="absolute w-[4px] rounded-full bg-white"
+        style={{ top: Math.round((height - thumb) * at), height: thumb }}
+      />
+    </View>
+  )
+}
 
 export function LibraryView({
   games,
@@ -13,115 +47,155 @@ export function LibraryView({
   index,
   layout,
   focused,
+  note,
+  absent,
 }: {
   games: Game[]
   showStats: boolean
   description: boolean
   index: number
-  layout: Layout
+  layout: Exclude<Layout, 'Shelf'>
   focused: boolean
+  /** What there is to say of the game in focus, such as that it is not installed. */
+  note: string
+  /** Whether games that are not installed say so: on a computer none of them is. */
+  absent: boolean
 }) {
   const game = games[index]
   if (!game) return null
   const { columns, rows } = dimensions[layout]
   const start = windowStart(layout, index, games.length)
-  const compact = layout === 'Compact'
-  const list = layout === 'List'
-  const width = compact ? 150 : 238
-  const gap = compact ? 25 : 60
   const visible = games.slice(start, start + columns * rows)
+  const all = Math.ceil(games.length / columns)
+  const bar = (height: number) =>
+    all > rows ? (
+      <ScrollBar height={height} at={start / columns / (all - rows)} shown={rows / all} />
+    ) : null
   return (
     <View className="flex-1 px-[96px] pt-3">
-      <View className="h-[88px] flex-row items-center gap-5">
+      {/* At the right: sorting and filtering has the left. */}
+      <View className="h-[88px] flex-row items-center justify-end gap-5">
+        {note ? <Text className="text-base text-white/80">{note}</Text> : null}
         <SystemBadge id={game.system} />
-        <Text numberOfLines={1} className="flex-1 text-2xl font-light text-white">
+        <Text numberOfLines={1} className="max-w-[900px] text-2xl font-light text-white">
           {game.title}
         </Text>
-        <Text className="text-base text-ps-text-muted">{layout}</Text>
-        <Text className="text-base text-white">
+        <Text className="ml-3 text-base text-white/80">
           {index + 1} / {games.length}
         </Text>
       </View>
-      <View className="flex-1 flex-row gap-12 pt-5">
-        {list ? (
-          <>
-            <View className="w-[950px] gap-2">
-              {visible.map((item, i) => {
-                const selected = start + i === index && focused
-                return (
-                  <View
-                    key={item.id}
-                    className={
-                      selected
-                        ? 'h-[96px] flex-row items-center gap-6 rounded-lg bg-white px-5'
-                        : 'h-[96px] flex-row items-center gap-6 rounded-lg bg-ps-surface px-5'
-                    }
-                  >
-                    <Cover game={item} width={58} height={76} />
-                    <Text
-                      numberOfLines={1}
-                      className={
-                        selected
-                          ? 'flex-1 text-lg text-ps-on-selection'
-                          : 'flex-1 text-lg text-white'
-                      }
-                    >
-                      {item.title}
+      {layout === 'List' ? (
+        <View className="flex-1 flex-row pt-5">
+          <View className="w-[950px]" style={{ gap: ROW.gap }}>
+            {visible.map((item, i) => {
+              const selected = start + i === index && focused
+              const ink = selected ? 'text-ps-on-selection' : 'text-white'
+              return (
+                <View
+                  key={item.id}
+                  className={cn(
+                    'flex-row items-center gap-6 rounded-lg px-5',
+                    selected ? 'bg-white' : 'bg-ps-surface',
+                  )}
+                  style={{ height: ROW.height }}
+                >
+                  <Cover game={item} width={58} height={76} />
+                  <Text numberOfLines={1} className={cn('flex-1 text-lg', ink)}>
+                    {item.title}
+                  </Text>
+                  {absent && !item.installed ? (
+                    <Text className={cn('text-sm', selected ? ink : 'text-white/70')}>
+                      Not installed
                     </Text>
+                  ) : null}
+                  <View className="w-[112px] items-center">
                     <SystemBadge id={item.system} small />
                   </View>
-                )
-              })}
-            </View>
-            <View className="flex-1 items-center justify-center gap-6 pb-8">
-              <Cover game={game} width={350} height={450} />
-              {description && game.about ? (
-                <Lines width={640} size={20} className="text-center text-white">
+                </View>
+              )
+            })}
+          </View>
+          <View className="w-[60px] items-center">
+            {bar(rows * (ROW.height + ROW.gap) - ROW.gap)}
+          </View>
+          <View className="flex-1 items-center gap-6">
+            <Cover game={game} width={400} height={500} at="floor" raised />
+            {description ? (
+              // Two lines high for every game, so that the figures below stay where they are.
+              <View className="h-[64px]">
+                <Lines width={640} size={24} className="text-center text-white">
                   {game.about}
                 </Lines>
-              ) : null}
-              {showStats ? <Figures game={game} /> : null}
-            </View>
-          </>
-        ) : (
-          <View className="flex-1" style={{ gap: compact ? 27 : 28 }}>
-            {Array.from({ length: Math.ceil(visible.length / columns) }, (_, row) => (
-              <View key={visible[row * columns]?.id} className="flex-row" style={{ gap }}>
-                {visible.slice(row * columns, (row + 1) * columns).map((item) => {
-                  const active = item.id === game.id
-                  return (
-                    <View
-                      key={item.id}
-                      className={stance(standing(active, focused))}
-                      style={{ width, gap: 14 }}
-                    >
-                      <Cover
-                        game={item}
-                        width={width}
-                        height={compact ? 200 : 292}
-                        at="floor"
-                        raised={active && focused}
-                      />
-                      {compact ? null : <CoverTitle width={width}>{item.title}</CoverTitle>}
-                    </View>
-                  )
-                })}
               </View>
-            ))}
+            ) : null}
+            {showStats ? <Figures game={game} /> : null}
           </View>
-        )}
-        {games.length > columns * rows ? (
-          <View className="absolute right-[-36px] top-5 h-[700px] w-[4px] rounded-full bg-white/20">
-            <View
-              className="absolute w-[4px] rounded-full bg-white"
-              style={{
-                top: (700 * start) / columns / Math.ceil(games.length / columns),
-                height: (700 * rows) / Math.ceil(games.length / columns),
-              }}
-            />
+        </View>
+      ) : (
+        <Grid
+          games={visible}
+          height={cellHeight(layout, games)}
+          columns={columns}
+          layout={layout}
+          current={game}
+          focused={focused}
+          bar={bar}
+        />
+      )}
+    </View>
+  )
+}
+
+function Grid({
+  games,
+  height,
+  columns,
+  layout,
+  current,
+  focused,
+  bar,
+}: {
+  games: Game[]
+  /** The room for a cover, the same in every row of the tab. */
+  height: number
+  columns: number
+  layout: keyof typeof CELLS
+  current: Game
+  focused: boolean
+  bar: (height: number) => ReactNode
+}) {
+  const { width, across, down } = CELLS[layout]
+  const titled = layout === 'Gallery'
+  const row = height + (titled ? TITLE : 0)
+  const rows = dimensions[layout].rows
+  return (
+    <View className="flex-1 pt-5">
+      <View style={{ gap: down }}>
+        {Array.from({ length: Math.ceil(games.length / columns) }, (_, i) => (
+          <View key={games[i * columns]?.id} className="flex-row" style={{ gap: across }}>
+            {games.slice(i * columns, (i + 1) * columns).map((item) => {
+              const active = item.id === current.id
+              return (
+                <View
+                  key={item.id}
+                  className={stance(standing(active, focused))}
+                  style={{ width, gap: 14 }}
+                >
+                  <Cover
+                    game={item}
+                    width={width}
+                    height={height}
+                    at="floor"
+                    raised={active && focused}
+                  />
+                  {titled ? <CoverTitle width={width}>{item.title}</CoverTitle> : null}
+                </View>
+              )
+            })}
           </View>
-        ) : null}
+        ))}
       </View>
+      <View className="absolute right-[-40px] top-5">{bar(rows * (row + down) - down)}</View>
     </View>
   )
 }

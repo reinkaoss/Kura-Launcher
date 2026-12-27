@@ -1,4 +1,3 @@
-import * as native from '@prosperokit/native/client'
 import {
   type NativeHandle,
   Pressable,
@@ -10,13 +9,16 @@ import {
 import { createFileRoute } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
-import { Cover } from '@/components/shelf/cover'
+import { boxSize, Cover } from '@/components/shelf/cover'
 import { createCollection, lastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
+import { askText } from '@/components/shelf/keyboard'
 import {
+  countOf,
   cycleSort,
   cycleView,
   defaults,
   dimensions,
+  emptyText,
   gamesForTab,
   homeTabs,
   type Layout,
@@ -24,6 +26,8 @@ import {
   orderedTabs,
   removeCollection,
   type TabId as ShelfId,
+  type Sort,
+  sortFor,
   sortLabels,
   tabNames,
   viewFor,
@@ -55,8 +59,13 @@ function TabsPage() {
   const [reset, setReset] = useState(false)
   const group = preferences.collections.find((c) => c.id === selected)
   const [deleting, setDeleting] = useState<string>()
-  usePadButton('l2', () => {
-    if (!onReset) void createCollection(preferences, save)
+  usePadButton('l2', async () => {
+    if (onReset) return
+    const id = await createCollection(preferences, save)
+    if (!id) return
+    // A new row takes the focus when it is the current one. It is at the end.
+    setCurrent(id)
+    list.current?.scrollTo?.({ y: tabs.length * PITCH, animated: true })
   })
   usePadButton('r2', () => {
     if (!group || onReset) return
@@ -65,12 +74,12 @@ function TabsPage() {
       return
     }
     setDeleting(undefined)
-    save(removeCollection(preferences, group.id))
+    if (!save(removeCollection(preferences, group.id))) return
     setCurrent('all')
-    toast('Collection removed. Your games are unchanged.')
+    toast({ title: `${group.name} is deleted`, description: 'Its games are still on your shelf.' })
   })
   usePadButton(
-    'options',
+    'touchpad',
     () => !onReset && selected !== 'recent' && save(cycleSort(preferences, selected)),
   )
   // The focus stays on the tab, but the list does not scroll along by itself.
@@ -95,51 +104,63 @@ function TabsPage() {
   })
 
   const askName = async (id: ShelfId) => {
-    try {
-      const typed = await native.ime.open({
-        title: group
-          ? 'Rename collection'
-          : `Name of the “${defaultShelfName(id)}” tab (leave empty for the normal name)`,
-        initial: shelfName(id, names),
-        maxLength: NAME_LENGTH,
-      })
-      if (typed === null) return
-      if (group) {
-        const name = typed.trim()
-        if (!name) return
-        if (
-          preferences.collections.some(
-            (c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase(),
-          )
-        )
-          return toast('Name already in use.')
-        save({
-          ...preferences,
-          collections: preferences.collections.map((c) => (c.id === id ? { ...c, name } : c)),
-        })
-      } else update({ tabNames: renameShelf(settings.tabNames, id, typed) })
-    } catch (e) {
-      toast({
-        title: 'No keyboard',
-        description: e instanceof Error ? e.message : String(e),
-        variant: 'destructive',
-      })
+    const typed = await askText({
+      title: group
+        ? 'Name of the collection'
+        : `Name of the “${defaultShelfName(id)}” tab (leave empty for the normal name)`,
+      initial: shelfName(id, names),
+      maxLength: NAME_LENGTH,
+    })
+    if (typed === null) return
+    if (!group) {
+      update({ tabNames: renameShelf(settings.tabNames, id, typed) })
+      return
     }
+    const name = typed.trim()
+    if (!name) return
+    const taken = (c: { id: string; name: string }) =>
+      c.id !== id && c.name.toLowerCase() === name.toLowerCase()
+    if (preferences.collections.some(taken)) {
+      toast(`You already have a collection called ${name}.`)
+      return
+    }
+    save({
+      ...preferences,
+      collections: preferences.collections.map((c) => (c.id === id ? { ...c, name } : c)),
+    })
   }
 
+  const restore = async () => {
+    const cleared = { order: defaults.order, hidden: [], views: {}, sorting: {} }
+    if (!save({ ...preferences, ...cleared })) return
+    setReset(false)
+    if (await update({ tabNames: {} })) toast('The default tabs are restored.')
+  }
+
+  const status =
+    deleting === selected
+      ? 'Press again to delete this collection. Its games stay on your shelf.'
+      : selected === 'all'
+        ? 'This tab is always shown.'
+        : hidden
+          ? 'This tab is hidden from the home screen.'
+          : undefined
+
   return (
-    <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <View className="gap-2">
+    <View className="flex-1 gap-6 px-[96px] pb-[30px] pt-[48px]">
+      <View className="gap-2 px-6">
         <Text className="text-3xl font-light text-white">Customise tabs</Text>
         <Text className="text-base text-ps-text-muted">
-          Select a tab to rename it. Add games from Options → Collections.
+          Select a tab to rename it. To add a game to a collection, press Options on the game.
         </Text>
       </View>
       <View className="flex-1 flex-row gap-[96px]">
         <ScrollView
           ref={list}
           className="w-[830px]"
-          contentContainerStyle={{ gap: 8, paddingBottom: 24 }}
+          // Whole rows only, wherever it is scrolled to.
+          style={{ height: 9 * PITCH - 8, flexGrow: 0 }}
+          contentContainerStyle={{ gap: 8 }}
         >
           {tabs.map((id, i) => (
             <Pressable
@@ -191,69 +212,65 @@ function TabsPage() {
               setOnReset(false)
               setReset(false)
             }}
-            onPress={() => {
-              if (!reset) {
-                setReset(true)
-                return
-              }
-              const cleared = { order: defaults.order, hidden: [], views: {}, sorting: {} }
-              if (!save({ ...preferences, ...cleared })) return
-              void update({ tabNames: {} })
-              setReset(false)
-              toast('Tab names, order, visibility, sorting and views restored.')
-            }}
+            onPress={() => (reset ? void restore() : setReset(true))}
             className="h-[74px] justify-center rounded-lg px-6 focus:bg-ps-selection"
           >
             {({ focused }) => (
-              <Text
-                className={
-                  focused ? 'text-base text-ps-on-selection' : 'text-base text-ps-text-muted'
-                }
-              >
-                {reset ? 'Press again to restore all tab defaults' : 'Restore default tabs'}
+              <Text className={focused ? 'text-lg text-ps-on-selection' : 'text-lg text-white/80'}>
+                {reset ? 'Press again to restore default tabs' : 'Restore default tabs'}
               </Text>
             )}
           </Pressable>
         </ScrollView>
-        <View className="flex-1 gap-6 pt-4">
-          <Text numberOfLines={1} className="text-xl font-light text-white">
-            {shelfName(selected, names)} · {examples.length}
-            {!group && names[selected] ? `   (${defaultShelfName(selected)})` : ''}
-          </Text>
-          <Preview games={examples} layout={layout} />
-          <Text className="text-2xl font-light text-white">
-            {layout} ·{' '}
-            {selected === 'recent'
-              ? 'Most recent first'
-              : sortLabels[preferences.sorting[selected] ?? 'Default']}
-          </Text>
-          <Text className="text-base text-ps-text-muted">{descriptions[layout]}</Text>
-          <Text className="text-sm text-ps-text-muted">
-            {deleting === selected
-              ? 'Press remove again to delete this collection. Games will be kept.'
-              : selected === 'all'
-                ? 'This tab is always visible.'
-                : hidden
-                  ? 'Hidden from the home screen.'
-                  : 'Visible on the home screen.'}
-          </Text>
-        </View>
+        {onReset ? (
+          <View className="flex-1 gap-4 pt-4">
+            <Text className="text-2xl font-light text-white">Restore default tabs</Text>
+            <Text className="text-base text-white/80">
+              Every tab goes back to its original name, position, view and sorting, and hidden tabs
+              are shown again. Your collections keep their names and games.
+            </Text>
+          </View>
+        ) : (
+          <View className="flex-1 gap-6 pt-4">
+            <View className="flex-row items-baseline gap-5">
+              <Text numberOfLines={1} className="max-w-[560px] text-2xl font-light text-white">
+                {shelfName(selected, names)}
+              </Text>
+              <Text className="text-base text-white/80">{countOf(examples)}</Text>
+            </View>
+            <Preview games={examples} layout={layout} empty={emptyText(selected).title} />
+            <View className="gap-2">
+              <Text className="text-xl font-light text-white">{layout} view</Text>
+              <Text className="text-base text-white/80">{descriptions[layout]}</Text>
+              <Text className="text-base text-white/80">
+                {selected === 'recent'
+                  ? 'The game played last comes first.'
+                  : `Sorted by ${sorted(sortFor(preferences, selected))}.`}
+              </Text>
+            </View>
+            {status ? <Text className="text-base font-normal text-white">{status}</Text> : null}
+          </View>
+        )}
       </View>
       <View className="flex-row justify-end">
         <Controls
           items={
             onReset
               ? [
-                  { button: 'cross', label: reset ? 'Confirm' : 'Restore defaults' },
+                  { button: 'cross', label: reset ? 'Confirm' : 'Restore' },
                   { button: 'circle', label: 'Back' },
                 ]
               : [
-                  { button: 'l1', label: 'Move left' },
-                  { button: 'r1', label: 'Move right' },
+                  { button: 'l1', label: 'Move up' },
+                  { button: 'r1', label: 'Move down' },
                   { button: 'square', label: 'Change view' },
-                  ...(selected === 'recent' ? [] : [{ button: 'options' as const, label: 'Sort' }]),
+                  ...(selected === 'recent'
+                    ? []
+                    : [{ button: 'touchpad' as const, label: 'Sort' }]),
                   { button: 'l2', label: 'New collection' },
-                  ...(group ? [{ button: 'r2' as const, label: 'Remove' }] : []),
+                  ...(group
+                    ? [{ button: 'r2' as const, label: deleting ? 'Confirm' : 'Delete' }]
+                    : []),
                   ...(selected === 'all'
                     ? []
                     : [{ button: 'triangle' as const, label: hidden ? 'Show' : 'Hide' }]),
@@ -267,23 +284,31 @@ function TabsPage() {
   )
 }
 
+/** The name of an order, inside a sentence. */
+const sorted = (sort: Sort) =>
+  sort === 'Rating'
+    ? 'your rating'
+    : sortLabels[sort].charAt(0).toLowerCase() + sortLabels[sort].slice(1)
+
 const descriptions: Record<Layout, string> = {
-  Shelf: 'Browse one row of cases over the artwork for the selected game.',
-  Gallery: 'Six large covers per row, with titles underneath.',
-  Compact: 'Ten covers per row. See up to 30 games at once.',
-  List: 'Scroll through titles with cover art and play history alongside.',
+  Shelf: 'One row of cases, over the artwork of the selected game.',
+  Gallery: 'Seven large covers in a row, with their titles.',
+  Compact: 'Ten covers in a row, up to 30 games at once.',
+  List: 'The titles below each other, with the cover beside them.',
 }
 
-function Preview({ games, layout }: { games: Game[]; layout: Layout }) {
+function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empty: string }) {
   const shelf = layout === 'Shelf'
   const list = layout === 'List'
   const { columns, rows } = dimensions[layout]
-  const width = shelf ? 120 : list ? 36 : layout === 'Gallery' ? 102 : 57
-  const count = shelf ? 4 : list ? 5 : columns * rows
+  const gap = shelf ? 16 : layout === 'Gallery' ? 12 : 10
+  // As many as there are on the home screen, over the width of the panel.
+  const width = shelf ? 118 : list ? 36 : Math.floor((730 - (columns - 1) * gap) / columns)
+  const count = shelf ? 5 : list ? 5 : columns * rows
   return (
     <View className="h-[400px] justify-center gap-4 overflow-hidden rounded-xl bg-ps-surface px-9">
       {games.length === 0 ? (
-        <Text className="text-base text-ps-text-muted">No games on this tab yet.</Text>
+        <Text className="text-center text-base text-white/80">{empty}</Text>
       ) : null}
       {list ? (
         games.slice(0, count).map((game) => (
@@ -295,12 +320,13 @@ function Preview({ games, layout }: { games: Game[]; layout: Layout }) {
           </View>
         ))
       ) : (
-        <View className="flex-row flex-wrap items-end gap-4">
+        <View className="flex-row flex-wrap items-end" style={{ gap }}>
           {games.slice(0, count).map((game, i) => {
             const w = shelf && i === 0 ? 192 : width
-            return (
-              <Cover key={game.id} game={game} width={w} height={Math.round(w * 1.31)} at="floor" />
-            )
+            const room = { width: w, height: Math.round(w * 1.26) }
+            // On a shelf each case takes its own width, so that the gaps between them are alike.
+            const place = shelf ? boxSize(game.system, room.width, room.height) : room
+            return <Cover key={game.id} game={game} {...place} at="floor" />
           })}
         </View>
       )}

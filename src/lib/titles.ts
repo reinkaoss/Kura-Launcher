@@ -15,6 +15,9 @@ export function archiveTitle(title: string): string {
   return [first, ...rest].join(' - ').replace(/[&*/:`<>?\\|"]/g, '_')
 }
 
+/** How the names of most files in those archives end, the most wanted first. */
+export const REGIONS = [' (USA)', ' (Europe)', ' (USA, Europe)', ' (World)', ' (Japan)', '']
+
 /** Two spellings of one title give the same key. */
 export function titleKey(title: string): string {
   return displayTitle(title)
@@ -106,6 +109,12 @@ export function titleLines(title: string, width: number, size: number, most = 2)
   if (lines.length > most) {
     // The rest goes on the last line, which the text itself then cuts short.
     return [...lines.slice(0, most - 1), lines.slice(most - 1).join(' ')]
+  }
+  // After a colon is where a title breaks best, if both parts then fit.
+  const colon = words.findIndex((word, i) => word.endsWith(':') && i < words.length - 1) + 1
+  if (colon && lines.length > 1) {
+    const [name, rest] = [words.slice(0, colon).join(' '), words.slice(colon).join(' ')]
+    if (Math.max(textWidth(name, size), textWidth(rest, size)) <= width) return [name, rest]
   }
   let best = lines
   for (let room = width - size; best.length > 1 && room > width / 2; room -= size) {

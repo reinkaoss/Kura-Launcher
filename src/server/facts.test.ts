@@ -36,6 +36,7 @@ vi.mock('@tanstack/react-start', () => ({
 
 const { resetSources } = await import('./covers')
 const { fetchFacts, savedFacts } = await import('./facts')
+const { FACT_RULES } = await import('../lib/facts')
 
 const nintendo = (...docs: [title: string, on: string[], publisher?: string][]) =>
   web.set('searching.nintendo', {
@@ -152,11 +153,35 @@ describe('facts', () => {
     })
     expect(await about('Patapon', 'psp')).toEqual({
       system: null,
-      about: 'A 2007 rhythm game',
+      about: 'A 2007 rhythm game.',
       story: 'Patapon is a 2007 rhythm game developed by Pyramid. It has drums. (Wikipedia)',
+      rules: FACT_RULES,
     })
     // An older game is not looked for on Steam, which may sell a remake.
     expect(asked).toEqual(['en.wikipedia.org'])
+  })
+
+  it('prefers what one does in a game to a line that only names its kind', async () => {
+    const page = (extract: string) => ({
+      query: {
+        pages: {
+          1: {
+            title: 'Gravity Rush',
+            extract,
+            pageprops: { 'wikibase-shortdesc': '2012 video game' },
+          },
+        },
+      },
+    })
+    web.set(
+      'wikipedia',
+      page(
+        'Gravity Rush, known in Japan as Gravity Daze, is a 2012 action-adventure video game developed by Japan Studio. A remaster for players of the PlayStation 4 was released in 2015. In Gravity Rush, players control Kat, who can change how gravity affects them.',
+      ),
+    )
+    expect(await fetchFacts({ data: { system: 'vita', title: 'Gravity Rush' } })).toMatchObject({
+      about: 'Players control Kat, who can change how gravity affects them.',
+    })
   })
 
   it('looks for no text when the app has its own', async () => {

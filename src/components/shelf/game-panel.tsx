@@ -1,4 +1,3 @@
-import * as native from '@prosperokit/native/client'
 import { FocusScope, type NativeHandle, ScrollView, Text, View } from '@prosperokit/react'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { useQuery } from '@tanstack/react-query'
@@ -15,8 +14,8 @@ import {
   Play,
   RotateCcw,
 } from 'lucide'
-import { type RefObject, useEffect, useRef, useState } from 'react'
-import { MenuRow, MenuSeparator } from '@/components/ui/dropdown-menu'
+import { Children, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import { MenuRow } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
@@ -24,9 +23,12 @@ import { type CoverChoice, saveCover, searchCovers } from '@/server/covers'
 import { BASIC, Controls } from './controls'
 import { CoverGrid } from './cover-grid'
 import { createCollection } from './home'
+import { askText } from './keyboard'
 import { toggleMember } from './layout'
 import { useLayout } from './layout-store'
+import { ScrollBar, scrolled } from './library-view'
 import { Lines } from './lines'
+import { SystemBadge } from './system-badge'
 
 type Page = 'collections' | 'menu' | 'system' | 'cover'
 
@@ -49,8 +51,43 @@ interface GamePanelProps {
   onPreview: (id: SystemId | null) => void
 }
 
+/** What went wrong while looking for covers, as far as it can be helped. */
 function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  console.error('covers:', error)
+  const text = error instanceof Error ? error.message : ''
+  return text.includes('key')
+    ? 'SteamGridDB did not accept your key. You can enter it again in Settings.'
+    : 'Covers could not be loaded. Check the internet connection.'
+}
+
+/** The panel on the right that Options and Sort open. The hints stand where the page has them. */
+export const PANEL =
+  'absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-ps-bg-elevated px-10 pb-[30px] pt-[48px]'
+
+/** The height of a row, and how many of them fit below a title of two lines. */
+const ROW = 72
+const MOST_ROWS = 10
+
+/**
+ * A list of rows in the panel. It is as high as a number of whole ones, so that no name is cut
+ * in half at its ends, and a bar beside them says when there are more.
+ */
+export function PanelList({ children }: { children: ReactNode }) {
+  const [at, setAt] = useState(0)
+  const count = Children.count(children)
+  const height = Math.min(count, MOST_ROWS) * ROW
+  return (
+    <View className="flex-1">
+      <ScrollView style={{ height, flexGrow: 0 }} onScroll={(e) => setAt(scrolled(e.nativeEvent))}>
+        {children}
+      </ScrollView>
+      {count > MOST_ROWS ? (
+        <View className="absolute right-[-22px] top-0">
+          <ScrollBar height={height} at={at} shown={MOST_ROWS / count} />
+        </View>
+      ) : null}
+    </View>
+  )
 }
 
 /** What the Options button opens: everything about one game, beside its case. */
@@ -71,27 +108,29 @@ export function GamePanel(props: GamePanelProps) {
 
   return (
     <Overlay dim={false} align="none" onBack={back} testID="game-panel">
-      <FocusScope
-        key={page}
-        {...focus}
-        className="absolute bottom-0 right-0 top-0 w-[720px] gap-8 bg-ps-bg-elevated px-10 py-[56px]"
-      >
+      <FocusScope key={page} {...focus} className={PANEL}>
         <View className="gap-2 px-5">
-          <Text className="text-base font-normal text-ps-text-muted">
-            {page === 'collections'
-              ? 'Collections'
-              : page === 'system'
-                ? 'Which system is this game from?'
-                : page === 'cover'
-                  ? 'Choose a cover'
-                  : system(game.system).name}
-          </Text>
+          <View className="h-[48px] flex-row items-center">
+            {page === 'menu' ? (
+              <SystemBadge id={game.system} />
+            ) : (
+              <Text className="text-base font-normal text-white/80">
+                {page === 'collections'
+                  ? 'Collections'
+                  : page === 'system'
+                    ? isTile(game.system)
+                      ? 'Where does this app belong?'
+                      : 'Which console is this game from?'
+                    : 'Choose a cover'}
+              </Text>
+            )}
+          </View>
           <Lines width={600} size={40} className="font-light text-ps-text">
             {game.title}
           </Lines>
         </View>
         {page === 'collections' ? (
-          <ScrollView className="flex-1">
+          <PanelList>
             <MenuRow
               icon={FolderPlus}
               autoFocus
@@ -104,15 +143,13 @@ export function GamePanel(props: GamePanelProps) {
                 key={c.id}
                 indicator="check"
                 checked={c.members.includes(game.id)}
-                onPress={() => {
-                  save(toggleMember(preferences, c.id, game.id))
-                  if (c.members.includes(game.id)) onClose()
-                }}
+                // Taken off the tab that is open now, the game goes, and this with it.
+                onPress={() => save(toggleMember(preferences, c.id, game.id))}
               >
                 {c.name}
               </MenuRow>
             ))}
-          </ScrollView>
+          </PanelList>
         ) : null}
         {page === 'menu' ? <Menu {...props} from={from} onPage={setPage} /> : null}
         {page === 'system' ? <Systems {...props} onDone={back} /> : null}
@@ -136,26 +173,32 @@ function Menu({
   onEdit,
   onPage,
 }: GamePanelProps & { from: Page; onPage: (page: Page) => void }) {
+  const kind = isTile(game.system) ? 'app' : 'game'
   const rename = async () => {
-    try {
-      const title = await native.ime.open({ title: 'Title', initial: game.title, maxLength: 120 })
-      if (title !== null) onEdit({ title: title.trim() || undefined })
-    } catch (e) {
-      toast({ title: 'No keyboard', description: message(e), variant: 'destructive' })
-    }
+    const title = await askText({
+      title: `Rename ${kind} (leave empty for its own name)`,
+      initial: game.title,
+      maxLength: 120,
+    })
+    if (title !== null) onEdit({ title: title.trim() || undefined })
   }
   return (
     <ScrollView className="flex-1">
       {canPlay ? (
         <>
           <MenuRow testID="menu-play" icon={Play} autoFocus={from === 'menu'} onPress={onPlay}>
-            {isTile(game.system) ? 'Open' : 'Play'}
+            {isTile(game.system) ? 'Open' : 'Play Game'}
           </MenuRow>
-          <MenuSeparator />
+          <View className="h-5" />
         </>
       ) : null}
-      <MenuRow icon={Info} onPress={onDetails}>
-        Game details
+      <MenuRow
+        testID="menu-details"
+        icon={Info}
+        autoFocus={from === 'menu' && !canPlay}
+        onPress={onDetails}
+      >
+        {kind === 'app' ? 'Details' : 'Game details'}
       </MenuRow>
       <MenuRow
         icon={FolderPlus}
@@ -167,11 +210,11 @@ function Menu({
       <MenuRow
         testID="menu-system"
         icon={Gamepad2}
-        autoFocus={from === 'system' || (from === 'menu' && !canPlay)}
+        autoFocus={from === 'system'}
         shortcut={system(game.system).short}
         onPress={() => onPage('system')}
       >
-        System
+        Console
       </MenuRow>
       <MenuRow testID="menu-title" icon={Pencil} onPress={rename}>
         Rename
@@ -187,13 +230,13 @@ function Menu({
       <MenuRow testID="menu-pin" icon={pinned ? PinOff : Pin} onPress={onPin}>
         {pinned ? 'Unpin from front' : 'Pin to front'}
       </MenuRow>
-      <MenuSeparator />
+      <View className="h-5" />
       <MenuRow
         testID="menu-hide"
         icon={game.hidden ? Eye : EyeOff}
         onPress={() => onEdit({ hidden: !game.hidden })}
       >
-        {game.hidden ? 'Show on the shelf' : 'Hide from the shelf'}
+        {game.hidden ? `Show this ${kind}` : `Hide this ${kind}`}
       </MenuRow>
       {game.edited ? (
         <MenuRow
@@ -217,8 +260,8 @@ function Systems({ game, onEdit, onPreview, onDone }: GamePanelProps & { onDone:
   // The case changes while previewing; the tick stays with the saved system.
   const [current] = useState(game.system)
   return (
-    <ScrollView className="flex-1">
-      {SYSTEM_IDS.map((id) => (
+    <PanelList>
+      {SYSTEM_IDS.filter((id) => id !== 'app' || id === current).map((id) => (
         <MenuRow
           key={id}
           testID={`system-${id}`}
@@ -236,10 +279,10 @@ function Systems({ game, onEdit, onPreview, onDone }: GamePanelProps & { onDone:
             onDone()
           }}
         >
-          {system(id).name}
+          {id === 'media' ? 'Media and homebrew' : system(id).name}
         </MenuRow>
       ))}
-    </ScrollView>
+    </PanelList>
   )
 }
 
@@ -257,6 +300,8 @@ function Covers({
       searchCovers({ data: { system: game.system, title: game.title, key: coverKey } }),
   })
   const [saving, setSaving] = useState<string>()
+  /** Whether one of the covers has the focus, and not a row above them. */
+  const [among, setAmong] = useState(false)
   // A cover that is still loading when the page is left is dropped: the shelf has moved on.
   const here = useRef(true)
   useEffect(() => {
@@ -277,20 +322,25 @@ function Covers({
     } catch (e) {
       if (!here.current) return
       setSaving(undefined)
-      toast({ title: 'Cover not saved', description: message(e), variant: 'destructive' })
+      console.error('cover:', e)
+      toast({
+        title: 'The cover was not saved',
+        description: 'Check the internet connection, then try again.',
+        variant: 'destructive',
+      })
     }
   }
 
   const note = !online
-    ? 'Settings → “Look for artwork online” is off, so there is nothing more to choose from.'
+    ? 'To choose from more covers, turn on “Look for artwork online” in Settings.'
     : search.isPending
       ? 'Looking for covers…'
       : search.error
-        ? `Covers could not be loaded. ${message(search.error)}`
+        ? message(search.error)
         : coverKey
           ? search.data.length
             ? undefined
-            : 'No covers found. Renaming the game to its full title often helps.'
+            : 'No covers found. Renaming it to its full title often helps.'
           : 'Add your SteamGridDB key in Settings to see more covers.'
 
   return (
@@ -298,7 +348,10 @@ function Covers({
       <View>
         <MenuRow
           testID="cover-auto"
-          autoFocus
+          autoFocus={game.chosen !== 'plain'}
+          indicator="check"
+          checked={game.chosen === undefined}
+          onFocus={() => setAmong(false)}
           onPress={() => {
             onEdit({ cover: undefined })
             onDone()
@@ -308,6 +361,10 @@ function Covers({
         </MenuRow>
         <MenuRow
           testID="cover-plain"
+          autoFocus={game.chosen === 'plain'}
+          indicator="check"
+          checked={game.chosen === 'plain'}
+          onFocus={() => setAmong(false)}
           onPress={() => {
             onEdit({ cover: 'plain' })
             onDone()
@@ -316,8 +373,17 @@ function Covers({
           Title only, no picture
         </MenuRow>
       </View>
-      {note ? <Text className="px-5 text-base text-ps-text-muted">{note}</Text> : null}
-      <CoverGrid choices={search.data ?? []} saving={saving} onChoose={choose} />
+      {game.chosen === 'own' ? (
+        <Text className="px-5 text-base text-white/80">You picked the cover it has now.</Text>
+      ) : null}
+      {note ? <Text className="px-5 text-base text-white/80">{note}</Text> : null}
+      <CoverGrid
+        choices={search.data ?? []}
+        saving={saving}
+        among={among}
+        onFocus={() => setAmong(true)}
+        onChoose={choose}
+      />
     </ScrollView>
   )
 }

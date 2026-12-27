@@ -137,7 +137,7 @@ fn main() {
         let hero = read(&file.with_file_name(format!("{name}-hero.jpg")));
         let t = Instant::now();
         let backdrop = match (given.as_ref().or(hero.as_ref()), &cover) {
-            (Some(wide), _) => Backdrop::picture(SIZE.0, SIZE.1, wide),
+            (Some(wide), _) => Backdrop::picture(SIZE.0, SIZE.1, wide, false),
             (None, Some(cover)) if !spec.label.is_empty() => Backdrop::blurred(SIZE.0, SIZE.1, cover),
             _ => Backdrop::tinted(SIZE.0, SIZE.1, p.accent),
         };

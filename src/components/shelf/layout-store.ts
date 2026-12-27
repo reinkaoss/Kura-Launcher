@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createServerFn } from '@tanstack/react-start'
 import { toast } from '@/components/ui/toast'
+import { notSaved } from '@/lib/library'
 import { readJson, writeJson } from '@/server/files'
 import { defaults, layoutSchema, type Preferences } from './layout'
 
@@ -25,13 +26,16 @@ export function useLayout() {
   const { mutate } = useMutation({
     mutationFn: (data: Preferences) => writeLayout({ data }),
     scope: { id: 'home-layout' },
-    onError: (error) =>
-      toast({ title: 'Layout not saved', description: error.message, variant: 'destructive' }),
+    onError: notSaved,
   })
   /** False when it cannot be saved, which is told on screen. */
   function save(next: Preferences): boolean {
     if (!isSuccess) {
-      toast('Layout preferences are still unavailable.')
+      toast({
+        title: 'Your change was not saved',
+        description: 'Your tabs and collections could not be read. Open this app again.',
+        variant: 'destructive',
+      })
       return false
     }
     client.setQueryData(key, next)

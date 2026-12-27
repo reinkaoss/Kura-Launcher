@@ -1,6 +1,6 @@
 import * as native from '@prosperokit/native/client'
 import type { ShelfGame } from '../native-modules'
-import type { Game } from './games'
+import { type Game, isTitled } from './games'
 import type { Logos } from './system-logos'
 import { system } from './systems'
 
@@ -21,6 +21,7 @@ export function toShelf(game: Game, logos: Logos = {}): ShelfGame {
     cover: game.cover,
     logo: isScan(game.cover) ? undefined : (logos[game.system] ?? undefined),
     hero: game.hero,
+    titled: isTitled(game),
   }
 }
 
@@ -89,7 +90,7 @@ export class Stage {
     }
   }
 
-  do<K extends Exclude<keyof Shelf, 'start' | 'present' | 'stats'>>(
+  do<K extends Exclude<keyof Shelf, 'start' | 'present' | 'stats' | 'user' | 'ready' | 'part'>>(
     name: K,
     args: Parameters<Shelf[K]>[0],
   ): void {

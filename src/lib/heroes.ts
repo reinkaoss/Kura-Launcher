@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** Raised when a source is added, so that old misses are asked again. */
-export const ART_SOURCES = 6
+export const ART_SOURCES = 7
 
 /** Wide pictures and logos looked for online, by artwork name. */
 export const heroesSchema = z.record(
@@ -11,6 +11,8 @@ export const heroesSchema = z.record(
     file: z.string().nullable(),
     /** The game's name as its box draws it; `null` when nobody has one. */
     logo: z.string().nullable().default(null),
+    /** Whether the wide picture has that name in it; left out when it was saved too long ago. */
+    titled: z.boolean().optional(),
     /** Whether SteamGridDB was asked too, which takes a key. */
     keyed: z.boolean(),
     /** `ART_SOURCES` when this was looked for; `0` when one of the sources was down. */

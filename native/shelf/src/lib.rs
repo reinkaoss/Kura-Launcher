@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 use pk_engine::Engine;
 use pk_engine::images::DecodedImage;
 use pk_js::{ModuleRegistry, NativeError};
+use pk_platform::Services;
 use pk_protocol::Value;
 use shelf_render::backdrop::Backdrop;
 
@@ -102,6 +103,40 @@ pub fn register(reg: &mut ModuleRegistry) {
             a.get_bool("reduced").unwrap_or(false),
         ))
     });
+
+    // Reading a picture takes too long for the thread that draws the interface, and only
+    // there can the services be had. So they are fetched first, by `ready`.
+    let services: Arc<OnceLock<Services>> = Arc::default();
+    let s = services.clone();
+    reg.add_main(
+        "shelf",
+        "ready",
+        Arc::new(move |host, _| {
+            s.get_or_init(|| host.services().clone());
+            Ok(Value::Null)
+        }),
+    );
+    reg.add_async(
+        "shelf",
+        "part",
+        Arc::new(move |args| {
+            let services = services
+                .get()
+                .ok_or_else(|| NativeError::new("ENOTREADY", "shelf.ready has not run"))?;
+            let uri = args.get_str("uri").unwrap_or_default();
+            let shape = args.get_f64("shape").map(|s| s as f32);
+            let part = covers::part(uri, shape, services).map_err(NativeError::invalid)?;
+            let place = |[left, top, width, height]: [f32; 4]| {
+                [("left", left), ("top", top), ("width", width), ("height", height)]
+                    .map(|(name, part)| (name, Value::from(part)))
+            };
+            Ok(Value::obj(place(part.place).into_iter().chain([
+                ("ratio", Value::from(part.ratio)),
+                ("black", Value::arr(part.black.places.into_iter().map(|p| Value::obj(place(p))))),
+                ("mixed", Value::Bool(part.black.mixed)),
+            ])))
+        }),
+    );
 
     let t = theatre;
     reg.add_sync(

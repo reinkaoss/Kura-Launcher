@@ -361,7 +361,8 @@ export const SYSTEMS = {
   other: {
     name: 'Other',
     short: 'Other',
-    case: { ...bluRay, plastic: '#24272e', label: 'Homebrew' },
+    // No console is known, so none is printed on it.
+    case: { ...bluRay, plastic: '#24272e', label: '' },
   },
 } as const satisfies Record<string, System>
 
@@ -386,4 +387,46 @@ export function findSystem(label: string): SystemId | undefined {
   return SYSTEM_IDS.find((id) =>
     [id, SYSTEMS[id].short, SYSTEMS[id].name].map(squash).includes(want),
   )
+}
+
+const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+const curved = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+/** The colour that a cover without a picture is printed on, as light as a white title allows. */
+const INK_ROOM = 0.16
+/** No darker than this, or it cannot be told from black. */
+const LEAST = 0.06
+
+/**
+ * The strip of a cover without a picture, which always names the system: the one of its
+ * boxes, or a plain one when they have none, or only a corner that the title would touch.
+ * As `with_strip` in `native/shelf/render/src/print.rs`.
+ */
+export function standInBand(id: SystemId): CaseShape['band'] {
+  const { band, label } = system(id).case
+  if (isTile(id) || !label) return undefined
+  if (!band) return { size: 18, color: '#f0f2f7', ink: '#16181d' }
+  return band.at === 'corner' ? { ...band, at: 'top', size: 18 } : band
+}
+
+/**
+ * What stands for a cover that nobody has a picture of: the more colourful of the strip
+ * and the plastic, light at the top and dark at the bottom. As `house_colour` and `plain`
+ * in `native/shelf/render/src/print.rs`, so that a game looks the same everywhere.
+ */
+export function printColours(id: SystemId): { top: string; bottom: string; rule: string } {
+  const { band, plastic } = system(id).case
+  const [a, b] = [band?.color ?? plastic, plastic].map((hex) =>
+    [1, 3, 5].map((i) => linear(Number.parseInt(hex.slice(i, i + 2), 16) / 255)),
+  ) as [number[], number[]]
+  const chroma = (c: number[]) => Math.max(...c) - Math.min(...c)
+  const base = chroma(a) >= chroma(b) ? a : b
+  const light = (c: number[]) => 0.2126 * (c[0] ?? 0) + 0.7152 * (c[1] ?? 0) + 0.0722 * (c[2] ?? 0)
+  const own = Math.max(0.001, light(base))
+  const accent = base.map((v) => (v * Math.min(INK_ROOM, Math.max(LEAST, own))) / own)
+  const hex = (scale: number, white = 0) =>
+    `#${accent
+      .map((v) => Math.round(255 * curved(Math.min(1, v * scale + white))))
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('')}`
+  return { top: hex(0.9, 0.012), bottom: hex(0.1), rule: hex(3, 0.2) }
 }

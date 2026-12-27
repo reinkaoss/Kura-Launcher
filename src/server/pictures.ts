@@ -26,6 +26,16 @@ export function jpegSize(b: Uint8Array): [number, number] | null {
   return null
 }
 
+/** Whether a PNG can have a clear background, by how its colours are stored. */
+export function isClear(b: Uint8Array): boolean {
+  if (imageType(b) !== 'png') return false
+  const [colours, palette] = [b[25] ?? 0, 3]
+  if (colours !== palette) return colours > palette
+  // Its clear colours are listed in a part of their own, before the picture itself.
+  const start = String.fromCharCode(...b.subarray(0, 2048))
+  return start.includes('tRNS')
+}
+
 /** A larger picture takes the console too long to read. */
 const MOST_BYTES = 6 << 20
 /** The same limit as in `native/shelf/render/src/texture.rs`. */

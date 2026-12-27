@@ -32,6 +32,7 @@ vi.mock('@tanstack/react-start', () => ({
 }))
 
 const { fetchLogo, savedLogos } = await import('./logos')
+const { resetSources } = await import('./covers')
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
 const ps5 = { data: { system: 'ps5' } } as const
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   status = 200
   body = png
   platform = 'host'
+  resetSources()
 })
 
 describe('console logos', () => {
@@ -48,7 +50,7 @@ describe('console logos', () => {
     expect(await savedLogos()).toEqual({})
     expect(await fetchLogo(ps5)).toEqual({ file: 'data://logos/ps5.png' })
     expect(asked).toEqual([
-      'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/PlayStation_5_logo_and_wordmark.svg/500px-PlayStation_5_logo_and_wordmark.svg.png',
+      'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/PlayStation_5_logo_and_wordmark.svg/250px-PlayStation_5_logo_and_wordmark.svg.png',
     ])
     expect(files.get('data://logos/ps5.png')).toBe(png)
     expect(await fetchLogo(ps5)).toEqual({ file: 'data://logos/ps5.png' })
@@ -60,6 +62,10 @@ describe('console logos', () => {
     status = 429
     expect(await fetchLogo(ps5)).toEqual({ file: null, later: true })
     expect(await savedLogos()).toEqual({})
+    // It is not even asked before it has had a rest.
+    expect(await fetchLogo(ps5)).toEqual({ file: null, later: true })
+    expect(asked).toHaveLength(1)
+    resetSources()
     status = 404
     expect(await fetchLogo(ps5)).toEqual({ file: null })
     expect(await savedLogos()).toEqual({ ps5: null })
@@ -70,7 +76,9 @@ describe('console logos', () => {
     files.set('data://logos.json', JSON.stringify(old))
     expect(await savedLogos()).toEqual({})
     await fetchLogo(ps5)
-    expect(JSON.parse(String(files.get('data://logos.json'))).ps5.from).toBe(SYSTEM_LOGOS.ps5?.from)
+    expect(JSON.parse(String(files.get('data://logos.json'))).ps5.from).toContain(
+      SYSTEM_LOGOS.ps5?.from,
+    )
   })
 
   it('asks nobody on a console where that is switched off', async () => {

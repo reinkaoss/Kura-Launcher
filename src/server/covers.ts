@@ -1,12 +1,14 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { Busy } from '../lib/busy'
 import { ART_SOURCES, type Heroes, heroesSchema, INK, isSettled } from '../lib/heroes'
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
-import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
+import { archiveTitle, artName, gameKey, REGIONS, sameGame, withoutEdition } from '../lib/titles'
+import archiveIndex from './archive-names.json?raw'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
 import { fs, http, mayAskSony, mayGoOnline } from './gate'
-import { imageType, isDrawable } from './pictures'
+import { imageType, isClear, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'
 /** What was looked for: a file, or `null` when nobody has it. */
@@ -15,8 +17,6 @@ const indexSchema = z.record(z.string(), z.string().nullable())
 /** Reserved entry of the index: the list of sources its misses were made with. */
 const MARK = '#sources'
 const HEROES = 'data://heroes.json'
-
-const REGIONS = [' (USA)', ' (Europe)', ' (USA, Europe)', ' (World)', ' (Japan)', '']
 
 export const query = z.object({ system: z.enum(SYSTEM_IDS), title: z.string().min(1).max(300) })
 
@@ -32,10 +32,20 @@ interface Found {
   body: Uint8Array
   /** All in black, so it has to be given another colour on a dark background. */
   ink?: boolean
+  /** A wide picture with the game's logo in it. */
+  titled?: boolean
 }
 
 /** Where pictures are asked for without a key. */
-type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo' | 'wikipedia' | 'commons'
+type Source =
+  | 'scan'
+  | 'steam'
+  | 'playstation'
+  | 'product'
+  | 'nintendo'
+  | 'wikipedia'
+  | 'commons'
+  | 'logos'
 export type Look<T> = [Source, () => Promise<T | null>]
 
 /** The longest wait for one answer. */
@@ -55,7 +65,13 @@ export function startLookUp(): void {
 async function request(url: string, headers?: Record<string, string>) {
   const left = lookUpEnds - Date.now()
   if (left <= 0) throw new Error(`No time left to ask: ${url}`)
-  return http.request({ url, headers, timeoutMs: Math.min(ANSWER_MS, left) })
+  const site = url.split('/')[2] ?? ''
+  if (!isResting(site)) {
+    const res = await http.request({ url, headers, timeoutMs: Math.min(ANSWER_MS, left) })
+    if (res.status !== 429) return res
+    resting.set(site, Date.now() + REST_MS)
+  }
+  throw new Busy(url)
 }
 
 /**
@@ -63,6 +79,14 @@ async function request(url: string, headers?: Record<string, string>) {
  * some of them, and each try costs a full timeout.
  */
 const down = new Set<Source>()
+
+/** How long a site is left alone after it said that it was asked too often. */
+const REST_MS = 30_000
+/** Until when, by the name of the site. */
+const resting = new Map<string, number>()
+const isResting = (site: string) => Date.now() < (resting.get(site) ?? 0)
+/** Whether what is missing may be with a site that was asked too often. */
+export const isAnyResting = () => [...resting.keys()].some(isResting)
 
 /**
  * Asks one source; `undefined` when it could not say. One that cannot be reached is left
@@ -119,13 +143,15 @@ export function resetSources(): void {
   storeGames.clear()
   productArt.clear()
   eshopGames.clear()
+  logoPages.clear()
+  resting.clear()
 }
 
 /** The text of a page; `null` when there is no such page. Throws when there was no proper answer. */
 async function pageText(url: string): Promise<string | null> {
   const res = await request(url)
-  // Refused, or too busy: that is about the asker. Any other of these is about the question.
-  const refused = [401, 403, 408, 429].includes(res.status)
+  // Refused, or too slow: that is about the asker. Any other of these is about the question.
+  const refused = [401, 403, 408].includes(res.status)
   if (res.status >= 400 && res.status < 500 && !refused) return null
   if (res.status < 200 || res.status >= 300) throw new Error(`Answered ${res.status}: ${url}`)
   return new TextDecoder().decode(res.body)
@@ -142,13 +168,9 @@ function preferring<T>(list: T[], here: (entry: T) => boolean): T[] {
   return [...list.filter(here), ...list.filter((entry) => !here(entry))]
 }
 
-/** The site is there, but wants to be asked less often. */
-export class Busy extends Error {}
-
 /** `null` when there is no such file; throws when the network or the site is down. */
 export async function download(url: string) {
   const res = await request(url)
-  if (res.status === 429) throw new Busy(`Asked too often: ${url}`)
   // Busy or broken says nothing about the file.
   if (res.status >= 500) throw new Error(`Answered ${res.status}: ${url}`)
   return res.status >= 200 && res.status < 300 ? res.body : null
@@ -248,7 +270,7 @@ export function isBlack(svg: string): boolean {
 
 /** A game's logo from Wikimedia Commons, where its entry in Wikidata names one. */
 async function fromCommons(title: string): Promise<Found | null> {
-  const pages = [`${title} (video game)`, title].map(encodeURIComponent).join('%7C')
+  const pages = joined(pageNames(title, '(video game)'))
   const found = await answer(
     `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&sites=enwiki&redirects=yes&props=claims&titles=${pages}`,
   )
@@ -273,6 +295,107 @@ async function fromCommons(title: string): Promise<Found | null> {
   return { ...logo, ink: drawing !== null && isBlack(new TextDecoder().decode(drawing)) }
 }
 
+/** Whether a page is about this one game, and not about a series, or what else has its name. */
+export function isGamePage(page: string, about: string | undefined, title: string): boolean {
+  return sameGame(page.replace(/ \([^)]*\)$/, ''), title) && /\bvideo game$/i.test(about ?? '')
+}
+
+/** The names a page about this game may have, for a question to Wikipedia or Wikidata. */
+function pageNames(title: string, kind: string): string[] {
+  // A console lists some games all in capitals, and there a page is not found by those.
+  const proper = /[a-z]/.test(title)
+    ? title
+    : title.toLowerCase().replace(/(?<![\p{L}\p{N}'’])\p{L}/gu, (c) => c.toUpperCase())
+  return [...new Set([`${proper} ${kind}`, title, proper])]
+}
+const joined = (names: string[]) => names.map(encodeURIComponent).join('%7C')
+
+/**
+ * The Wikipedias that show a game's logo at the top of its page, where the English one has its
+ * box, and what they add to a title that something else has too.
+ */
+const LOGO_PAGES = { fr: '(jeu vidéo)', de: '(Computerspiel)' }
+type Language = keyof typeof LOGO_PAGES
+/** As many games fit in one question, which has room for 50 names. */
+const MOST_GAMES = 16
+
+const links = z.array(z.object({ from: z.string(), to: z.string() })).optional()
+const leadPictures = z.object({
+  query: z
+    .object({
+      normalized: links,
+      redirects: links,
+      pages: z.record(
+        z.string(),
+        z.object({
+          title: z.string(),
+          pageimage: z.string().optional(),
+          thumbnail: z.object({ source: z.string() }).optional(),
+        }),
+      ),
+    })
+    .optional(),
+})
+
+/** Whether the file at the top of a page is the logo of this very game, by its name. */
+export function isLogoOf(title: string, page: string, file: string): boolean {
+  const name = file.replace(/\.\w+$/, '').replace(/_/g, ' ')
+  // A JPEG has no clear background, and a name in another language is no help.
+  if (!/\.(svg|png)$/i.test(file) || /\bfr\b/i.test(name)) return false
+  const words = gameKey(name).split(' ')
+  const wanted = gameKey(title)
+  if (!/logo|wordmark/i.test(name) && gameKey(name) !== wanted) return false
+  // The page of another edition has another logo.
+  return (
+    sameGame(page.replace(/ \([^)]*\)$/, ''), title) ||
+    wanted.split(' ').every((word) => words.includes(word))
+  )
+}
+
+/** The addresses of logos, by language and title; `null` when the page has none. */
+const logoPages = new Map<string, string | null>()
+
+/** Asks about several games at once: Wikipedia counts the questions. */
+async function readLogoPages(language: Language, titles: string[]): Promise<void> {
+  const names = (title: string) => pageNames(title, LOGO_PAGES[language])
+  const found = await answer(
+    `https://${language}.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages&piprop=name%7Cthumbnail&pithumbsize=500&pilicense=any&pilimit=50&titles=${joined(titles.flatMap(names))}`,
+  )
+  const {
+    normalized = [],
+    redirects = [],
+    pages = {},
+  } = (found ? leadPictures.parse(found).query : null) ?? {}
+  const pageOf = (name: string) => {
+    let to = name
+    for (const list of [normalized, redirects]) to = list.find((l) => l.from === to)?.to ?? to
+    return Object.values(pages).find((page) => page.title === to)
+  }
+  for (const title of titles) {
+    const page = names(title)
+      .map(pageOf)
+      .find((p) => p?.pageimage && isLogoOf(title, p.title, p.pageimage))
+    // What follows the name only counts who asked.
+    logoPages.set(`${language}:${title}`, page?.thumbnail?.source.split('?')[0] ?? null)
+  }
+}
+
+/** A game's logo from its page on one of those Wikipedias. `ahead`: games that come next. */
+async function fromLogoPage(
+  language: Language,
+  title: string,
+  ahead: string[],
+): Promise<Found | null> {
+  const isKnown = (t: string) => logoPages.has(`${language}:${t}`)
+  if (!isKnown(title)) {
+    const others = ahead.filter((t) => t !== title && !isKnown(t))
+    await readLogoPages(language, [title, ...new Set(others)].slice(0, MOST_GAMES))
+  }
+  const url = logoPages.get(`${language}:${title}`)
+  const logo = url ? await firstPicture([url]) : null
+  return logo && isClear(logo.body) ? logo : null
+}
+
 /** Where a scan of the printed box is, for the newer systems that libretro has little of. */
 function boxScanUrl(id: string, title: string): string | undefined {
   boxScans ??= readBoxScans()
@@ -293,17 +416,46 @@ function isOutdated(name: string, file: string | null): boolean {
   return boxScanUrl(id, title.join(' ')) !== undefined
 }
 
+type Kind = 'Named_Boxarts' | 'Named_Logos'
+
+/** Written by `scripts/archive-names.mjs`: titles, by how the names of their files end. */
+const archiveSchema = z.partialRecord(
+  z.enum(SYSTEM_IDS),
+  z.object({
+    boxes: z.record(z.string(), z.string()),
+    logos: z.record(z.string(), z.string()),
+  }),
+)
+let archive: z.infer<typeof archiveSchema> | undefined
+const archiveNames = new Map<string, Map<string, string>>()
+
+/** What libretro calls a file that is not simply named after the title and a region. */
+function archiveName(id: SystemId, title: string, kind: Kind): string | undefined {
+  const list = `${id}/${kind}`
+  let names = archiveNames.get(list)
+  if (!names) {
+    // Read when first needed, and of one system only: it is long.
+    archive ??= archiveSchema.parse(JSON.parse(archiveIndex))
+    const endings = archive[id]?.[kind === 'Named_Logos' ? 'logos' : 'boxes'] ?? {}
+    names = new Map(
+      Object.entries(endings).flatMap(([ending, titles]) =>
+        titles.split('|').map((t): [string, string] => [gameKey(t), t + ending]),
+      ),
+    )
+    archiveNames.set(list, names)
+  }
+  return names.get(gameKey(title))
+}
+
 /** A picture from libretro's archive: scans of boxes, or games' names on a clear background. */
-async function fromLibretro(
-  id: SystemId,
-  title: string,
-  kind: 'Named_Boxarts' | 'Named_Logos',
-): Promise<Found | null> {
+async function fromLibretro(id: SystemId, title: string, kind: Kind): Promise<Found | null> {
   const folder = system(id).libretro
   if (!folder) return null
   const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/${kind}`
-  for (const region of REGIONS) {
-    const url = `${base}/${encodeURIComponent(archiveTitle(title) + region)}.png`
+  const known = archiveName(id, title, kind)
+  const names = known ? [known] : REGIONS.map((region) => archiveTitle(title) + region)
+  for (const file of names) {
+    const url = `${base}/${encodeURIComponent(file)}.png`
     const body = await download(url)
     if (!body) continue
     if (isDrawable(body)) return { url, body }
@@ -519,6 +671,43 @@ async function nintendoWide(id: SystemId, title: string): Promise<string[]> {
  * Steam is not asked about the older systems: what it sells under the name of one of
  * their games is often a remake.
  */
+const boxPages = z.object({
+  query: z
+    .object({
+      pages: z.record(
+        z.string(),
+        z.object({
+          title: z.string(),
+          pageimage: z.string().optional(),
+          thumbnail: z
+            .object({ source: z.string(), width: z.number(), height: z.number() })
+            .optional(),
+          pageprops: z.object({ 'wikibase-shortdesc': z.string().optional() }).optional(),
+        }),
+      ),
+    })
+    .optional(),
+})
+
+/** The box at the top of the game's page on Wikipedia. It is small, but it is the right one. */
+async function fromBoxPage(title: string): Promise<Found | null> {
+  const found = await answer(
+    `https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cpageprops&ppprop=wikibase-shortdesc&piprop=name%7Cthumbnail&pithumbsize=600&pilicense=any&titles=${joined(pageNames(title, '(video game)'))}`,
+  )
+  const pages = Object.values((found ? boxPages.parse(found).query?.pages : null) ?? {})
+  const box = pages.find(
+    ({ title: page, pageimage: file = '', thumbnail: picture, pageprops }) =>
+      picture &&
+      isGamePage(page, pageprops?.['wikibase-shortdesc'], title) &&
+      // Some pages have the logo there, or a drawing for the page of a series.
+      /\.(jpe?g|png|webp)$/i.test(file) &&
+      !/logo|icon|wordmark/i.test(file) &&
+      picture.width / picture.height > 0.5 &&
+      picture.width / picture.height < 1.5,
+  )
+  return box?.thumbnail ? firstPicture([box.thumbnail.source.split('?')[0] ?? '']) : null
+}
+
 function coverLooks(id: SystemId, title: string): Look<Found>[] {
   const { libretro, store } = system(id)
   const box = boxScanUrl(id, title)
@@ -540,6 +729,7 @@ function coverLooks(id: SystemId, title: string): Look<Found>[] {
       },
     ])
   }
+  looks.push(['wikipedia', () => fromBoxPage(title)])
   return looks
 }
 
@@ -552,12 +742,18 @@ function wideLooks(id: SystemId, title: string): Look<Found>[] {
     looks.push(['playstation', () => fromPlayStation(id, title, WIDE, 1280)])
   }
   if (store === 'nintendo') {
-    looks.unshift(['nintendo', async () => firstPicture(await nintendoWide(id, title))])
+    looks.unshift([
+      'nintendo',
+      async () => {
+        const wide = await firstPicture(await nintendoWide(id, title))
+        return wide && { ...wide, titled: true }
+      },
+    ])
   }
   return looks
 }
 
-function logoLooks(id: SystemId, title: string): Look<Found>[] {
+function logoLooks(id: SystemId, title: string, ahead: string[]): Look<Found>[] {
   const looks: Look<Found>[] = [['steam', () => fromSteam(title, 'logo.png')]]
   if (system(id).store === 'playstation') {
     looks.unshift(['product', () => fromProduct(id, title, 'LOGO', 720)])
@@ -565,6 +761,9 @@ function logoLooks(id: SystemId, title: string): Look<Found>[] {
   if (system(id).libretro) {
     looks.unshift(['scan', () => fromLibretro(id, title, 'Named_Logos')])
   }
+  looks.push(['logos', () => fromLogoPage('fr', title, ahead)])
+  looks.push(['logos', () => fromLogoPage('de', title, ahead)])
+  // Last, as it takes several questions a game.
   looks.push(['commons', () => fromCommons(title)])
   return looks
 }
@@ -612,6 +811,7 @@ export const fetchScan = createServerFn({ method: 'POST' })
       known && box ? [['scan', () => firstPicture([box])]] : await allowed(coverLooks(id, title))
     const { found, unanswered } = await firstOf(looks)
     if (!found && known) return known
+    if (!found && unanswered > 0 && isAnyResting()) throw new Busy(title)
     if (!found && unanswered === looks.length) throw offline()
     const saved = found
       ? await keep(found.url === box ? boxScanName(name) : name, found.body)
@@ -665,8 +865,14 @@ const STATIC = 'types=static&mimes=image/png,image/jpeg'
  * what the shelf should go by for now. Rejects when no source can be reached.
  */
 export const fetchHero = createServerFn({ method: 'POST' })
-  .validator(query.extend({ key: z.string().max(100) }))
-  .handler(async ({ data }): Promise<Heroes[string]> => {
+  .validator(
+    query.extend({
+      key: z.string().max(100),
+      /** Games that will be asked about next. */
+      ahead: z.array(z.string().max(300)).max(50).optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Heroes[string] & { later?: boolean }> => {
     startLookUp()
     const { title, key } = data
     const name = artName(data.system, title)
@@ -701,11 +907,11 @@ export const fetchHero = createServerFn({ method: 'POST' })
         ? { found: { url: '', body } as Found, unanswered: 0 }
         : await firstOf(looks)
       const file = found ? await keep(`${name}-${kind}${found.ink ? INK : ''}`, found.body) : null
-      return { file, unanswered, of: looks.length }
+      return { file, titled: found?.titled, unanswered, of: looks.length }
     }
 
     // What is there already is kept: only what is missing is looked for.
-    let { file, logo } = known ?? { file: null, logo: null }
+    let { file, logo, titled } = known ?? { file: null, logo: null, titled: undefined }
     const searched: Awaited<ReturnType<typeof search>>[] = []
     if (!file) {
       // The largest size takes long to read on the console, and is dimmed anyway.
@@ -713,10 +919,11 @@ export const fetchHero = createServerFn({ method: 'POST' })
       const part = await search('hero', path, wideLooks(data.system, title))
       searched.push(part)
       file = part.file
+      titled = part.file ? part.titled === true : undefined
     }
     if (!logo) {
       const path = (id: number) => `/logos/game/${id}?types=static&mimes=image/png`
-      const part = await search('logo', path, logoLooks(data.system, title))
+      const part = await search('logo', path, logoLooks(data.system, title, data.ahead ?? []))
       searched.push(part)
       logo = part.file
     }
@@ -724,13 +931,15 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const found = searched.some((s) => s.file)
     const sure = searched.every((s) => s.unanswered === 0)
     if (!found && !grid && searched.every((s) => s.unanswered === s.of)) throw offline()
-    const hero = { file, logo, keyed: key !== '', sources: ART_SOURCES }
+    const hero = { file, logo, titled, keyed: key !== '', sources: ART_SOURCES }
     // Saved as from no list of sources when one of them was down, so it is asked again next time.
     if (found || sure) {
       // The same for SteamGridDB: a mistyped key is no answer.
       const saved = { ...hero, keyed: hero.keyed && !refused, sources: sure ? ART_SOURCES : 0 }
       await inTurn(async () => writeJson(HEROES, { ...(await savedHeroes()), [name]: saved }))
     }
+    // Who said that it was too much may have it, a little later.
+    if (!logo && !sure && isAnyResting()) return { ...hero, sources: 0, later: true }
     return hero
   })
 
