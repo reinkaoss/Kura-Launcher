@@ -7,8 +7,9 @@ export default defineConfig({
     version: '01.000.000',
     category: 'game',
     language: 'en-US',
-    downloadDataSizeMB: 256,
-    uiSounds: true,
+    downloadDataSizeMB: 512,
+    // The toolkit's own beeps, not those of the console.
+    uiSounds: false,
   },
   assets: {
     icon: 'branding/icon.png',

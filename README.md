@@ -1,143 +1,288 @@
-# My Console Ui
+# PS5 Theme
 
-Your games as 3D cases on a shelf, over the wide picture of the one in focus. A PS5 homebrew app
-built with [ProsperoKit](https://github.com/AdamGoodApp/prosperokit): React 19 + TanStack, Tailwind
-class names, a Rust engine, and a software renderer for the cases (`native/shelf`).
+Your games as 3D cases on a shelf, over the artwork of the one you have selected. A homebrew app for a
+jailbroken PS5: it looks like a theme, opens like any other app, and changes nothing about your console.
 
-## On the console
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/reinkaoss)
 
-| Button       | What it does                       |
-| ------------ | ---------------------------------- |
-| ✕            | Start the game in focus            |
-| Options      | Play, console, rename, cover, hide |
-| Left / right | Previous or next game              |
-| Up           | The Play and ··· buttons           |
-| Down or L2   | Details of the game                |
-| L1 / R1      | Previous or next tab               |
-| R2           | Cinema: only the picture           |
-| □            | Another view of the tab            |
-| △            | Customise tabs                     |
-| Touchpad     | Sort and filter                    |
+![The shelf: 3D cases at the left, the selected game's title, play time, trophies and Play button at the right](docs/screenshots/shelf.jpg)
 
-The game in focus is shown at the upper right the way the console's home screen shows it: its logo
-when one is found (its name otherwise), a line about it, then _Play Game_ and _···_ (the same as ✕
-and Options).
+> [!WARNING]
+> **Use this at your own risk.** I am not responsible for anything that happens to your console, your
+> games, your saves or your account. See the [disclaimer](#disclaimer).
 
-**A game under the wrong system**, for example an N64 game installed as a package and listed as
-PS5: press Options, choose Console, and pick the right one. It moves to that system's tab, in that
-system's box, and still starts with ✕. With online look-ups on, most of Nintendo's own games are
-recognised without that: a package is moved when Nintendo sells a game of exactly that name which is
-neither on Steam nor known as a PS4 or PS5 box. Of a game with a Switch remake and an older original,
-the remake is chosen. What you choose under Options always wins. _Undo my changes_ puts back what was detected.
+> [!NOTE]
+> This is an early version. It has been tested in a desktop preview and against simulated console services,
+> but **not yet on a real PS5**. Please read [the first time on your console](#the-first-time-on-your-console)
+> before you start.
 
-**What must be running** on the console:
-- To list installed games: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) 1.7 or
-  newer (port 10101). Without it the shelf shows the list from last time, and `games.json`.
-- To start games: a payload loader (port 9021), or websrv (port 8080).
+<sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
 
-**Artwork** and what is told about a game are looked up online only when you switch that on: Settings → _Look for artwork online_,
-off on a console until then (the desktop preview always looks). While it is off nothing on the
-internet is asked for anything, and artwork found before stays. While it is on, each game is looked
-up once and what is found is kept on the console. Covers: scans of
-the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam (not for older systems, where it may be a remake), then the
-PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
-of the box; one you chose yourself never is. Logos of older games: libretro. Wide pictures and logos: SteamGridDB when there is a
-key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam, and
-for logos Wikimedia Commons last. The logos of the consoles, on the cases and beside the titles, are
-looked up on Wikimedia Commons too; until one is there, the console's short name stands in its place.
-No picture of a game or a logo comes with the app. A
-game without a wide picture gets a background made from its cover; one without a cover gets a
-printed title. One look-up aims to take ten seconds at most; a very slow connection can stretch it. Game titles are sent to those sites to search for them. A site that
-cannot be reached is left alone until the app is started again, and what it might have had is asked
-for then. On the console PlayStation's own sites are never asked; only the desktop preview does that.
+**Contents:** [What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
+[Controls](#controls) · [Using it](#using-it) · [Is it safe?](#is-it-safe) ·
+[Turn it off or remove it](#turn-it-off-or-remove-it) · [Troubleshooting](#troubleshooting) ·
+[For developers](#for-developers) · [Support](#support) · [Disclaimer](#disclaimer) · [Licence](#licence)
 
-**Starting up** needs nothing but the app's own files: the shelf opens with the games from last time,
-and the console is asked what is installed after that. If the saved settings cannot be read within
-three seconds, the shelf opens flat, because 3D may have been switched off for a reason.
+## What it does
 
-**Play time, last played and trophies** come from the console's own files through websrv. PS5 games
-only for trophies. In the desktop window the figures are made up.
+- **3D cases** in the shape of each console's real box, from the NES to the PS5, or a flat shelf if you prefer.
+- **Starts your games** with ✕, like the home screen of the console.
+- **Puts games under the right console.** An N64 game installed as a package is listed as a PS4 or PS5 game.
+  Move it to N64 and it gets an N64 box on the N64 tab.
+- **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
+- **Shows play time, last played and trophies** of the selected game.
+- **Four views:** Shelf, Gallery, Compact and List, chosen for each tab.
+- **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
+  playing, completed or abandoned.
+- **Media tab** for homebrew and media apps.
+- **Cinema mode** that leaves only the artwork.
 
-**Descriptions** come with the app, in `src/lib/descriptions.json`: a line and a longer text for well
-known games, found by title, installed or not. For any other game a short text is looked up:
-Nintendo's site for Nintendo's systems, then Steam, then Wikipedia (which is named under it). To write your own, give a game in `games.json` an
-`"about"`. A game nobody has written about shows none.
+|                                                                                                                 |                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![The page of a game, with its story, play time and trophies](docs/screenshots/details.jpg)<br>**Game details** | ![Choosing Nintendo 64 for a game that was detected as PS4: the case is now an N64 box](docs/screenshots/console.jpg)<br>**Pick the right console** |
+| ![Covers in rows of seven](docs/screenshots/gallery.jpg)<br>**Gallery view**                                    | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                   |
+| ![The panel to sort and filter a tab](docs/screenshots/sort.jpg)<br>**Sort and filter**                         | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
+| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                             | ![Only the artwork and the clock](docs/screenshots/cinema.jpg)<br>**Cinema**                                                                        |
 
-**Media** is the tab for what is not a game. Anything installed whose title ID is not a retail
-game's (`PPSA…`, `CUSA…` and the like) goes there as a square tile with its own icon: homebrew,
-media apps. Options → Console moves a title in or out of it.
+## What you need
 
-**Tabs** can be renamed, moved and hidden in Settings → _Customise tabs_. Each has its own view:
-Shelf, Gallery (seven covers a row), Compact (ten covers a row) or List.
+**On the console**, already jailbroken:
 
-**Sort and filter** is the button at the top left of every tab with more than one game. The d-pad
-goes there, and the touchpad opens it from anywhere on the tab. It sorts the tab, and shows only the
-games of one console or with one status. A filter lasts until the app is closed.
+| For                    | You need                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Installing this app    | An FTP server (port 2121), and [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus), which puts it on the home screen |
+| Listing your games     | ShadowMountPlus **1.7 or newer** (port 10101)                                                                                  |
+| Starting games         | A payload loader (port 9021), or websrv (port 8080)                                                                            |
+| Play time and trophies | websrv (port 8080)                                                                                                             |
 
-**If something goes wrong.** This is an ordinary app: the PS button leaves it and closing it leaves
-the console as it was. The 3D cases are drawn by native code, so three things guard them. Settings →
-_3D cases_ switches them off: the shelf is then drawn flat by the interface, and no native code draws
-or reads a picture. If the app closed while starting them, the next start switches them off by
-itself and says so. If the shelf stops drawing for three seconds, the flat shelf takes over until the app is
-started again. Settings → _Start games from this app_ switches off the one thing that reaches
-outside the app: the helper sent to your payload loader when you press ✕.
+Starting games through the payload loader works on firmware **up to 13.60**. On newer firmware the app says that
+the game did not start, and you can still start it from the home screen.
 
-**What it may touch.** The app writes to its own folder only. It asks ShadowMountPlus for the list of
-games and reads files through websrv, and changes nothing there. It never talks to PlayStation's servers. `src/server/gate.ts` refuses
-anything else, and its test fails when code goes around it.
+**On your computer**, to build it: [Node.js](https://nodejs.org) 22.18 or newer, [pnpm](https://pnpm.io), and
+[Docker](https://www.docker.com), which must be running. The desktop preview also needs [Rust](https://rustup.rs).
 
-`games.json` lists the games you own that are not installed. Settings can hide them.
+## Install
 
-## Commands
+1. Get the code:
+
+   ```sh
+   git clone https://github.com/reinkaoss/PS5-Theme.git
+   cd PS5-Theme
+   pnpm install
+   ```
+
+2. If this app is open on the console, close it. Then build and upload it, with the IP address of your console:
+
+   ```sh
+   pnpm deploy 192.168.1.50
+   ```
+
+   This copies the app to `/data/homebrew/PPSA91671`. If the upload is interrupted, run it again before you
+   open the app.
+
+3. Wait for ShadowMountPlus to add the tile, called **My Console Ui**, to the home screen.
+
+To check your setup first, run `pnpm exec prosperokit doctor --ps5 192.168.1.50`.
+
+### The first time on your console
+
+Try one new thing at a time:
+1. **Hold L2 while the app opens.** It starts with a flat shelf, without any of its own 3D code.
+2. Leave _Look for artwork online_ off for now.
+3. When your games are listed, press ✕ on one and see that it starts.
+4. Open the app again and switch on _3D cases_ in Settings.
+5. Switch on _Look for artwork online_ if you want covers to be found.
+
+## Controls
+
+| Button       | What it does                                                  |
+| ------------ | ------------------------------------------------------------- |
+| ✕            | Start the selected game                                       |
+| Options      | Play, details, collections, console, rename, cover, pin, hide |
+| Left / Right | Previous or next game                                         |
+| L1 / R1      | Previous or next tab                                          |
+| L2           | Game details                                                  |
+| R2           | Cinema: only the artwork                                      |
+| □            | Another view of this tab                                      |
+| △            | Customise tabs                                                |
+| Touchpad     | Sort and filter                                               |
+| ○            | The row at the bottom, and back                               |
+
+In **Shelf view**, Up goes to _Play Game_, with the menu (•••) to the right of it, and then to the top bar. Down opens
+the details. In the **other views**, Up and Down move between the rows, then to the top bar or the row at the bottom.
+
+**In the desktop preview:** arrows to move, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
+Z / C = L2 / R2, F1 = Options, F2 = touchpad. A controller connected to your computer works too.
+
+## Using it
+
+### A game under the wrong console
+
+Press **Options → Console** and pick the right one. The game moves to that console's tab, gets that console's box,
+and still starts with ✕. _Undo my changes_ puts back what was detected.
+
+With online look-ups on, most of Nintendo's own games are recognised without that. If a game has a Switch remake
+and an older original, the remake is chosen. What you choose yourself always wins.
+
+### Covers, backgrounds and logos
+
+On a console nothing is looked up until you switch on **Settings → Look for artwork online**. Then each game is
+looked up once, and what is found is kept on the console. Until then a game shows the icon from its tile, or a case
+with its title printed on it.
+- **Covers:** scans of printed boxes first, then libretro, Steam and Nintendo's site.
+- **Backgrounds and logos:** SteamGridDB if you enter your own free key in Settings, then Nintendo's site, Steam,
+  libretro and Wikimedia Commons.
+- **Descriptions:** a set that comes with the app, then Nintendo's site, Steam and Wikipedia.
+
+To choose a cover yourself, press **Options → Cover**. A cover that you chose is never replaced.
+
+Game titles are sent to those sites to search for them. PlayStation's own sites are never contacted from a console.
+
+### Tabs, collections and views
+
+- **△** opens _Customise tabs_: rename, move and hide tabs, change the view of each one, or make a collection.
+- **Options → Collections** adds the selected game to one.
+- **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
+  console or status. A filter lasts until you close the app.
+- **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), the size of the cases, how far
+  the background is dimmed, and when Cinema starts by itself.
+
+**Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
+title in or out of it.
+
+### The row at the bottom
+
+![Home, Continue playing, Messages, online artwork, controller light, profile, and close](docs/screenshots/row.jpg)
+
+Press ○. From left to right: Home, Continue playing, Messages (the last three things the app told you), online
+artwork, controller light, profile, and close this app. The PS button still opens the console's own Control Centre.
+
+### Games you own but have not installed
+
+List them in `games.json`, by console, before you build. Settings can show or hide them. Give a game an `"about"` to
+write its description yourself.
+
+### Extra details and screenshots
+
+Optional: `game-details.json` in the app's own folder can give a game a `genre`, a `release` date and up to three
+`screenshots`, which are file names in the `screenshots` folder beside it.
+
+## Is it safe?
+
+No homebrew is free of risk, but this app is built to stay out of the way:
+- **It is an ordinary app.** It does not replace the home screen, start with the console, or patch or install
+  anything in the system. Close it and your console is as it was.
+- **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and play times and trophies
+  through websrv. It changes nothing there.
+- **It is offline** until you switch artwork look-ups on.
+- **It makes no sounds** of its own.
+
+**The one payload.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
+has closed, starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Like
+every payload it is started with the loader's kernel access, so it carries the same small risk as any other. Switch off
+_Start games from this app_ in Settings and nothing is ever sent.
+
+**If the 3D cases cause trouble**, four things guard against it:
+- _3D cases_ in Settings switches them off for good.
+- Holding **L2 while the app opens** switches them off before any of their code runs.
+- If the app closed before it drew its first shelf, 3D is off the next time and the app says so. Closing it by hand that
+  early looks the same.
+- If the shelf stops drawing for a few seconds, the flat shelf takes over.
+
+## Turn it off or remove it
+
+**Turn it off:** close it with the last button of the row at the bottom, or with the PS button like any other app.
+Nothing keeps running.
+
+**Remove it:**
+1. Close the app.
+2. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
+3. Delete its tile on the console.
+4. What it saved is in `/user/download/PPSA91671/download0.dat`: settings, your changes, play times and artwork, and your
+   SteamGridDB key in plain text. If that file is still there, delete it too.
+
+## Troubleshooting
+
+| What you see                             | What to do                                                                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer, then open the app again. Until then it shows the games from last time.              |
+| A game does not start                    | Check that your payload loader or websrv is running. If ShadowMountPlus mounted the game, check that it is running too. |
+| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                            |
+| "3D cases are turned off"                | The app closed too early last time, or you held L2. Switch them on again in Settings.                                   |
+| No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                      |
+| No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                    |
+| The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                               |
+
+## For developers
+
+Built with [ProsperoKit](https://github.com/AdamGoodApp/prosperokit): React 19 and TanStack, Tailwind class names, a Rust
+engine, and a software renderer for the cases.
 
 ```sh
-pnpm install
-pnpm dev                       # desktop window with live reload
-pnpm prosperokit dev --ps5 <ip>  # the same on the console
-pnpm build:ps5                 # dist/ps5/<TITLE_ID>/ and dist/ps5/<TITLE_ID>.zip (needs Docker)
-pnpm deploy                    # FTP upload to /data/homebrew/<TITLE_ID> (pass the console IP or set ps5.host)
-pnpm preview                   # production build in the desktop host
-pnpm art                       # optional: bundles artwork for games.json (SGDB_KEY, TGDB_KEY, custom/)
-node scripts/box-scans.mjs     # optional: renews the list of box scans (titles and paths only)
-node scripts/archive-names.mjs # optional: renews the names that libretro uses for boxes and logos
-pnpm test && pnpm test:native  # TypeScript and Rust tests
+pnpm dev                         # desktop window with live reload
+pnpm preview                     # production build in the desktop window
+pnpm build:ps5                   # dist/ps5/<TITLE_ID>/ and dist/ps5/<TITLE_ID>.zip (needs Docker)
+pnpm deploy <ip>                 # builds it, then uploads it by FTP
 pnpm lint && pnpm typecheck
+pnpm test && pnpm test:native    # TypeScript, Rust, and the helper on a pretend console
+pnpm art                         # optional: bundles artwork for games.json (SGDB_KEY, TGDB_KEY, custom/)
+node scripts/box-scans.mjs       # optional: renews the list of box scans (titles and paths only)
+node scripts/archive-names.mjs   # optional: renews the names that libretro uses for boxes and logos
 ```
 
-In the desktop window: arrows, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
-F1 = Options, F2 = touchpad. A controller plugged into the computer works too. Games cannot be
-started there, and the window has no console to ask, so every listed game counts as installed.
+- In the desktop window games cannot be started, every listed game counts as installed, artwork is always looked up, and
+  play times and trophies are made up.
+- `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
+  puts the normal one back.
+- `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules
+  out of the desktop host.
+- Set your own `titleId` in `prosperokit.config.ts` before you share a build: two apps with the same one overwrite each other.
+- Server functions run on the console and are no trust boundary. Never put secrets in the code.
 
-`pnpm dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit
-0.1.0-alpha.3 leaves native modules out of the desktop host.
+| Path                        | What                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/routes/`               | the shelf, search, profile, Settings and Customise tabs                                                        |
+| `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                                           |
+| `src/lib/systems.ts`        | every console: box size, colours, label. Add new ones here                                                     |
+| `src/lib/system-logos.ts`   | where each console's logo is looked up; the pictures are not in this repository                                |
+| `src/lib/descriptions.json` | the descriptions that come with the app                                                                        |
+| `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                                          |
+| `src/lib/safe-start.ts`     | what notices that the last start went wrong                                                                    |
+| `src/server/`               | installed games, artwork and saved settings; runs on the console                                               |
+| `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed. A test fails when code goes around it |
+| `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository                                               |
+| `native/shelf/render/`      | draws each case in 3D; `cargo run --release --example shots` to look                                           |
+| `native/shelf/src/`         | the render thread, and starting games                                                                          |
+| `native/shelf/launcher/`    | the helper that starts a game; `build.sh` rebuilds it with the PS5 SDK, for example for newer firmware         |
+| `prosperokit.config.ts`     | app name, title ID, icon, FTP port                                                                             |
 
-## Layout
+Two things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), and the small pictures to choose a
+cover from, which the engine fetches itself. There are none of those while online look-ups are off.
 
-| Path                        | What                                                                                         |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| `src/routes/`               | the shelf, search, profile, Settings and Customise tabs                                      |
-| `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                         |
-| `src/lib/systems.ts`        | every system: box size, colours, label. Add new ones here                                    |
-| `src/lib/system-logos.ts`   | where each console's logo is looked up; the pictures are not in this repository              |
-| `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                        |
-| `src/server/`               | installed games, artwork and saved settings; runs on the console                             |
-| `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed                      |
-| `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository, as their terms are unknown |
-| `native/shelf/render/`      | draws each case once in 3D; `cargo run --release --example shots` to look                    |
-| `native/shelf/src/`         | the render thread, the threads that draw cases, and starting games                           |
-| `native/shelf/launcher/`    | the small payload that starts a game; `build.sh` rebuilds it                                 |
-| `prosperokit.config.ts`     | app name, title ID, icon, PS5 host                                                           |
+## Support
 
-Set a unique `titleId` in `prosperokit.config.ts` before sharing builds: two titles with the same
-ID overwrite each other on the console.
+This is a free project made in spare time. If you enjoy it, you can buy me a coffee:
 
-## Security note
+**[ko-fi.com/reinkaoss](https://ko-fi.com/reinkaoss)**
 
-Server bundles ship on the console, and server functions are not a trust boundary on-device. Never
-inline secrets; `prosperokit build` fails when it finds secret-looking values.
+Found a bug? [Open an issue](https://github.com/reinkaoss/PS5-Theme/issues) with your firmware, what you pressed and what
+happened.
 
-## License
+## Disclaimer
 
-This app is a derivative of ProsperoKit and the PS5 native app kit, so it is licensed
-**GPL-3.0-or-later**; see `LICENSE`. Third-party notices are in the ProsperoKit docs
-(`docs/licensing.md`).
+- **You use this software entirely at your own risk.** It comes as it is, without any warranty. I am not responsible or liable
+  for any damage, loss of data or saves, crash, console that no longer works, ban, or any other problem that comes from
+  using it.
+- Running homebrew on a console may break the terms of service of its maker and may lead to a ban. That is your decision and
+  your responsibility.
+- This project contains no games, no firmware and no jailbreak, and does not help you get them. Use it only with games that
+  you own, and follow the law where you live.
+- It is an unofficial fan project. It is not affiliated with, endorsed or sponsored by Sony Interactive Entertainment,
+  Nintendo, Microsoft, Sega or anyone else. All names, logos and trademarks belong to their owners.
+- Covers, logos and backgrounds are not part of this repository. If you switch look-ups on, your console gets them from other
+  sites, and they belong to their owners.
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE), as a derivative of ProsperoKit and the PS5 native app kit. Sections 15 and 16 of the licence
+contain the full disclaimer of warranty and limitation of liability.

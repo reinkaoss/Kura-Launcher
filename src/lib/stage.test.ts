@@ -35,8 +35,29 @@ describe('stage', () => {
     expect(focus).toHaveBeenLastCalledWith({ index: 3 })
   })
 
+  it('tells when games have been drawn for the first time', async () => {
+    let frames = 0
+    const stage = new Stage({
+      present: async () => ({ moving: ++frames < 4 }),
+      motion: async () => {},
+      show: async () => {},
+    } as unknown as Shelf)
+    const drawn = vi.fn()
+    void stage.drawn.then(drawn)
+    const wait = () => new Promise((done) => setTimeout(done, 10))
+    stage.do('motion', { reduced: true })
+    stage.do('show', { games: [], focus: 0 })
+    await wait()
+    expect([frames >= 4, drawn.mock.calls.length], 'an empty shelf proves nothing').toEqual([
+      true,
+      0,
+    ])
+    stage.do('show', { games: [{ id: 'a' }] as never, focus: 0 })
+    await wait()
+    expect(drawn).toHaveBeenCalledTimes(1)
+  })
+
   it('gives the shelf up when it stops drawing, stops answering or throws', async () => {
-    const wait = () => new Promise((done) => setTimeout(done, 30))
     const focus = vi.fn(async () => {})
 
     const stalled = new Stage({
@@ -46,8 +67,8 @@ describe('stage', () => {
     const told = vi.fn()
     stalled.subscribe(told)
     stalled.do('focus', { index: 1 })
-    await wait()
-    expect(stalled.failed).toBe('stopped drawing')
+    await vi.waitFor(() => expect(stalled.failed).toBe('stopped drawing'))
+    await stalled.drawn
     expect(told).toHaveBeenCalledTimes(1)
     stalled.do('focus', { index: 2 })
     expect(focus, 'left alone from then on').toHaveBeenCalledTimes(1)
@@ -57,8 +78,7 @@ describe('stage', () => {
       10,
     )
     silent.do('focus', { index: 1 })
-    await wait()
-    expect(silent.failed).toBe('stopped answering')
+    await vi.waitFor(() => expect(silent.failed).toBe('stopped answering'))
 
     const broken = new Stage(
       { start: async () => Promise.reject(new Error('no memory')) } as unknown as Shelf,
@@ -66,6 +86,7 @@ describe('stage', () => {
     )
     await expect(broken.start()).rejects.toThrow('no memory')
     expect(broken.failed).toBe('did not start')
+    await broken.drawn
   })
 })
 

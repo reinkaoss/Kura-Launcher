@@ -69,8 +69,11 @@ const {
   searchCovers,
 } = await import('./covers')
 const { imageType, isClear } = await import('./pictures')
-const jpg = new Uint8Array([0xff, 0xd8, 1])
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
+// 256 by 256, as much of a picture as is looked at.
+const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 1, 0, 1, 0, 3])
+const png = new Uint8Array(24)
+png.set([0x89, 0x50, 0x4e, 0x47])
+png.set([0, 0, 1, 0, 0, 0, 1, 0], 16)
 /** Only as much of a PNG as says how large it is and how its colours are stored. */
 const pngOf = (colours: number, ...rest: number[]) => {
   const start = new Uint8Array(40)

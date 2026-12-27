@@ -46,10 +46,7 @@ const MOST_PIXELS_ACROSS = 4096
  * unpack to gigabytes.
  */
 export function isDrawable(b: Uint8Array): boolean {
-  const size = pngSize(b) ?? jpegSize(b)
-  return (
-    imageType(b) !== null &&
-    b.length <= MOST_BYTES &&
-    (size === null || size.every((n) => n <= MOST_PIXELS_ACROSS))
-  )
+  // One whose size cannot be read may be of any size.
+  const size = pngSize(b) ?? jpegSize(b) ?? [Number.POSITIVE_INFINITY]
+  return b.length <= MOST_BYTES && size.every((n) => n <= MOST_PIXELS_ACROSS)
 }

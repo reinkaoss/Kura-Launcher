@@ -32,10 +32,16 @@ export interface ToastItem extends ToastOptions {
   id: string
 }
 
+/** A toast that was shown, and when. */
+export type Said = ToastItem & { at: Date }
+
 /** More than this would cover what the page is about. */
 const MOST = 2
+/** How many are kept to be read again: as many as fit on their panel, however long. */
+const KEPT = 3
 
 let items: ToastItem[] = []
+let said: Said[] = []
 let nextId = 1
 let besidePanel = false
 const listeners = new Set<() => void>()
@@ -59,6 +65,15 @@ function snapshot(): ToastItem[] {
   return items
 }
 
+/** What was said since the app was started, the latest first. */
+export function useMessages(): Said[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => said,
+    () => said,
+  )
+}
+
 /** Dismisses a toast by the id `toast()` returned. */
 export function dismissToast(id: string): void {
   clearTimeout(timers.get(id))
@@ -74,6 +89,7 @@ export function toast(options: string | ToastOptions): string {
   const id = same?.id ?? `toast-${nextId++}`
   if (!same) {
     for (const old of items.slice(0, 1 - MOST)) dismissToast(old.id)
+    said = [{ ...opts, id, at: new Date() }, ...said].slice(0, KEPT)
     emit([...items, { ...opts, id }])
   }
   clearTimeout(timers.get(id))
@@ -121,8 +137,8 @@ function variantIcon(variant: ToastVariant) {
   }
 }
 
-/** The longest line, so that a card with its icon and edges is no wider than the stack. */
-const LINE = 556
+/** The longest line, so that a card with its icon and edges fits the panel with all of them. */
+const LINE = 516
 
 /** Each line is a text of its own, so that a card is as wide as its longest one and no wider. */
 function Message({
@@ -146,7 +162,7 @@ function Message({
   ))
 }
 
-function ToastCard({ item }: { item: ToastItem }) {
+export function ToastCard({ item }: { item: ToastItem }) {
   const variant = item.variant ?? 'default'
   const { icon, color } = variantIcon(variant)
   return (

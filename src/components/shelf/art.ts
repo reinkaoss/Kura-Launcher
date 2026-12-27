@@ -2,7 +2,7 @@ import * as native from '@prosperokit/native/client'
 import type { ImageProps } from '@prosperokit/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useSettings } from '@/lib/library'
-import { startMarked } from '@/lib/safe-start'
+import { pictureRead, startMarked } from '@/lib/safe-start'
 import { stage } from '@/lib/stage'
 import type { Part } from '@/native-modules'
 
@@ -77,7 +77,6 @@ export function useArt(source: string | undefined) {
 let preparing = false
 let prepared = false
 
-/** Not before it is known whether the native code closed the app the last time it was started. */
 async function prepare() {
   if (preparing) return
   preparing = true
@@ -107,16 +106,20 @@ export function usePart(source: string | undefined, shape?: number): Part | null
       return
     }
     parts.set(key, 'asked')
-    native.custom.shelf.part({ uri: source, shape }).then(
-      (found) => {
-        parts.set(key, found)
-        learn(source, { ratio: found.ratio })
-      },
-      () => {
-        parts.set(key, null)
-        learn(source, { refused: true })
-      },
-    )
+    // Each time: 3D cases may have been off, and are being started anew.
+    startMarked()
+      .then(() => native.custom.shelf.part({ uri: source, shape }))
+      .then(
+        (found) => {
+          pictureRead()
+          parts.set(key, found)
+          learn(source, { ratio: found.ratio })
+        },
+        () => {
+          parts.set(key, null)
+          learn(source, { refused: true })
+        },
+      )
   }, [source, shape, key, may, ready])
   if (part && part !== 'asked') return part
   return may && part !== null ? undefined : null

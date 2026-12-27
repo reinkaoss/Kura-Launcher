@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { fetchProfile, readProfile } from '@/server/profile'
 import { useSettings } from './library'
 import { FALLBACK_NAME, type Profile } from './profile'
+import { useStarting } from './safe-start'
 
 const PROFILE = ['profile']
 
@@ -32,8 +33,9 @@ export function useConsoleProfile(): { profile: Profile | null; ready: boolean }
   const client = useQueryClient()
   const { data, isFetched } = useQuery({ queryKey: PROFILE, queryFn: () => readProfile() })
   const { platform } = useAppInfo()
+  const starting = useStarting()
   useEffect(() => {
-    if (platform !== 'ps5' || asked) return
+    if (platform !== 'ps5' || asked || starting) return
     const timer = setTimeout(async () => {
       if (asked) return
       asked = true
@@ -45,7 +47,7 @@ export function useConsoleProfile(): { profile: Profile | null; ready: boolean }
       }
     }, REFRESH_AFTER_MS)
     return () => clearTimeout(timer)
-  }, [platform, client])
+  }, [platform, client, starting])
   return { profile: data ?? null, ready: isFetched }
 }
 

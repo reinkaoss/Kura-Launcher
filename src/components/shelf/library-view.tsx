@@ -109,7 +109,7 @@ export function LibraryView({
                       Not installed
                     </Text>
                   ) : null}
-                  <View className="w-[112px] items-center">
+                  <View className="w-[128px] items-center">
                     <SystemBadge id={item.system} small />
                   </View>
                 </View>

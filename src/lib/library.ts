@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from '@/components/ui/toast'
-import { fetchInstalled } from '@/server/console'
+import { fetchIcons, fetchInstalled } from '@/server/console'
 import { fetchHero, fetchScan } from '@/server/covers'
 import { fetchFacts } from '@/server/facts'
 import { fetchLogo } from '@/server/logos'
@@ -36,7 +36,7 @@ const PATIENCE_MS = 3000
 
 /**
  * Until the saved settings are known, no 3D code may run: it may be switched
- * off because it took the console down.
+ * off because it kept stopping the app.
  */
 const UNKNOWN: Settings = { ...defaultSettings, cases3d: false }
 
@@ -50,7 +50,7 @@ async function saved(client: QueryClient): Promise<Shelf> {
 }
 
 /** True once `done` has taken too long. */
-function useOverdue(done: boolean): boolean {
+export function useOverdue(done: boolean): boolean {
   const [overdue, setOverdue] = useState(false)
   useEffect(() => {
     if (done) return
@@ -64,7 +64,7 @@ export function notSaved(error: Error) {
   console.error('save:', error)
   toast({
     title: 'Your change was not saved',
-    description: 'Check that the console has free space, then try again.',
+    description: 'Try again. The space that the console gives this app may be full.',
     variant: 'destructive',
   })
 }
@@ -81,7 +81,15 @@ export function useSettings() {
   const { data, isFetched } = useQuery(SHELF)
   const overdue = useOverdue(isFetched)
   const { mutateAsync } = useMutation({
-    mutationFn: (next: Settings) => writeSettings({ data: next }),
+    // Others may have changed something while this one waited for its turn: all of it is written.
+    mutationFn: async ({ onlineArt }: Partial<Settings>) => {
+      const { settings } = await saved(client)
+      const next = onlineArt === undefined ? settings : { ...settings, onlineArt }
+      await writeSettings({ data: next })
+      // The server goes by the file, so look-ups may start only now that it says so.
+      if (onlineArt === undefined) return
+      change(client, (old) => ({ settings: { ...old.settings, onlineArt } }))
+    },
     scope: { id: 'settings' },
     onError: notSaved,
   })
@@ -98,18 +106,13 @@ export function useSettings() {
           return false
         }
       }
-      // The server goes by the file, so look-ups may start only once it says so.
-      if (patch.onlineArt) {
-        const { settings } = await saved(client)
-        const done = await mutateAsync({ ...settings, ...patch }).then(
-          () => true,
-          () => false,
-        )
-        if (done) change(client, (old) => ({ settings: { ...old.settings, ...patch } }))
-        return done
-      }
       change(client, ({ settings, heroes }) => ({
-        settings: { ...settings, ...patch },
+        // Artwork is not switched on before that is saved: see above.
+        settings: {
+          ...settings,
+          ...patch,
+          onlineArt: settings.onlineArt && patch.onlineArt !== false,
+        },
         // Another key may find what the last one could not.
         ...('steamGridDbKey' in patch && {
           heroes: Object.fromEntries(
@@ -117,8 +120,7 @@ export function useSettings() {
           ),
         }),
       }))
-      const { settings } = await saved(client)
-      return mutateAsync(settings).then(
+      return mutateAsync(patch).then(
         () => true,
         () => false,
       )
@@ -256,6 +258,29 @@ export function useLibrary() {
       }))
     })
   }, [online, asked, starting, games, found, outdated, client, lookUps, ended])
+
+  const icons = useLookUps(client, 'icons')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
+  useEffect(() => {
+    if (from !== 'console') return
+    // Only for want of anything better.
+    const [first, ...others] = games
+      .filter((g) => g.installed && !g.icon && !g.cover && !g.chosen && icons.lookUps.mayAsk(g.id))
+      .map((g) => g.id)
+    if (!first) return
+    // As many as it can get in a moment: the whole shelf is made anew each time.
+    icons.lookUps.run(first, async () => {
+      const got = await fetchIcons({ data: { titleIds: [first, ...others] } })
+      for (const id of [first, ...Object.keys(got)]) icons.lookUps.forget(id)
+      if (!Object.values(got).some(Boolean)) return
+      change(client, (old) => ({
+        installed: old.installed.map((g) => {
+          const icon = got[g.titleId]
+          return icon ? { ...g, icon } : g
+        }),
+      }))
+    })
+  }, [from, games, client, icons.lookUps, icons.ended])
 
   useSystemLogos(games, online && asked && !starting)
 

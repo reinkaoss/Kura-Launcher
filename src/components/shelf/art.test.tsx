@@ -12,7 +12,7 @@ vi.mock('@/lib/library', () => ({
   useSystemLogo: (id: string) => logos[id],
 }))
 let marked = Promise.resolve()
-vi.mock('@/lib/safe-start', () => ({ startMarked: () => marked }))
+vi.mock('@/lib/safe-start', () => ({ startMarked: () => marked, pictureRead: () => {} }))
 const shelf = {
   ready: vi.fn(async () => {}),
   part: vi.fn<(ask: { uri: string; shape?: number }) => Promise<Part>>(),

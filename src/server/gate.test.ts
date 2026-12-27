@@ -58,6 +58,7 @@ describe('requests', () => {
     ['GET', `${websrv}/fs/user/home/?fmt=json`],
     ['GET', `${websrv}/version`],
     ['POST', `${mounts}/games`],
+    ['GET', `${mounts}/games/icon?title_id=PPSA01234`],
     ['GET', 'https://store.steampowered.com/api/storesearch/?term=a..b'],
     ['GET', 'https://cdn2.steamgriddb.com/grid/1.png'],
   ] as const)('may ask: %s %s', async (method, url) => {
@@ -73,6 +74,8 @@ describe('requests', () => {
     ['POST', `${websrv}/fs/data/x`],
     ['POST', `${mounts}/games/unmount`],
     ['POST', `${mounts}/config`],
+    ['GET', `${mounts}/games/icon?title_id=PPSA01234&x=/data`],
+    ['GET', `${mounts}/games/icon?title_id=../../config`],
     ['GET', 'http://127.0.0.1:9021/'],
     ['GET', 'http://localhost:8080/fs/'],
     ['GET', 'https://localhost/x'],

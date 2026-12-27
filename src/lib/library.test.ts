@@ -10,6 +10,8 @@ import { defaultSettings, type Settings } from './settings'
 const server = {
   readShelf: vi.fn<() => Promise<Shelf>>(),
   fetchInstalled: vi.fn<() => Promise<Installed[] | null>>(),
+  fetchIcons:
+    vi.fn<(ask: { data: { titleIds: string[] } }) => Promise<Record<string, string | null>>>(),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
   fetchLogo:
@@ -34,6 +36,7 @@ vi.mock('@/server/start', () => ({
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('./collection', () => ({ LISTED: [], findArt: () => undefined }))
 
+const NOTHING = { file: null, logo: null, keyed: false, sources: 99 }
 const never = () => new Promise<never>(() => {})
 const astro: Installed = { titleId: 'PPSA00001', name: 'Astro', system: 'ps5' }
 const zelda: Installed = { titleId: 'PPSA00002', name: 'Zelda', system: 'ps5' }
@@ -52,11 +55,14 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
 
 let useLibrary: typeof import('./library').useLibrary
 let useHeroes: typeof import('./library').useHeroes
+let useSafeStart: typeof import('./safe-start').useSafeStart
 let focused = 0
 let last: ReturnType<typeof useLibrary>
 
 function Screen() {
   last = useLibrary()
+  // As the shelf does with 3D switched off.
+  useSafeStart(null, () => {})
   useHeroes([...last.games.slice(focused), ...last.games.slice(0, focused)], '')
   return null
 }
@@ -83,11 +89,13 @@ describe('useLibrary', () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     ;({ useLibrary, useHeroes } = await import('./library'))
+    ;({ useSafeStart } = await import('./safe-start'))
     focused = 0
-    server.fetchHero.mockImplementation(never)
+    server.fetchHero.mockImplementation(async () => NOTHING)
     server.readShelf.mockImplementation(async () => shelfWith())
     server.fetchInstalled.mockImplementation(async () => [astro, zelda])
     server.fetchScan.mockImplementation(async () => null)
+    server.fetchIcons.mockImplementation(async () => ({}))
     server.writeSettings.mockImplementation(async () => {})
     server.writeEdits.mockImplementation(async () => {})
   })
@@ -117,6 +125,43 @@ describe('useLibrary', () => {
     await wait()
     expect(titles()).toEqual(['Astro'])
     expect(last.from).toBe('saved')
+  })
+
+  it('gets the icons of games without a cover, some at a time and each once', async () => {
+    const more = ['A', 'B', 'C', 'D'].map(
+      (name, i): Installed => ({ titleId: `PPSA1000${i}`, name, system: 'ps5' }),
+    )
+    server.readShelf.mockImplementation(async () =>
+      shelfWith({ settings: { ...defaultSettings, onlineArt: false } }),
+    )
+    server.fetchInstalled.mockImplementation(async () => [astro, ...more])
+    const answers: ((icons: Record<string, string | null>) => void)[] = []
+    server.fetchIcons.mockImplementation(() => new Promise((done) => answers.push(done)))
+    open()
+    await wait(20_000)
+    expect(answers).toHaveLength(1)
+    answers[0]?.({ PPSA10000: 'data://icons/PPSA10000.png', PPSA10001: null })
+    await wait()
+    expect(last.games.find((g) => g.title === 'A')?.cover).toBe('data://icons/PPSA10000.png')
+    answers[1]?.({ PPSA10002: null, PPSA10003: null })
+    await wait(20_000)
+    // Astro has a cover, and the others were asked for.
+    expect(server.fetchIcons.mock.calls.map(([{ data }]) => data.titleIds)).toEqual([
+      ['PPSA10000', 'PPSA10001', 'PPSA10002', 'PPSA10003'],
+      ['PPSA10002', 'PPSA10003'],
+    ])
+  })
+
+  it('leaves the console alone when it does not give icons', async () => {
+    const more = Array.from(
+      { length: 9 },
+      (_, i): Installed => ({ titleId: `PPSA1000${i}`, name: `Game ${i}`, system: 'ps5' }),
+    )
+    server.fetchInstalled.mockImplementation(async () => more)
+    server.fetchIcons.mockImplementation(() => Promise.reject(new Error('timed out')))
+    open()
+    await wait(20_000)
+    expect(server.fetchIcons).toHaveBeenCalledTimes(3)
   })
 
   it('waits for the console when nothing is saved, but not for long', async () => {
@@ -216,6 +261,29 @@ describe('useLibrary', () => {
     expect(server.fetchHero).toHaveBeenCalled()
   })
 
+  it('writes what is newest when settings are changed one right after the other', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ settings: defaultSettings }))
+    const written: (() => void)[] = []
+    server.writeSettings.mockImplementation(() => new Promise((done) => written.push(done)))
+    open()
+    await wait()
+    act(() => {
+      void last.update({ onlineArt: true })
+      void last.update({ reducedMotion: true })
+      void last.update({ onlineArt: false })
+      void last.update({ onlineArt: true })
+    })
+    const saved = [true, true, false, true]
+    for (const [i, onlineArt] of saved.entries()) {
+      await wait()
+      expect(server.writeSettings).toHaveBeenCalledTimes(i + 1)
+      expect(server.writeSettings.mock.lastCall?.[0].data).toMatchObject({ onlineArt })
+      written[i]?.()
+    }
+    await wait()
+    expect(last.settings).toMatchObject({ onlineArt: true, reducedMotion: true })
+  })
+
   it('goes on to the next game when one cannot be looked up, and does not try it again', async () => {
     server.readShelf.mockImplementation(async () => shelfWith({ found: {} }))
     server.fetchScan.mockImplementation(async ({ data }) => {
@@ -279,8 +347,6 @@ describe('useLibrary', () => {
   })
 
   it('looks for the pictures of the games beside the one in focus, after its own', async () => {
-    const nothing = { file: null, logo: null, keyed: false, sources: 99 }
-    server.fetchHero.mockImplementation(async () => nothing)
     open()
     const asked = () => server.fetchHero.mock.calls.map(([ask]) => ask.data.title)
     await wait(300)

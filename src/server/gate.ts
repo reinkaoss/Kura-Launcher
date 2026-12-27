@@ -6,7 +6,9 @@ import { settingsSchema } from '../lib/settings'
  * have set up: it writes to its own folder, asks what is running there and changes
  * none of it. Whatever is not listed here is refused, whoever asks.
  *
- * The one thing outside is starting a game: `native/shelf/src/launcher.rs`.
+ * Two things do not come by here. Starting a game: `native/shelf/src/launcher.rs`. And the
+ * small pictures to choose a cover from, which the engine fetches by the addresses that
+ * `searchCovers` found; it finds none while going online is switched off.
  */
 
 type HttpRequest = Parameters<typeof native.http.request>[0]
@@ -23,8 +25,9 @@ function own(path: string): string {
 const QUESTIONS: [method: string, url: RegExp][] = [
   // websrv: files of the console, and whether it is there at all.
   ['GET', /^http:\/\/127\.0\.0\.1:8080\/(fs\/|version$)/],
-  // ShadowMountPlus: the list of games. It wants a POST for that.
+  // ShadowMountPlus: the list of games, for which it wants a POST, and their icons.
   ['POST', /^http:\/\/127\.0\.0\.1:10101\/api\/v1\/games$/],
+  ['GET', /^http:\/\/127\.0\.0\.1:10101\/api\/v1\/games\/icon\?title_id=[A-Z]{4}\d{5}$/],
 ]
 
 /** A site on the internet. The console and what else is in the home have no such name. */

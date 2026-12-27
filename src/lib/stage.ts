@@ -57,6 +57,16 @@ function within<T>(call: Promise<T>, ms: number): Promise<T> {
 export class Stage {
   light = true
   failed: string | undefined
+  /** Whether it was ever given games to draw. */
+  hasGames = false
+  /** The newest picture that was asked for. It may still change the controller's light. */
+  last: Promise<unknown> = Promise.resolve()
+  /**
+   * Resolves the first time that games have been drawn, artwork and all, and stand still, or
+   * when the shelf is given up.
+   */
+  readonly drawn: Promise<void>
+  #proved = () => {}
   #running = false
   #again = false
   #listeners = new Set<() => void>()
@@ -64,7 +74,11 @@ export class Stage {
   constructor(
     private readonly shelf: Shelf = native.custom.shelf,
     private readonly patience = PATIENCE_MS,
-  ) {}
+  ) {
+    this.drawn = new Promise((done) => {
+      this.#proved = done
+    })
+  }
 
   /** For `useSyncExternalStore`: runs `listener` when the shelf fails. */
   subscribe = (listener: () => void): (() => void) => {
@@ -77,6 +91,7 @@ export class Stage {
     if (this.failed) return
     console.error(`shelf: ${why}`, e ?? '')
     this.failed = why
+    this.#proved()
     for (const listener of this.#listeners) listener()
   }
 
@@ -95,6 +110,7 @@ export class Stage {
     args: Parameters<Shelf[K]>[0],
   ): void {
     if (this.failed) return
+    if ('games' in args && args.games.length > 0) this.hasGames = true
     const run = this.shelf[name] as (a: typeof args) => Promise<void>
     run(args).catch((e: unknown) => this.fail(`${name} was refused`, e))
     this.#again = true
@@ -107,15 +123,15 @@ export class Stage {
       while (this.#again && !this.failed) {
         this.#again = false
         for (;;) {
-          const { moving, stalled } = await within(
-            this.shelf.present({ light: this.light }),
-            this.patience,
-          )
+          const picture = this.shelf.present({ light: this.light })
+          this.last = picture.catch(() => {})
+          const { moving, stalled } = await within(picture, this.patience)
           if (stalled) this.fail('stopped drawing')
           // Each call is one frame.
           if (!moving || this.failed) break
         }
       }
+      if (this.hasGames && !this.failed) this.#proved()
     } catch (e) {
       this.fail('stopped answering', e)
     } finally {

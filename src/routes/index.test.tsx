@@ -1,0 +1,158 @@
+import { act, installMockBridge, renderNative } from '@prosperokit/testing'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { FunctionComponent } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { layoutSchema } from '@/components/shelf/layout'
+import { defaultSettings } from '@/lib/settings'
+
+const installed = Array.from({ length: 14 }, (_, i) => ({
+  titleId: `PPSA000${10 + i}`,
+  name: `Game ${10 + i}`,
+  system: 'ps5',
+  icon: `data://icons/${i}.png`,
+}))
+const nothing = async () => null
+const server = {
+  readShelf: async () => ({
+    settings: { ...defaultSettings, cases3d: false, artTold: true },
+    edits: {},
+    installed,
+    found: {},
+    outdated: [],
+    heroes: {},
+    facts: {},
+    logos: {},
+    oldLogos: [],
+  }),
+  fetchInstalled: async () => installed,
+  fetchIcons: async () => ({}),
+  writeSettings: nothing,
+  writeEdits: nothing,
+  readStats: async () => ({}),
+  fetchPlayed: async () => ({}),
+  fetchTrophies: nothing,
+  readProfile: nothing,
+  fetchProfile: nothing,
+  beginStart: async () => ({ crashed: false }),
+  endStart: nothing,
+}
+// Look-ups are off, so nothing asks for these.
+const none = { fetchScan: nothing, fetchHero: nothing, searchCovers: nothing, saveCover: nothing }
+vi.mock('@/server/shelf', () => server)
+vi.mock('@/server/console', () => server)
+vi.mock('@/server/covers', () => none)
+vi.mock('@/server/facts', () => ({ fetchFacts: nothing }))
+vi.mock('@/server/logos', () => ({ fetchLogo: nothing }))
+vi.mock('@/server/stats', () => server)
+vi.mock('@/server/profile', () => server)
+vi.mock('@/server/start', () => server)
+
+const launch = vi.fn()
+const exit = vi.fn()
+vi.mock('@prosperokit/native/client', async (original) => ({
+  ...(await original<object>()),
+  pad: { state: async () => ({ buttons: 0 }), setLightBar: nothing },
+  app: { exit },
+  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) } },
+}))
+vi.mock('@/lib/collection', () => ({ LISTED: [], findArt: () => undefined }))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ navigate: nothing }),
+}))
+let preferences = layoutSchema.parse({})
+vi.mock('@/components/shelf/layout-store', () => ({
+  useLayout: () => ({ preferences, save: () => true, ready: true }),
+}))
+
+let view: ReturnType<typeof renderNative>
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+const at = (id: string) => {
+  const node = view.find(id)
+  if (!node) throw new Error(`There is no ${id}.`)
+  return node
+}
+const send = (id: string, event: string, payload?: object) =>
+  act(async () => view.fireEvent(at(id), event, payload))
+const key = (button: string, phase: 'down' | 'up') => send('shelf', 'key', { button, phase })
+/** Whether the page has moved the focus there. */
+const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
+
+async function open(layout: 'Shelf' | 'Gallery') {
+  preferences = layoutSchema.parse({ views: { all: layout } })
+  const { Route } = await import('./index')
+  const Page = Route.options.component as FunctionComponent
+  const bridge = installMockBridge()
+  bridge.syncResults['app.info'] = { platform: 'ps5', titleId: 'X', version: '1', uptimeMs: 0 }
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY, retry: false } },
+  })
+  view = renderNative(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+    { bridge },
+  )
+  await wait(100)
+}
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  launch.mockReset()
+  exit.mockReset()
+})
+afterEach(() => {
+  view.unmount()
+  vi.useRealTimers()
+})
+
+it('stays on the last row while Down is held', async () => {
+  await open('Gallery')
+  // As the engine sends it: at once, after 350 ms, and then every 80 ms.
+  await key('down', 'down')
+  for (const ms of [350, 80, 80]) {
+    await wait(ms)
+    await key('down', 'down')
+  }
+  expect(wentTo('dock-home')).toBe(false)
+  await key('down', 'up')
+  await wait(50)
+  await key('down', 'down')
+  expect(wentTo('dock-home'), 'another press').toBe(true)
+})
+
+it('goes to the bottom row with a quick second press', async () => {
+  await open('Gallery')
+  for (const phase of ['down', 'up', 'down'] as const) {
+    await key('down', phase)
+    await wait(60)
+  }
+  expect(wentTo('dock-home')).toBe(true)
+})
+
+it('shows that Up leads to the buttons, until it has', async () => {
+  await open('Shelf')
+  expect(at('way-up').children).toHaveLength(1)
+  await send('play', 'focus')
+  expect(at('way-up').children).toHaveLength(0)
+  await send('more', 'focus')
+  await send('more', 'press')
+  expect(view.find('game-panel')).not.toBeNull()
+})
+
+it('works as before after a game that did not start', async () => {
+  await open('Shelf')
+  launch.mockRejectedValueOnce(new Error('no'))
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch).toHaveBeenCalledTimes(1)
+  exit.mockRejectedValueOnce(new Error('no'))
+  await send('dock-power', 'press')
+  await wait(50)
+  expect(exit).toHaveBeenCalledTimes(1)
+  launch.mockResolvedValueOnce({ exit: false })
+  await send('shelf', 'press')
+  await wait(1000)
+  expect(launch).toHaveBeenCalledTimes(2)
+})

@@ -64,7 +64,15 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
 
 fn connect(port: u16) -> Option<TcpStream> {
     let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let s = TcpStream::connect_timeout(&to, Duration::from_millis(700)).ok()?;
+    let s = match TcpStream::connect_timeout(&to, Duration::from_millis(700)) {
+        Err(e) if !matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::TimedOut) => {
+            // The console may refuse an app what a time limit needs. On the console itself a
+            // connection is there or refused at once, so it can do without.
+            TcpStream::connect(to)
+        }
+        done => done,
+    }
+    .ok()?;
     let limit = Some(Duration::from_secs(6));
     s.set_read_timeout(limit).ok()?;
     s.set_write_timeout(limit).ok()?;

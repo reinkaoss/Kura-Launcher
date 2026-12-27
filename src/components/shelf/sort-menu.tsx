@@ -7,7 +7,7 @@ import { MenuRow } from '@/components/ui/dropdown-menu'
 import type { Game } from '@/lib/games'
 import { SYSTEM_IDS, system } from '@/lib/systems'
 import { cn } from '@/lib/utils'
-import { BASIC, Controls } from './controls'
+import { BASIC, Controls, Key } from './controls'
 import { PANEL, PanelList } from './game-panel'
 import {
   countOf,
@@ -31,6 +31,7 @@ export function SortButton({
   handle,
   down,
   right,
+  hint,
   onFocus,
   onPress,
 }: {
@@ -39,6 +40,8 @@ export function SortButton({
   handle: RefObject<NativeHandle | null>
   down: RefObject<NativeHandle | null>
   right: RefObject<NativeHandle | null>
+  /** Whether to say which button opens it. */
+  hint: boolean
   onFocus: () => void
   onPress: () => void
 }) {
@@ -64,6 +67,12 @@ export function SortButton({
           <Text className={cn('text-base', focused ? 'text-ps-on-selection' : 'text-white')}>
             {summary || 'Sort and filter'}
           </Text>
+          {/* Opens it from anywhere on the tab. With the focus here it is Cross. */}
+          {hint ? (
+            <View className={focused ? 'opacity-0' : ''}>
+              <Key button="touchpad" />
+            </View>
+          ) : null}
         </>
       )}
     </Pressable>

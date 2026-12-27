@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createServerFn } from '@tanstack/react-start'
 import { toast } from '@/components/ui/toast'
-import { notSaved } from '@/lib/library'
+import { notSaved, useOverdue } from '@/lib/library'
 import { readJson, writeJson } from '@/server/files'
 import { defaults, layoutSchema, type Preferences } from './layout'
 
@@ -42,6 +42,7 @@ export function useLayout() {
     mutate(next)
     return true
   }
-  /** `ready`: these are the saved ones, or there is no reading them. */
-  return { preferences, save, ready: isFetched }
+  const overdue = useOverdue(isFetched)
+  /** `ready`: these are the saved ones, or there is no waiting for them any longer. */
+  return { preferences, save, ready: isFetched || overdue }
 }

@@ -4,7 +4,8 @@
  * over the same connection:  SHELF2 <shelf title id> <game title id>\n
  * It answers "ready\n", or "blind\n" when it cannot tell whether the shelf is open.
  * The shelf says "go\n" and closes itself, and the connection with it; the game
- * starts. Without a "go" nothing happens: the shelf has given up waiting.
+ * starts. Without a "go" nothing happens: the shelf has given up waiting. Nor does it
+ * when something else was opened meanwhile, as a game that is started closes that.
  *
  * Built by build.sh. SPDX-License-Identifier: GPL-3.0-or-later */
 
@@ -30,6 +31,8 @@ int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(uint32_t *);
 int sceLncUtilInitialize(void);
 int sceLncUtilGetAppId(const char *title_id);
+int sceLncUtilGetAppIdOfRunningBigApp(void);
+int sceLncUtilSetAppFocus(int app_id, int flag);
 int sceLncUtilLaunchApp(const char *title_id, const char *argv[], launch_param *);
 int sceSystemServiceLaunchApp(const char *title_id, char **argv, launch_param *);
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
@@ -55,10 +58,33 @@ static int is_title_id(const char *s) {
 
 static int is_running(const char *title_id) { return sceLncUtilGetAppId(title_id) > 0; }
 
-/* The app's sandbox folder goes last, some seconds after the app itself. */
+/* The shelf, and what was in front when it asked: the shelf too, whatever it is called. */
+static int shelf_app, front_app;
+
+static int is_other(int app) { return app > 0 && app != shelf_app && app != front_app; }
+
+/* Whether something else is open, the shelf itself included. That may have been so all along:
+ * a game started now would close it without asking. */
+static int moved_on(const char *shelf) {
+  return is_other(sceLncUtilGetAppIdOfRunningBigApp()) || is_other(sceLncUtilGetAppId(shelf));
+}
+
+/* Started from the home screen, an app stays behind it until it is brought forward. */
+static int in_front(int app) {
+  if (app > 0) sceLncUtilSetAppFocus(app, 0);
+  return app >= 0;
+}
+
+/* Whether the game is open, however that came about. Then all that is left is to show it. */
+static int is_up(const char *game) {
+  int app = sceLncUtilGetAppId(game);
+  return app > 0 && in_front(app);
+}
+
+/* The app's sandbox folder goes last, some seconds after the app itself. -1: cannot tell. */
 static int has_sandbox(const char *title_id) {
   DIR *dir = opendir("/mnt/sandbox");
-  if (!dir) return 0;
+  if (!dir) return -1;
   int found = 0;
   for (struct dirent *e; !found && (e = readdir(dir));) {
     found = strncmp(e->d_name, title_id, 9) == 0 && e->d_name[9] == '_';
@@ -82,7 +108,7 @@ static int hung_up(void) {
 static const char *reason(uint32_t code) {
   switch (code) {
     case 0x80940031: return "it is not installed";
-    case 0x80940033: return "ShadowMountPlus could not mount it; restart the console";
+    case 0x80940033: return "the console starts no mounted game right now. Is ShadowMountPlus running?";
     case 0x80a40009: return "it needs its disc";
     case 0x80a40027: return "the wrong disc is in the drive";
     case 0x80a40028: return "the disc is still being read, try again";
@@ -94,7 +120,10 @@ int main(void) {
   signal(SIGPIPE, SIG_IGN);
   char line[64];
   size_t n = 0;
-  while (n < sizeof line - 1 && read(STDIN_FILENO, line + n, 1) == 1 && line[n] != '\n') n++;
+  while (n < sizeof line - 1 && heard(5000) && read(STDIN_FILENO, line + n, 1) == 1 &&
+         line[n] != '\n') {
+    n++;
+  }
   line[n] = 0;
   char shelf[16], game[16];
   if (sscanf(line, "SHELF2 %15s %15s", shelf, game) != 2 || !is_title_id(shelf) ||
@@ -106,7 +135,9 @@ int main(void) {
   sceLncUtilInitialize();
   /* The shelf is open now: it is on the other end. When neither sign of that can be
    * seen, neither can its end. */
-  if (!is_running(shelf) && !has_sandbox(shelf)) {
+  shelf_app = sceLncUtilGetAppId(shelf);
+  front_app = sceLncUtilGetAppIdOfRunningBigApp();
+  if (shelf_app <= 0 && has_sandbox(shelf) != 1) {
     write(STDOUT_FILENO, "blind\n", 6);
     return 1;
   }
@@ -117,16 +148,25 @@ int main(void) {
   }
   if (memcmp(go, "go\n", 3) != 0) return 1;
 
-  /* Starting a mounted game while the shelf is still open can wedge the mount
-   * service, so nothing is started until the shelf is gone. */
-  int waited = 0, closed = 0;
-  while ((!(closed = closed || hung_up()) || is_running(shelf) || has_sandbox(shelf)) &&
-         waited++ < 300) {
-    usleep(100000);
-  }
-  if (!closed || is_running(shelf)) {
-    notify("The shelf did not close, so the game was not started.");
-    return 1;
+  /* Starting a mounted game while the shelf is still open can wedge the mount service, so
+   * nothing is started until the shelf is gone: 30 seconds for the app, then 12 for its
+   * folder, which ShadowMountPlus itself waits 10 for. */
+  char text[160];
+  for (int closed = 0, app = 300, folder = 120;; usleep(100000)) {
+    closed = closed || hung_up();
+    /* An app that plays music may have been open all along. */
+    if (closed && !is_running(shelf) && is_up(game)) return 0;
+    if (closed && moved_on(shelf)) {
+      snprintf(text, sizeof text, "Something else is open, so %s was not started.", game);
+      notify(text);
+      return 1;
+    }
+    if (!closed || is_running(shelf)) {
+      if (app-- > 0) continue;
+      notify("The shelf did not close, so the game was not started.");
+      return 1;
+    }
+    if (has_sandbox(shelf) == 0 || folder-- <= 0) break;
   }
   usleep(500000);
 
@@ -136,26 +176,24 @@ int main(void) {
   sceUserServiceGetForegroundUser(&param.user_id);
 
   const char *argv[] = {0};
+  if (moved_on(shelf)) return 1;
   int result = sceLncUtilLaunchApp(game, argv, &param);
-  if (result >= 0) return 0;
+  if (in_front(result)) return 0;
 
   /* An error can come back although the game is starting; asking twice would
    * send it to the background. */
-  for (waited = 0; waited < 40; waited++) {
-    if (is_running(game)) return 0;
-    usleep(100000);
+  for (int i = 0; i < 40; i++, usleep(100000)) {
+    if (is_up(game)) return 0;
   }
-  int second = sceSystemServiceLaunchApp(game, (char **)argv, &param);
-  if (second >= 0) return 0;
-  for (waited = 0; waited < 40; waited++) {
-    if (is_running(game)) return 0;
-    usleep(100000);
+  if (moved_on(shelf)) return 1;
+  if (in_front(sceSystemServiceLaunchApp(game, (char **)argv, &param))) return 0;
+  for (int i = 0; i < 40; i++, usleep(100000)) {
+    if (is_up(game)) return 0;
   }
-  char text[160];
   snprintf(text, sizeof text, "%s did not start: %s (0x%08x)", game, reason((uint32_t)result),
            (unsigned)result);
   notify(text);
-  /* Nothing is running now: back to the shelf rather than an empty home screen. */
-  sceLncUtilLaunchApp(shelf, argv, &param);
+  /* Back to the shelf rather than an empty home screen. */
+  if (!moved_on(shelf)) in_front(sceLncUtilLaunchApp(shelf, argv, &param));
   return 1;
 }

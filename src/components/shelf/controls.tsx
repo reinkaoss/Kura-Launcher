@@ -10,6 +10,7 @@ const keys: Partial<Record<HintItem['button'], string>> = {
   options: 'F1',
   l1: 'Q',
   r1: 'E',
+  up: '↑',
   down: '↓',
   left: '←',
   right: '→',

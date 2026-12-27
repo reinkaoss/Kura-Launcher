@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { Busy } from '../lib/busy'
+import { Busy, Offline } from '../lib/busy'
 import { ART_SOURCES, type Heroes, heroesSchema, INK, isSettled } from '../lib/heroes'
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, REGIONS, sameGame, withoutEdition } from '../lib/titles'
@@ -131,7 +131,7 @@ async function firstOf<T>(looks: Look<T>[]) {
  * count as a source that is down, and it would stay so after they are switched on.
  */
 export async function mustBeOnline(): Promise<void> {
-  if (!(await mayGoOnline())) throw new Error('Looking for artwork online is off in Settings.')
+  if (!(await mayGoOnline())) throw new Offline()
 }
 
 const offline = () => new Error('No source of artwork can be reached: offline, or blocked.')

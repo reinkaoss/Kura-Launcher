@@ -90,9 +90,9 @@ describe('starting the 3D shelf', () => {
     expect(await beginStart()).toEqual({ crashed: false })
   })
 
-  it('does not throw when the marker cannot be written', async () => {
+  it('says so when no marker can be left, as a crash would go unnoticed', async () => {
     broken.add('writeFile')
-    expect(await beginStart()).toEqual({ crashed: false })
+    await expect(beginStart()).rejects.toThrow('input/output error')
     expect(files.has(MARKER)).toBe(false)
   })
 

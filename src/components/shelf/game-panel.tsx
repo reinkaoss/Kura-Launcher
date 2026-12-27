@@ -1,6 +1,6 @@
 import { FocusScope, type NativeHandle, ScrollView, Text, View } from '@prosperokit/react'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Eye,
   EyeOff,
@@ -18,6 +18,7 @@ import { Children, type ReactNode, type RefObject, useEffect, useRef, useState }
 import { MenuRow } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
+import { lookNow } from '@/lib/look-ups'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
 import { type CoverChoice, saveCover, searchCovers } from '@/server/covers'
 import { BASIC, Controls } from './controls'
@@ -293,11 +294,14 @@ function Covers({
   onEdit,
   onDone,
 }: GamePanelProps & { onDone: () => void }) {
+  const client = useQueryClient()
   const search = useQuery({
     enabled: online,
     queryKey: ['covers', game.system, game.title, coverKey !== ''],
     queryFn: () =>
-      searchCovers({ data: { system: game.system, title: game.title, key: coverKey } }),
+      lookNow(client, () =>
+        searchCovers({ data: { system: game.system, title: game.title, key: coverKey } }),
+      ),
   })
   const [saving, setSaving] = useState<string>()
   /** Whether one of the covers has the focus, and not a row above them. */

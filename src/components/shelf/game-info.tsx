@@ -7,6 +7,7 @@ import { isInk } from '@/lib/heroes'
 import { cn } from '@/lib/utils'
 import type { Part, Place } from '@/native-modules'
 import { useArt, usePart } from './art'
+import { Key } from './controls'
 import { Figures } from './figures'
 import { Lines } from './lines'
 
@@ -135,8 +136,10 @@ interface GameInfoProps {
   play?: string
   /** It is not on this console. */
   missing: boolean
-  /** What Cross acts on now: Play is only white while that is Play. */
+  /** Where the focus is. A button is only white while it is there, as on every other page. */
   area: Area
+  /** Shows that Up goes to the buttons. */
+  hint?: boolean
   /** The first button, which Up from the cases goes to, and what is to the left of it. */
   first: RefObject<NativeHandle | null>
   left?: RefObject<NativeHandle | null>
@@ -146,7 +149,7 @@ interface GameInfoProps {
 }
 
 /** Where the focus is on the home screen: the cases, a button beside them, or the top bar. */
-export type Area = 'sort' | 'cases' | 'play' | 'more' | 'bar'
+export type Area = 'sort' | 'cases' | 'play' | 'more' | 'bar' | 'dock'
 
 /** Shared by every shelf. Reserve two lines for both title and description.
  * The bar ends at y=120. The remaining 840px band has its centre at y=540. */
@@ -159,6 +162,7 @@ export function GameInfo({
   play,
   missing,
   area,
+  hint,
   first,
   left,
   onArea,
@@ -166,7 +170,7 @@ export function GameInfo({
   onMore,
 }: GameInfoProps) {
   const logo = game.logo
-  const ahead = area === 'cases' || area === 'play'
+  const chosen = area === 'play'
   return (
     <View
       testID="info"
@@ -194,16 +198,21 @@ export function GameInfo({
         ) : null}
       </View>
       <View testID="actions" className="mt-5 h-[64px] flex-row items-center gap-4">
-        {/* Balance More on the right so Play sits directly beneath the logo. */}
-        {play || missing ? <View className="w-[64px]" /> : null}
+        {/* As wide as More on the right, so that Play sits directly beneath the logo. */}
+        <View testID="way-up" className="w-[64px] items-center">
+          {hint ? <Key button="up" /> : null}
+        </View>
         {play ? (
           <Button
             ref={first}
             nextFocusLeft={left}
             testID="play"
             variant="default"
-            className={cn('min-w-[288px] px-12 focus:ring-[5px]', !ahead && 'bg-black/70')}
-            labelClassName={cn('text-lg font-normal', !ahead && 'text-white')}
+            className={cn(
+              'min-w-[288px] border-2 border-white/60 px-12 focus:ring-[5px]',
+              !chosen && 'bg-black/70',
+            )}
+            labelClassName={cn('text-lg font-normal', !chosen && 'text-white')}
             onFocus={() => onArea('play')}
             onPress={onPlay}
           >
@@ -238,6 +247,7 @@ export function GameInfo({
             ))
           }
         </Button>
+        {play || missing ? null : <View className="w-[64px]" />}
       </View>
     </View>
   )

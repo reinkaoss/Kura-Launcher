@@ -6,23 +6,28 @@ const server = {
   beginStart: vi.fn<() => Promise<{ crashed: boolean }>>(),
   endStart: vi.fn<() => Promise<void>>(),
 }
-const stage = { fail: vi.fn() }
+let drawn = () => {}
+const stage = { fail: vi.fn(), drawn: Promise.resolve(), hasGames: false }
+const L2 = 0x100
+const pad = { state: vi.fn<() => Promise<{ buttons: number }>>() }
 vi.mock('@/server/start', () => server)
 vi.mock('./stage', () => ({ stage }))
+vi.mock('@prosperokit/native/client', () => ({ pad }))
 
 const crashed = vi.fn()
 let allowed: boolean
+let late: boolean
 let starting: boolean
 let close = () => {}
 let hooks: typeof import('./safe-start')
 
-let use: 'shelf' | 'pictures' = 'shelf'
+let use: 'shelf' | 'pictures' | null | undefined = 'shelf'
 let again = () => {}
 
 function Screen() {
   const [, draw] = useState(0)
   again = () => draw((n) => n + 1)
-  allowed = hooks.useSafeStart(use, crashed)
+  ;({ allowed, late } = hooks.useSafeStart(use, crashed))
   starting = hooks.useStarting()
   return null
 }
@@ -42,6 +47,9 @@ describe('useSafeStart', () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     use = 'shelf'
+    stage.drawn = Promise.resolve()
+    stage.hasGames = false
+    pad.state.mockImplementation(async () => ({ buttons: 0 }))
     server.beginStart.mockImplementation(async () => ({ crashed: false }))
     server.endStart.mockImplementation(async () => {})
   })
@@ -64,11 +72,90 @@ describe('useSafeStart', () => {
     expect(starting).toBe(false)
   })
 
+  it('keeps the marker until the games have been drawn, however long that takes', async () => {
+    stage.drawn = new Promise((done) => (drawn = done))
+    await open()
+    await wait(5000)
+    expect(server.endStart).not.toHaveBeenCalled()
+    drawn()
+    await wait(1900)
+    expect(server.endStart).not.toHaveBeenCalled()
+    await wait(200)
+    expect([server.endStart.mock.calls.length, starting]).toEqual([1, false])
+  })
+
+  it('does not wait for ever for a shelf with nothing on it', async () => {
+    stage.drawn = new Promise(() => {})
+    await open()
+    await wait(10_100)
+    expect([server.endStart.mock.calls.length, starting]).toEqual([1, false])
+  })
+
+  it('waits longer for games that take long to draw', async () => {
+    stage.drawn = new Promise(() => {})
+    await open()
+    stage.hasGames = true
+    await wait(31_000)
+    expect(server.endStart).not.toHaveBeenCalled()
+    await wait(1100)
+    expect(server.endStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start 3D while L2 is held, and only looks at that once', async () => {
+    pad.state.mockImplementation(async () => ({ buttons: L2 | 0x4000 }))
+    await open()
+    await wait()
+    expect(crashed).toHaveBeenCalledWith('held')
+    expect(server.beginStart).not.toHaveBeenCalled()
+    expect(server.endStart, 'an old marker goes too').toHaveBeenCalledTimes(1)
+    expect([allowed, starting]).toEqual([false, false])
+    // Turned on again in Settings, by hand.
+    use = 'pictures'
+    act(again)
+    await wait()
+    expect([allowed, crashed.mock.calls.length]).toEqual([true, 1])
+  })
+
+  it('starts as ever when the controller cannot be read', async () => {
+    pad.state.mockImplementation(() => Promise.reject(new Error('no controller')))
+    await open()
+    await wait()
+    expect(allowed).toBe(true)
+  })
+
+  it('takes the marker away before a game is started, but never holds that up', async () => {
+    let answer = (_: { crashed: boolean }) => {}
+    server.beginStart.mockImplementation(() => new Promise((done) => (answer = done)))
+    await open()
+    await wait()
+    const over = vi.fn()
+    void hooks.startIsOver().then(over)
+    await wait(100)
+    expect(over, 'the marker is being written').not.toHaveBeenCalled()
+    answer({ crashed: false })
+    await wait()
+    expect([over.mock.calls.length, server.endStart.mock.calls.length]).toEqual([1, 1])
+
+    void hooks.startIsOver().then(over)
+    await wait(0)
+    expect(over, 'with no marker there is nothing to wait for').toHaveBeenCalledTimes(2)
+  })
+
+  it('does not hold up a game when the storage is full', async () => {
+    server.endStart.mockImplementation(() => Promise.reject(new Error('storage')))
+    await open()
+    await wait()
+    const over = vi.fn()
+    void hooks.startIsOver().then(over)
+    await wait(0)
+    expect(over).toHaveBeenCalledTimes(1)
+  })
+
   it('does not start 3D after a crash, and goes on with the rest', async () => {
     server.beginStart.mockImplementation(async () => ({ crashed: true }))
     await open()
     await wait()
-    expect(crashed).toHaveBeenCalledTimes(1)
+    expect(crashed.mock.calls).toEqual([['crashed']])
     expect([allowed, starting]).toEqual([false, false])
   })
 
@@ -81,13 +168,51 @@ describe('useSafeStart', () => {
 
     close()
     stage.fail.mockClear()
-    server.beginStart.mockImplementation(() => new Promise(() => {}))
+    let answer = (_: { crashed: boolean }) => {}
+    server.beginStart.mockImplementation(() => new Promise((done) => (answer = done)))
     await open()
-    await wait(2900)
-    expect(stage.fail).not.toHaveBeenCalled()
-    await wait(200)
-    expect(stage.fail).toHaveBeenCalledTimes(1)
-    expect(allowed).toBe(false)
+    await wait(20_000)
+    expect(stage.fail, 'it may only be waiting for its turn').not.toHaveBeenCalled()
+    expect([allowed, late]).toEqual([false, true])
+    answer({ crashed: false })
+    await wait()
+    expect([allowed, late]).toEqual([true, false])
+  })
+
+  it('writes no other marker while the app is closing, unless it stays open', async () => {
+    let gone = () => {}
+    server.endStart.mockImplementation(() => new Promise((done) => (gone = done)))
+    use = 'pictures'
+    await open()
+    hooks.pictureRead()
+    await wait(2100)
+    expect(server.endStart).toHaveBeenCalledTimes(1)
+    use = 'shelf'
+    act(again)
+    await wait(1100)
+    expect([allowed, late], 'the flat shelf, meanwhile').toEqual([false, true])
+    const over = vi.fn()
+    void hooks.startIsOver().then(over)
+    await wait()
+    expect(over).not.toHaveBeenCalled()
+    gone()
+    await wait()
+    expect(over).toHaveBeenCalledTimes(1)
+    expect([server.beginStart.mock.calls.length, allowed]).toEqual([1, false])
+    act(hooks.startGoesOn)
+    await wait()
+    expect([server.beginStart.mock.calls.length, allowed]).toEqual([2, true])
+  })
+
+  it('lets pictures be read while the marker of a start that went well is taken away', async () => {
+    server.endStart.mockImplementation(() => new Promise(() => {}))
+    await open()
+    await wait(2100)
+    expect(server.endStart).toHaveBeenCalledTimes(1)
+    const marked = vi.fn()
+    void hooks.startMarked().then(marked)
+    await wait()
+    expect(marked).toHaveBeenCalledTimes(1)
   })
 
   it('tells when the marker is there, and when it is gone', async () => {
@@ -106,25 +231,91 @@ describe('useSafeStart', () => {
     expect(told).toEqual(['marked', 'proven'])
   })
 
-  it('guards a tab that opens without the shelf, and then the shelf by itself', async () => {
+  it('starts the shelf at once under the marker of a tab that opened without it', async () => {
     use = 'pictures'
+    stage.drawn = new Promise((done) => (drawn = done))
     await open()
     await wait()
     expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 1])
-    // The marker of the one must not be taken for a crash of the other.
     use = 'shelf'
     act(again)
-    await wait(1000)
-    expect([allowed, server.beginStart.mock.calls.length]).toEqual([false, 1])
-    await wait(1100)
-    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 2])
+    await wait()
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 1])
+    await wait(5000)
+    expect(server.endStart, 'the shelf has not drawn yet').not.toHaveBeenCalled()
+    drawn()
     await wait(2100)
-    expect([server.endStart.mock.calls.length, starting]).toEqual([2, false])
+    expect([server.endStart.mock.calls.length, starting]).toEqual([1, false])
     // The shelf looks at pictures too.
     use = 'pictures'
     act(again)
     await wait()
-    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 2])
+    expect([allowed, server.beginStart.mock.calls.length]).toEqual([true, 1])
+  })
+
+  it('guards the shelf anew when it was left before it had drawn', async () => {
+    stage.drawn = new Promise((done) => (drawn = done))
+    await open()
+    await wait()
+    use = null
+    act(again)
+    await wait(2100)
+    expect([server.endStart.mock.calls.length, starting]).toEqual([1, false])
+    use = 'shelf'
+    act(again)
+    await wait()
+    expect([allowed, starting, server.beginStart.mock.calls.length]).toEqual([true, true, 2])
+  })
+
+  it('lets nothing be asked before it is known whether 3D is wanted', async () => {
+    use = undefined
+    await open()
+    const marked = vi.fn()
+    void hooks.startMarked().then(marked)
+    await wait(1000)
+    expect(marked).not.toHaveBeenCalled()
+    use = null
+    act(again)
+    await wait()
+    expect(marked).toHaveBeenCalledTimes(1)
+    expect(server.beginStart).not.toHaveBeenCalled()
+
+    close()
+    use = undefined
+    await open()
+    void hooks.startMarked().then(marked)
+    await wait(3000)
+    expect(marked, 'but not for ever').toHaveBeenCalledTimes(2)
+  })
+
+  it('makes what is on the page wait for a marker that the page asks for a moment later', async () => {
+    use = null
+    await open()
+    await wait()
+    let answer = (_: { crashed: boolean }) => {}
+    server.beginStart.mockImplementation(() => new Promise((done) => (answer = done)))
+    const marked = vi.fn()
+    void hooks.startMarked().then(marked)
+    use = 'shelf'
+    act(again)
+    await wait(1000)
+    expect(marked).not.toHaveBeenCalled()
+    answer({ crashed: false })
+    await wait()
+    expect(marked).toHaveBeenCalledTimes(1)
+  })
+
+  it('says so when the marker takes long', async () => {
+    let answer = (_: { crashed: boolean }) => {}
+    server.beginStart.mockImplementation(() => new Promise((done) => (answer = done)))
+    await open()
+    await wait(900)
+    expect([allowed, late]).toEqual([false, false])
+    await wait(200)
+    expect([allowed, late]).toEqual([false, true])
+    answer({ crashed: false })
+    await wait()
+    expect([allowed, late]).toEqual([true, false])
   })
 
   it('leaves no marker in the preview, which is closed all the time', async () => {

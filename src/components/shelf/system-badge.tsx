@@ -11,6 +11,8 @@ const SIZES = {
 }
 /** For one long line of letters, which would be too low to read in the width of the others. */
 const LONG = { ratio: 6, normal: { wide: 176, side: 12 }, small: { wide: 98, side: 6 } }
+/** A name with more letters than this is as wide as such a logo. */
+const LETTERS = 7
 /** A logo that is nearly as high as it is wide needs more of the height to be read. */
 const SQUARE = 1.6
 /** For systems whose boxes have no strip, or a black one that is lost on a dark page. */
@@ -93,7 +95,8 @@ export function SystemBadge({ id, small = false }: { id: SystemId; small?: boole
       ? WHITE
       : badgeColours(box.band)
   const shown = logo ? logo.ratio / (logo.part ?? 1) : 1
-  const { wide, side } = shown > LONG.ratio ? LONG[small ? 'small' : 'normal'] : size
+  const isLong = logo ? shown > LONG.ratio : short.length > LETTERS
+  const { wide, side } = isLong ? LONG[small ? 'small' : 'normal'] : size
   return (
     <View
       testID={`badge-${id}`}

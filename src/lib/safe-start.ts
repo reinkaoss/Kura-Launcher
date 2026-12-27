@@ -1,34 +1,102 @@
+import { pad } from '@prosperokit/native/client'
 import { useAppInfo } from '@prosperokit/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { beginStart, endStart } from '@/server/start'
 import { stage } from './stage'
 
-/**
- * How long after its start the 3D shelf counts as working. Its first picture takes
- * a fraction of a second, and an app closed by hand before this looks like a crash.
- */
+/** How long the native code must have gone on well after its first work, to count as working. */
 const PROVEN_MS = 2000
 
-/** How long to wait for the marker. The console's storage may be busy or full. */
-const PATIENCE_MS = 3000
+/** The same without any work for it: an empty shelf, or games without a picture. */
+const IDLE_MS = 8000
+
+/** The longest that the first games may take to be drawn. */
+const DRAWN_MS = 30_000
+
+/** How long a page may take to say what it wants. */
+const UNDECIDED_MS = 3000
+
+/** How long to wait for the marker before the flat shelf is shown instead of nothing. */
+const OVERDUE_MS = 1000
 
 /**
  * What of the native code is started: the 3D shelf, or only what looks at pictures, for a
  * tab that opens as a grid or a list.
  */
 export type NativeUse = 'shelf' | 'pictures'
-type State = 'unknown' | 'asking' | 'clear'
-// Each once every time the app is started.
-const states: Record<NativeUse, State> = { shelf: 'unknown', pictures: 'unknown' }
-/** The 3D shelf looks at pictures too. */
-const isClear = (use: NativeUse) => states[use] === 'clear' || states.shelf === 'clear'
-const waiting = new Set<() => void>()
-/** From asking for the marker until it is gone again. */
-let marked = false
+/** Why it is not started, and is to be switched off: the last start never ended, or L2 is held. */
+export type Unsafe = 'crashed' | 'held'
 
-function setMarked(next: boolean): void {
-  marked = next
-  for (const listener of waiting) listener()
+/** L2 among the pressed buttons, as the console numbers them. */
+const L2 = 0x0100
+
+/** On its way there and back it may be waiting behind an artwork look-up of ten seconds. */
+let marker: 'none' | 'written' | 'there' | 'removed' = 'none'
+/** Whether this app is about to be closed. Nothing is started then. */
+let leaving = false
+/** Whether it is known what is wanted. The first page says so once it has read the settings. */
+let decided = false
+/** How many starts have been waiting for long. */
+let overdue = 0
+/** Whether anything was started since the app was opened. */
+let opened = false
+/** What may be started, each once every time the app is opened. */
+const clear = new Set<NativeUse>()
+/** And has done its first work. */
+const proved = new Set<NativeUse>()
+/** How many of them the marker is kept for. */
+let watched = 0
+const waiting = new Set<() => void>()
+
+/** The 3D shelf looks at pictures too. */
+const isClear = (use: NativeUse) => clear.has(use) || clear.has('shelf')
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
+
+let hasRead = () => {}
+const firstRead = new Promise<void>((done) => {
+  hasRead = done
+})
+/** Call when the native code has read a picture. */
+export const pictureRead = () => hasRead()
+
+/** The first work of each. Only a crash before the end of that is sure to be noticed. */
+const work: Record<NativeUse, () => Promise<void>> = {
+  shelf: () => Promise.race([stage.drawn, idle()]),
+  pictures: () => Promise.race([firstRead, pause(IDLE_MS)]),
+}
+
+async function idle(): Promise<void> {
+  await pause(IDLE_MS)
+  if (stage.hasGames) await pause(DRAWN_MS - IDLE_MS)
+}
+
+/**
+ * Whether L2 is held while the app opens: the way in when 3D cases stop the app each time,
+ * and the marker is lost with them.
+ */
+async function isHeld(): Promise<boolean> {
+  if (opened) return false
+  opened = true
+  return pad.state().then(
+    ({ buttons }) => (buttons & L2) !== 0,
+    () => false,
+  )
+}
+
+function tell(): void {
+  for (const listener of [...waiting]) listener()
+}
+
+function setMarker(next: typeof marker): void {
+  marker = next
+  tell()
+}
+
+function decide(): void {
+  if (decided) return
+  decided = true
+  tell()
 }
 
 function subscribe(listener: () => void) {
@@ -43,13 +111,12 @@ function subscribe(listener: () => void) {
  * until then: the marker is taken away in the same queue, and a game started in the
  * meantime would leave it behind, which looks like a crash.
  */
-export function useStarting(): boolean {
-  return useSyncExternalStore(subscribe, () => marked)
-}
+export const useStarting = () => useSyncExternalStore(subscribe, isStarting)
+
+/** The same, for what is not drawn. */
+export const isStarting = () => marker !== 'none'
 
 async function until(done: () => boolean): Promise<void> {
-  // Whoever starts the shelf does so in the same breath as whoever asks this.
-  await new Promise((next) => setTimeout(next, 0))
   if (done()) return
   await new Promise<void>((resolve) => {
     const stop = subscribe(() => {
@@ -60,74 +127,155 @@ async function until(done: () => boolean): Promise<void> {
   })
 }
 
-/** Resolves once the marker is there, or none is needed: nothing may be asked before it. */
-export const startMarked = () => until(() => !Object.values(states).includes('asking'))
+/** Resolves when `isStarting` is false. */
+export const startEnded = () => until(() => !isStarting())
+
+/** The page that decides may never be opened. */
+async function untilDecided(done: () => boolean): Promise<void> {
+  if (!decided) setTimeout(decide, UNDECIDED_MS)
+  // What is on the page asks before the page itself has said what it wants.
+  await null
+  await until(() => decided && done())
+}
+
+/**
+ * Resolves once the marker is there, or none is needed: nothing may be asked before it, and no
+ * native code used.
+ */
+export const startMarked = () =>
+  untilDecided(() => marker !== 'written' && (marker !== 'removed' || proved.size > 0))
 
 /** Resolves once the marker is gone again: when `useStarting` is false. */
-export const startProven = () => until(() => !marked)
+export const startProven = () => untilDecided(() => marker === 'none')
 
-/** Call before closing the app on purpose, so that it is not taken for a crash. */
-export function startIsOver(): Promise<void> {
-  return Object.values(states).includes('clear') ? endStart() : Promise.resolve()
+/**
+ * Call before the app is closed on purpose, by itself or by websrv, so that it is not taken
+ * for a crash. It may never resolve, when the console's storage does not answer.
+ */
+export async function startIsOver(): Promise<void> {
+  leaving = true
+  while (marker !== 'none') {
+    if (marker === 'there') await unmark()
+    else await until(() => marker === 'none' || marker === 'there')
+  }
+}
+
+/** Call when the app was not closed after all. */
+export function startGoesOn(): void {
+  leaving = false
+  tell()
+}
+
+async function unmark(): Promise<void> {
+  setMarker('removed')
+  await endStart().catch(() => {})
+  setMarker('none')
+}
+
+/** Leaves the marker, unless there is a reason not to start. */
+async function reasonNotTo(): Promise<Unsafe | null> {
+  if (await isHeld()) return 'held'
+  return (await beginStart()).crashed ? 'crashed' : null
+}
+
+/** Whether the marker is there now. If not, nothing may be started. */
+async function mark(onUnsafe: (why: Unsafe) => void): Promise<boolean> {
+  setMarker('written')
+  try {
+    // However long that takes: the console ends what gets no answer, with an error.
+    const why = await reasonNotTo()
+    if (!why) {
+      setMarker('there')
+      return true
+    }
+    // It goes, so that turning 3D on again in Settings is a fresh try.
+    void unmark()
+    onUnsafe(why)
+  } catch {
+    // Without a marker a crash goes unnoticed, so the shelf is given up for this session.
+    stage.fail('could not be started safely')
+    // It may have been left all the same.
+    void unmark()
+  }
+  return false
+}
+
+/** Whether `use` may start now, under the marker. Waits for its turn, which may be never. */
+async function mayBegin(isWanted: () => boolean, onUnsafe: (why: Unsafe) => void) {
+  let isLate = false
+  const late = setTimeout(() => {
+    isLate = true
+    overdue++
+    tell()
+  }, OVERDUE_MS)
+  try {
+    const free = () => !leaving && (marker === 'none' || marker === 'there')
+    while (!free()) await until(free)
+    return isWanted() && (marker === 'there' || (await mark(onUnsafe)))
+  } finally {
+    clearTimeout(late)
+    if (isLate) overdue--
+  }
+}
+
+/** Lets `use` start under the marker, and takes that away once its first work has gone well. */
+async function begin(
+  use: NativeUse,
+  isWanted: () => boolean,
+  left: Promise<void>,
+  onUnsafe: (why: Unsafe) => void,
+): Promise<void> {
+  if (!(await mayBegin(isWanted, onUnsafe))) return
+  watched++
+  if (isWanted()) {
+    clear.add(use)
+    tell()
+    await Promise.race([work[use]().then(() => isWanted() && proved.add(use)), left])
+  }
+  await pause(PROVEN_MS)
+  // Also when the shelf has failed by then: the app is still here, so it is no crash.
+  if (--watched === 0 && marker === 'there') await unmark()
 }
 
 /**
  * Guards against an app that dies every time it starts. A marker is left on the
- * console before the native code is first used and taken away once that has gone
- * well for a while. A marker that is still there at the next start means the
- * last one never got that far: `onCrashed` runs and the native code is not used.
+ * console before the native code is first used and taken away once its first work is
+ * done and has gone well for a while. A marker that is still there at the next start means
+ * the last one never got that far: `onUnsafe` runs and the native code is not used.
  *
  * Only on the console: a preview is closed and reloaded all the time, and cannot
  * take the computer down with it.
  *
- * Without an answer about the marker there is no safeguard, so the shelf is given up
- * for this session.
- *
- * `use` is `null` while nothing of it is wanted. Returns whether it may be started now.
+ * `use` is `null` when nothing of it is wanted, and `undefined` as long as that is not known.
+ * `allowed`: it may be started now. `late`: that takes long, so show something else meanwhile.
  */
-export function useSafeStart(use: NativeUse | null, onCrashed: () => void): boolean {
+export function useSafeStart(
+  use: NativeUse | null | undefined,
+  onUnsafe: (why: Unsafe) => void,
+): { allowed: boolean; late: boolean } {
   const guarded = useAppInfo().platform === 'ps5'
   const [, again] = useState(0)
   useEffect(() => subscribe(() => again((n) => n + 1)), [])
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, whoever asks
   useEffect(() => {
-    if (!use || !guarded || isClear(use) || states[use] === 'asking') return
-    states[use] = 'asking'
-    // The marker of the other use would look like that of a crash.
-    if (marked) void startProven().then(() => begin(use))
-    else begin(use)
+    if (use === undefined) return
+    if (!use || !guarded || isClear(use)) return decide()
+    let leave = () => {}
+    let isWanted = true
+    const left = new Promise<void>((done) => {
+      leave = done
+    })
+    void begin(use, () => isWanted, left, onUnsafe)
+    decide()
+    return () => {
+      isWanted = false
+      // It never got to work, so the next time is its first again.
+      if (!proved.has(use)) clear.delete(use)
+      leave()
+    }
   }, [use, guarded])
 
-  function begin(use: NativeUse) {
-    setMarked(true)
-    const settle = (next: State) => {
-      clearTimeout(late)
-      states[use] = next
-      for (const listener of waiting) listener()
-    }
-    const unsafe = () => stage.fail('could not be started safely')
-    const late = setTimeout(unsafe, PATIENCE_MS)
-    beginStart().then(
-      ({ crashed }) => {
-        if (crashed) {
-          // The marker goes, so that turning 3D on again in Settings is a fresh try.
-          void endStart().finally(() => setMarked(false))
-          settle('unknown')
-          onCrashed()
-          return
-        }
-        settle('clear')
-        // Also when the shelf has failed by then: the app is still here, so it is no crash.
-        setTimeout(() => void endStart().finally(() => setMarked(false)), PROVEN_MS)
-      },
-      () => {
-        unsafe()
-        settle('clear')
-        // It may have been left all the same.
-        void endStart().finally(() => setMarked(false))
-      },
-    )
-  }
-
-  return use !== null && (!guarded || isClear(use))
+  if (!use) return { allowed: false, late: false }
+  const allowed = !guarded || isClear(use)
+  return { allowed, late: !allowed && overdue > 0 }
 }

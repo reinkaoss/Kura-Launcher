@@ -91,7 +91,7 @@ export function useStats(game: Game | undefined): GameStats {
   const titleId = onConsole && played?.installed ? played.id : undefined
 
   useEffect(() => {
-    if (!onConsole || user === undefined) return
+    if (!onConsole || user === undefined || starting) return
     firstLook ??= Date.now()
     const ask = () =>
       askOnce(`play times of ${user}`, async () => {
@@ -99,7 +99,7 @@ export function useStats(game: Game | undefined): GameStats {
       })
     const timer = setTimeout(ask, Math.max(0, firstLook + PLAYED_MS - Date.now()))
     return () => clearTimeout(timer)
-  }, [onConsole, user, client])
+  }, [onConsole, user, client, starting])
 
   useEffect(() => {
     if (!titleId || user === undefined || starting) return

@@ -33,7 +33,10 @@ vi.mock('@tanstack/react-start', () => ({
 
 const { fetchLogo, savedLogos } = await import('./logos')
 const { resetSources } = await import('./covers')
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])
+// 256 by 256, as much of a picture as is looked at.
+const png = new Uint8Array(24)
+png.set([0x89, 0x50, 0x4e, 0x47])
+png.set([0, 0, 1, 0, 0, 0, 1, 0], 16)
 const ps5 = { data: { system: 'ps5' } } as const
 
 beforeEach(() => {

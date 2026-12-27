@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
 import { BASIC, Controls } from '@/components/shelf/controls'
 import { askText } from '@/components/shelf/keyboard'
+import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { useOnline, useSettings } from '@/lib/library'
@@ -23,6 +24,9 @@ interface ToggleRow {
   /** Pressing it would change nothing now. */
   disabled?: boolean
 }
+
+/** Most changes are saved before anyone could read that they are being saved. */
+const SLOW_MS = 400
 
 const TOGGLES: ToggleRow[] = [
   {
@@ -58,13 +62,10 @@ const TOGGLES: ToggleRow[] = [
   },
 ]
 
-/** The row that takes the focus: after Back from another page, the one that led there. */
-let returnTo = 'appearance'
-
 function SettingsPage() {
-  const [first] = useState(returnTo)
+  const [first] = useState(opensAt.row)
   useEffect(() => {
-    returnTo = 'appearance'
+    opensAt.row = 'appearance'
   }, [])
   const [appearance, show] = useState(false)
   const anchor = useRef<NativeHandle>(null)
@@ -86,13 +87,29 @@ function SettingsPage() {
     toast(key ? 'Your SteamGridDB key is saved.' : 'Your SteamGridDB key is removed.')
   }
 
+  /** What was switched and is not on the console yet: saving waits for an artwork look-up. */
+  const [saving, setSaving] = useState<Toggle>()
+  const flip = async (key: NonNullable<Toggle>, on: boolean) => {
+    const slow = setTimeout(() => setSaving(key), SLOW_MS)
+    await update({ [key]: on })
+    clearTimeout(slow)
+    setSaving((now) => (now === key ? undefined : now))
+  }
+
   const toggle = ({ key, title, description, on = settings[key], disabled }: ToggleRow) => ({
     key,
     title,
     description,
     disabled,
-    onPress: () => update({ [key]: !on }),
-    trailing: <Switch focusable={false} checked={on} className="min-h-0 px-0" />,
+    onPress: () => void flip(key, !on),
+    trailing: ({ focused }: { focused: boolean }) => (
+      <View className="flex-row items-center gap-5">
+        {saving === key ? (
+          <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>Saving…</Text>
+        ) : null}
+        <Switch focusable={false} checked={on} className="min-h-0 px-0" />
+      </View>
+    ),
   })
 
   return (
@@ -113,7 +130,7 @@ function SettingsPage() {
             title: 'Customise tabs',
             description: 'Rename, move or hide tabs, and choose how each one shows its games.',
             onPress: () => {
-              returnTo = 'tab-names'
+              opensAt.row = 'tab-names'
               void router.navigate({ to: '/tabs' })
             },
           },

@@ -9,7 +9,10 @@ import { fs } from './gate'
  */
 const MARKER = 'data://starting.json'
 
-/** Call before the 3D shelf is started. `crashed`: the last start never finished. */
+/**
+ * Call before the 3D shelf is started. `crashed`: the last start never finished. Rejects when
+ * no marker can be left: a crash would go unnoticed then.
+ */
 export const beginStart = createServerFn({ method: 'POST' }).handler(
   async (): Promise<{ crashed: boolean }> => {
     let crashed = false
@@ -23,12 +26,13 @@ export const beginStart = createServerFn({ method: 'POST' }).handler(
       await writeJson(MARKER, { at: new Date().toISOString() })
     } catch (e) {
       console.warn('start: the marker could not be written', e)
+      if (!crashed) throw e
     }
     return { crashed }
   },
 )
 
-/** Call once the 3D shelf has been drawing for a few seconds. */
+/** Call once the 3D shelf has drawn its games, and for a while longer. */
 export const endStart = createServerFn({ method: 'POST' }).handler(async (): Promise<void> => {
   try {
     if (await fs.exists({ path: MARKER })) await fs.remove({ path: MARKER })
