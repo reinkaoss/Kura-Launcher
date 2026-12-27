@@ -10,6 +10,9 @@ import {
   moveTab,
   navigate,
   orderedTabs,
+  removeCollection,
+  toggleMember,
+  viewFor,
   windowStart,
 } from './layout'
 
@@ -56,4 +59,44 @@ it('keeps pins first while sorting within a tab without mutating the library', (
   expect(gamesForTab(games, 'ps5', prefs).map((g) => g.id)).toEqual(['Zulu', 'Apple', 'Lime'])
   expect(gamesForTab(games, 'all', prefs)).toEqual(games)
   expect(gamesForTab(games, 'ps4', prefs)).toEqual([])
+})
+
+it('orders Continue Playing by history, excluding tiles, missing dates and old entries', () => {
+  const games = Array.from(
+    { length: 23 },
+    (_, i) => ({ id: String(i), system: i === 22 ? 'media' : 'ps5' }) as Game,
+  )
+  const history = Object.fromEntries(games.slice(1).map((g) => [g.id, Number(g.id)]))
+  const recent = gamesForTab(games, 'recent', { ...defaults, pinned: ['1'] }, history)
+  expect(recent).toEqual(games.slice(2, 22).reverse())
+  expect(gamesForTab(games, 'recent', defaults)).toEqual([])
+})
+it('stores collection membership independently of games and removes its tab settings', () => {
+  const id = 'collection-123'
+  const prefs = layoutSchema.parse({
+    collections: [{ id, name: 'Weekend', members: [] }],
+    order: [id, 'all'],
+    hidden: [id],
+    views: { [id]: 'List' },
+    sorting: { [id]: 'System' },
+    ratings: { a: 4 },
+    pinned: ['a'],
+  })
+  const added = layoutSchema.parse(JSON.parse(JSON.stringify(toggleMember(prefs, id, 'a'))))
+  const games = [{ id: 'a' }, { id: 'b' }] as Game[]
+  expect(gamesForTab(games, id, added)).toEqual([games[0]])
+  expect(toggleMember(added, id, 'a')).toEqual(prefs)
+  expect(removeCollection(added, id)).toEqual({
+    ...defaults,
+    order: ['all'],
+    ratings: { a: 4 },
+    pinned: ['a'],
+  })
+})
+it('preserves older preferences and gives explicit tab views priority over presets', () => {
+  const prefs = layoutSchema.parse({ views: { ps5: 'Compact' } })
+  expect(prefs.appearance.preset).toBe('Classic')
+  prefs.appearance = { ...prefs.appearance, preset: 'Collector' }
+  expect(viewFor(prefs, 'all')).toBe('Gallery')
+  expect(viewFor(prefs, 'ps5')).toBe('Compact')
 })

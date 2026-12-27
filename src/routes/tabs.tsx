@@ -3,40 +3,65 @@ import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/re
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
+import { createCollection, lastPlace, useHistory } from '@/components/shelf/home'
 import {
   cycleSort,
   cycleView,
   defaults,
   dimensions,
   gamesForTab,
+  homeTabs,
   type Layout,
   moveTab,
   orderedTabs,
+  removeCollection,
+  type TabId as ShelfId,
+  tabNames,
+  viewFor,
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { Cover } from '@/components/shelf/library-view'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
-import { type Game, type ShelfId, shelvesOf } from '@/lib/games'
+import type { Game } from '@/lib/games'
 import { useLibrary } from '@/lib/library'
-import { lastPlace } from '@/lib/place'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
 function TabsPage() {
   const { games, settings, update } = useLibrary()
-  const names = settings.tabNames
+  const history = useHistory(games)
   const { preferences, save } = useLayout()
-  const ids = shelvesOf(games)
+  const names = tabNames(settings.tabNames, preferences)
+  const ids = homeTabs(games, preferences)
   const tabs = orderedTabs(ids, preferences, true)
   const [current, setCurrent] = useState<ShelfId>(() => lastPlace()?.shelf ?? 'all')
   const selected = tabs.includes(current) ? current : 'all'
   const hidden = preferences.hidden.includes(selected)
-  const layout = preferences.views[selected] ?? 'Shelf'
-  const examples = gamesForTab(games, selected, preferences)
+  const layout = viewFor(preferences, selected)
+  const examples = gamesForTab(games, selected, preferences, history)
   const [onReset, setOnReset] = useState(false)
   const [reset, setReset] = useState(false)
-  usePadButton('options', () => !onReset && save(cycleSort(preferences, selected)))
+  const group = preferences.collections.find((c) => c.id === selected)
+  const [deleting, setDeleting] = useState<string>()
+  usePadButton('l2', () => {
+    if (!onReset) void createCollection(preferences, save)
+  })
+  usePadButton('r2', () => {
+    if (!group || onReset) return
+    if (deleting !== group.id) {
+      setDeleting(group.id)
+      return
+    }
+    setDeleting(undefined)
+    save(removeCollection(preferences, group.id))
+    setCurrent('all')
+    toast('Collection removed. Your games are unchanged.')
+  })
+  usePadButton(
+    'options',
+    () => !onReset && selected !== 'recent' && save(cycleSort(preferences, selected)),
+  )
   usePadButton('l1', () => !onReset && save(moveTab(ids, preferences, selected, -1)))
   usePadButton('r1', () => !onReset && save(moveTab(ids, preferences, selected, 1)))
   usePadButton('square', () => !onReset && save(cycleView(preferences, selected)))
@@ -53,11 +78,27 @@ function TabsPage() {
   const askName = async (id: ShelfId) => {
     try {
       const typed = await native.ime.open({
-        title: `Name of the “${defaultShelfName(id)}” tab (leave empty for the normal name)`,
+        title: group
+          ? 'Rename collection'
+          : `Name of the “${defaultShelfName(id)}” tab (leave empty for the normal name)`,
         initial: shelfName(id, names),
         maxLength: NAME_LENGTH,
       })
-      if (typed !== null) update({ tabNames: renameShelf(names, id, typed) })
+      if (typed === null) return
+      if (group) {
+        const name = typed.trim()
+        if (!name) return
+        if (
+          preferences.collections.some(
+            (c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase(),
+          )
+        )
+          return toast('Name already in use.')
+        save({
+          ...preferences,
+          collections: preferences.collections.map((c) => (c.id === id ? { ...c, name } : c)),
+        })
+      } else update({ tabNames: renameShelf(settings.tabNames, id, typed) })
     } catch (e) {
       toast({
         title: 'No keyboard',
@@ -72,7 +113,7 @@ function TabsPage() {
       <View className="gap-2">
         <Text className="text-3xl font-light text-white">Customise tabs</Text>
         <Text className="text-base text-ps-text-muted">
-          Choose a view for each tab. Hiding a tab keeps its games in your library.
+          Select a tab to rename it. Add games from Options → Collections.
         </Text>
       </View>
       <View className="flex-1 flex-row gap-[96px]">
@@ -84,6 +125,7 @@ function TabsPage() {
               testID={`edit-tab-${id}`}
               onFocus={() => {
                 setReset(false)
+                setDeleting(undefined)
                 setCurrent(id)
               }}
               onPress={() => askName(id)}
@@ -113,9 +155,7 @@ function TabsPage() {
                       focused ? 'text-sm text-ps-on-selection' : 'text-sm text-ps-text-muted'
                     }
                   >
-                    {preferences.hidden.includes(id)
-                      ? 'Hidden'
-                      : (preferences.views[id] ?? 'Shelf')}
+                    {preferences.hidden.includes(id) ? 'Hidden' : viewFor(preferences, id)}
                   </Text>
                 </>
               )}
@@ -133,7 +173,7 @@ function TabsPage() {
                 setReset(true)
                 return
               }
-              save({ ...defaults, pinned: preferences.pinned })
+              save({ ...preferences, order: defaults.order, hidden: [], views: {}, sorting: {} })
               void update({ tabNames: {} })
               setReset(false)
               toast('Tab names, order, visibility, sorting and views restored.')
@@ -154,19 +194,24 @@ function TabsPage() {
         <View className="flex-1 gap-6 pt-4">
           <Text numberOfLines={1} className="text-xl font-light text-white">
             {shelfName(selected, names)} · {examples.length}
-            {names[selected] ? `   (${defaultShelfName(selected)})` : ''}
+            {!group && names[selected] ? `   (${defaultShelfName(selected)})` : ''}
           </Text>
           <Preview games={examples} layout={layout} />
           <Text className="text-2xl font-light text-white">
-            {layout} · {preferences.sorting[selected] ?? 'Default'} order
+            {layout} ·{' '}
+            {selected === 'recent'
+              ? 'Most recent first'
+              : `${preferences.sorting[selected] ?? 'Default'} order`}
           </Text>
           <Text className="text-base text-ps-text-muted">{descriptions[layout]}</Text>
           <Text className="text-sm text-ps-text-muted">
-            {selected === 'all'
-              ? 'This tab is always visible.'
-              : hidden
-                ? 'Hidden from the home screen.'
-                : 'Visible on the home screen.'}
+            {deleting === selected
+              ? 'Press remove again to delete this collection. Games will be kept.'
+              : selected === 'all'
+                ? 'This tab is always visible.'
+                : hidden
+                  ? 'Hidden from the home screen.'
+                  : 'Visible on the home screen.'}
           </Text>
         </View>
       </View>
@@ -182,7 +227,9 @@ function TabsPage() {
                   { button: 'l1', label: 'Move left' },
                   { button: 'r1', label: 'Move right' },
                   { button: 'square', label: 'Change view' },
-                  { button: 'options', label: 'Sort' },
+                  ...(selected === 'recent' ? [] : [{ button: 'options' as const, label: 'Sort' }]),
+                  { button: 'l2', label: 'New collection' },
+                  ...(group ? [{ button: 'r2' as const, label: 'Remove' }] : []),
                   ...(selected === 'all'
                     ? []
                     : [{ button: 'triangle' as const, label: hidden ? 'Show' : 'Hide' }]),

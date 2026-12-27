@@ -9,6 +9,10 @@ const keys: Partial<Record<HintItem['button'], string>> = {
   options: 'F1',
   l1: 'Q',
   r1: 'E',
+  down: '↓',
+  l2: 'Z',
+  r2: 'C',
+  touchpad: 'F2',
 }
 
 /** Match the desktop host's keyboard bindings while keeping console glyphs on PS5. */

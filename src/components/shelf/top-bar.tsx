@@ -3,11 +3,11 @@ import { formatClock, useClock } from '@prosperokit/ui'
 import { ButtonGlyph, UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { type IconNode, Settings } from 'lucide'
-import type { ShelfId } from '@/lib/games'
-import { system } from '@/lib/systems'
+import { SYSTEM_IDS, system } from '@/lib/systems'
 import { useProfile } from '@/lib/use-profile'
 import { cn } from '@/lib/utils'
 import { Avatar } from './avatar'
+import type { TabId as ShelfId } from './layout'
 
 export const lens: IconNode = [
   ['circle', { cx: '10', cy: '10', r: '7.25' }],
@@ -21,14 +21,17 @@ const ROOM = 7
 export const NAME_LENGTH = 18
 
 /** The widest a tab is drawn, and a guess at what each letter of its name takes. */
-const TAB_WIDTH = 260
+const TAB_WIDTH = 330
 const LETTER_WIDTH = 20
 const GAP = 32
 /** What the tabs can take between L1 and R1, on a screen 1920 wide. */
 const TABS_WIDTH = 1080
 
 export function defaultShelfName(id: ShelfId): string {
-  return id === 'all' ? 'All games' : system(id).short
+  if (id === 'all') return 'All games'
+  if (id === 'recent') return 'Continue Playing'
+  const platform = SYSTEM_IDS.find((s) => s === id)
+  return platform ? system(platform).short : 'Collection'
 }
 
 /** Your own name for a tab when you gave it one, otherwise the normal one. */
@@ -77,12 +80,21 @@ interface TopBarProps {
   current: ShelfId
   /** Your own names for the tabs, from the settings. */
   names: Record<string, string>
+  clock?: boolean
   onSearch: () => void
   onProfile: () => void
   onSettings: () => void
 }
 
-export function TopBar({ shelves, current, names, onSearch, onProfile, onSettings }: TopBarProps) {
+export function TopBar({
+  shelves,
+  current,
+  names,
+  clock = true,
+  onSearch,
+  onProfile,
+  onSettings,
+}: TopBarProps) {
   const now = useClock()
   const profile = useProfile()
   return (
@@ -98,7 +110,7 @@ export function TopBar({ shelves, current, names, onSearch, onProfile, onSetting
               testID={`tab-${id}`}
               numberOfLines={1}
               className={cn(
-                'max-w-[260px] text-xl',
+                'max-w-[330px] text-xl',
                 id === current ? 'font-bold text-white' : 'font-light text-white/80',
               )}
             >
@@ -133,7 +145,9 @@ export function TopBar({ shelves, current, names, onSearch, onProfile, onSetting
       >
         <Avatar profile={profile} size={52} online />
       </Pressable>
-      <Text className="ml-3 text-xl font-light text-white">{formatClock(now)}</Text>
+      {clock ? (
+        <Text className="ml-3 text-xl font-light text-white">{formatClock(now)}</Text>
+      ) : null}
     </View>
   )
 }

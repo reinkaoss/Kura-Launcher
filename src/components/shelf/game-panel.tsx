@@ -5,8 +5,10 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Eye,
   EyeOff,
+  FolderPlus,
   Gamepad2,
   Image as ImageIcon,
+  Info,
   Pencil,
   Pin,
   PinOff,
@@ -20,14 +22,18 @@ import type { Edit, Game } from '@/lib/games'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
 import { type CoverChoice, saveCover, searchCovers } from '@/server/covers'
 import { CoverGrid } from './cover-grid'
+import { createCollection } from './home'
+import { toggleMember } from './layout'
+import { useLayout } from './layout-store'
 
-type Page = 'menu' | 'system' | 'cover'
+type Page = 'collections' | 'menu' | 'system' | 'cover'
 
 interface GamePanelProps {
   game: Game
   /** Whether pressing play would do anything. */
   canPlay: boolean
   pinned: boolean
+  onDetails: () => void
   onPin: () => void
   coverKey: string
   returnFocusTo: RefObject<NativeHandle | null>
@@ -45,6 +51,7 @@ function message(error: unknown): string {
 /** What the Options button opens: everything about one game, beside its case. */
 export function GamePanel(props: GamePanelProps) {
   const { game, onClose, returnFocusTo, onPreview } = props
+  const { preferences, save } = useLayout()
   const focus = useDialogFocus({ returnFocusTo })
   const [page, setPage] = useState<Page>('menu')
   // The row a page was opened from takes the focus again.
@@ -66,18 +73,44 @@ export function GamePanel(props: GamePanelProps) {
       >
         <View className="gap-2 px-5">
           <Text className="text-base font-normal text-ps-text-muted">
-            {page === 'system'
-              ? 'Which system is this game from?'
-              : page === 'cover'
-                ? 'Choose a cover'
-                : game.stock
-                  ? 'PlayStation app'
-                  : system(game.system).name}
+            {page === 'collections'
+              ? 'Collections'
+              : page === 'system'
+                ? 'Which system is this game from?'
+                : page === 'cover'
+                  ? 'Choose a cover'
+                  : game.stock
+                    ? 'PlayStation app'
+                    : system(game.system).name}
           </Text>
           <Text numberOfLines={1} className="text-2xl font-light text-ps-text">
             {game.title}
           </Text>
         </View>
+        {page === 'collections' ? (
+          <ScrollView className="flex-1">
+            <MenuRow
+              icon={FolderPlus}
+              autoFocus
+              onPress={() => void createCollection(preferences, save, game)}
+            >
+              New collection
+            </MenuRow>
+            {preferences.collections.map((c) => (
+              <MenuRow
+                key={c.id}
+                indicator="check"
+                checked={c.members.includes(game.id)}
+                onPress={() => {
+                  save(toggleMember(preferences, c.id, game.id))
+                  if (c.members.includes(game.id)) onClose()
+                }}
+              >
+                {c.name}
+              </MenuRow>
+            ))}
+          </ScrollView>
+        ) : null}
         {page === 'menu' ? <Menu {...props} from={from} onPage={setPage} /> : null}
         {page === 'system' ? <Systems {...props} onDone={back} /> : null}
         {page === 'cover' ? <Covers {...props} onDone={back} /> : null}
@@ -94,6 +127,7 @@ function Menu({
   canPlay,
   pinned,
   onPin,
+  onDetails,
   from,
   onPlay,
   onEdit,
@@ -117,6 +151,16 @@ function Menu({
           <MenuSeparator />
         </>
       ) : null}
+      <MenuRow icon={Info} onPress={onDetails}>
+        Game details
+      </MenuRow>
+      <MenuRow
+        icon={FolderPlus}
+        autoFocus={from === 'collections'}
+        onPress={() => onPage('collections')}
+      >
+        Collections
+      </MenuRow>
       <MenuRow
         testID="menu-system"
         icon={Gamepad2}
