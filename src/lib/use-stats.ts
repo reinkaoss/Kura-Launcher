@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { fetchPlayed, fetchTrophies, readStats } from '@/server/stats'
 import type { Game } from './games'
+import { useStarting } from './safe-start'
 import type { AllStats, Stats } from './stats'
 import { isTile } from './systems'
 
@@ -73,6 +74,7 @@ export function useStats(game: Game | undefined): GameStats {
   const client = useQueryClient()
   const { platform } = useAppInfo()
   const onConsole = platform === 'ps5'
+  const starting = useStarting()
   const { data } = useQuery({ queryKey: STATS, queryFn: () => readStats(), enabled: onConsole })
   // Whoever is signed in; `null` when the console does not say, `undefined` until it did.
   const { data: user } = useQuery({
@@ -100,7 +102,7 @@ export function useStats(game: Game | undefined): GameStats {
   }, [onConsole, user, client])
 
   useEffect(() => {
-    if (!titleId || user === undefined) return
+    if (!titleId || user === undefined || starting) return
     const ask = () =>
       askOnce(`trophies of ${user} in ${titleId}`, async () => {
         const trophies = await fetchTrophies({ data: { titleId, user } })
@@ -112,7 +114,7 @@ export function useStats(game: Game | undefined): GameStats {
       })
     const timer = setTimeout(ask, TROPHIES_MS)
     return () => clearTimeout(timer)
-  }, [titleId, user, client])
+  }, [titleId, user, client, starting])
 
   const { title, system } = played ?? {}
   const sample = useMemo(

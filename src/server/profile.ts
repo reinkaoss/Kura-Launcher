@@ -2,9 +2,8 @@ import { fs, http, system } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { FALLBACK_NAME, PROFILE_NAME_LENGTH, type Profile, profileSchema } from '../lib/profile'
-import { pngSize } from './apps'
-import { imageType } from './covers'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
+import { imageType, jpegSize, pngSize } from './pictures'
 
 /**
  * The name and the picture are in folders an app may not look in, but websrv
@@ -21,20 +20,6 @@ const savedSchema = profileSchema.extend({ user: z.string() })
 type Saved = z.infer<typeof savedSchema>
 
 const MOST_BYTES = 4 << 20
-
-/** Width and height, when `b` is a JPEG. */
-function jpegSize(b: Uint8Array): [number, number] | null {
-  if (imageType(b) !== 'jpg') return null
-  const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
-  // A row of parts, each with a marker and its length. A "start of frame" has the size.
-  for (let at = 2; at + 9 <= b.length && b[at] === 0xff; at += 2 + view.getUint16(at + 2)) {
-    const marker = view.getUint8(at + 1)
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      return [view.getUint16(at + 7), view.getUint16(at + 5)]
-    }
-  }
-  return null
-}
 
 /** Only what can certainly be drawn is kept, whatever the file is called. */
 export function usableAvatar(b: Uint8Array): boolean {
@@ -77,7 +62,7 @@ async function onlyUser(): Promise<string | null> {
 
 /** What was saved last time. A picture whose file is gone is left out. */
 async function savedProfile(): Promise<Saved | null> {
-  const saved = await readJson(FILE, savedSchema.nullable(), null)
+  const saved = await readCache(FILE, savedSchema.nullable(), null)
   if (!saved?.avatar) return saved
   const there = await fs.exists({ path: saved.avatar }).catch(() => false)
   return there ? saved : { ...saved, avatar: undefined }

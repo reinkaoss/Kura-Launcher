@@ -2,8 +2,8 @@ import { fs, http, system } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { STOCK_APPS } from '../lib/apps'
-import { imageType } from './covers'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
+import { pngSize } from './pictures'
 
 /**
  * The console keeps the icons of its own apps where an app may not look, but
@@ -21,13 +21,6 @@ export type AppIcons = z.infer<typeof indexSchema>
 
 /** An icon is a few hundred kilobytes. */
 const MOST_BYTES = 4 << 20
-
-/** Width and height, when `b` is the start of a PNG. */
-export function pngSize(b: Uint8Array): [number, number] | null {
-  if (imageType(b) !== 'png' || b.length < 24) return null
-  const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
-  return [view.getUint32(16), view.getUint32(20)]
-}
 
 /** Only what the shelf can certainly draw is kept: a saved icon is never asked about again. */
 export function usableIcon(b: Uint8Array): boolean {
@@ -55,7 +48,7 @@ async function firstIcon(folder: string): Promise<Uint8Array | null> {
 
 /** The icons saved before. One whose file is gone is left out, so it is read again. */
 export async function savedIcons(): Promise<AppIcons> {
-  const index = await readJson(INDEX, indexSchema, {})
+  const index = await readCache(INDEX, indexSchema, {})
   const there: AppIcons = {}
   for (const [id, path] of Object.entries(index)) {
     if (await fs.exists({ path }).catch(() => false)) there[id] = path

@@ -5,7 +5,7 @@
 //! app to close, then starts the game (`launcher/launch.c`). Where no loader
 //! answers, websrv's launch page is used instead.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{Error, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,6 +46,8 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
     }
     if let Some(s) = connect(loader) {
         return ask_helper(s, title, own)
+            // Open until this app ends: that is how the helper knows that it has.
+            .map(std::mem::forget)
             .map(|()| true)
             .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
     }
@@ -69,17 +71,21 @@ fn connect(port: u16) -> Option<TcpStream> {
     Some(s)
 }
 
-fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<()> {
+fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpStream> {
     s.write_all(HELPER)?;
-    s.write_all(format!("SHELF1 {own} {title}\n").as_bytes())?;
+    s.write_all(format!("SHELF2 {own} {title}\n").as_bytes())?;
     // Only close this app once the helper has the request.
     let mut reply = [0u8; 6];
     s.read_exact(&mut reply)?;
-    if &reply == b"ready\n" {
-        Ok(())
-    } else {
-        Err(std::io::Error::new(ErrorKind::InvalidData, "unexpected reply"))
+    match &reply {
+        b"ready\n" => {}
+        b"blind\n" => return Err(Error::other("it cannot tell when this app has closed")),
+        _ => return Err(Error::new(ErrorKind::InvalidData, "unexpected reply")),
     }
+    // A helper that was slow to start may answer when nobody waits for it any more.
+    // Without this it leaves the game alone.
+    s.write_all(b"go\n")?;
+    Ok(s)
 }
 
 fn ask_websrv(mut s: TcpStream, title: &str) -> std::io::Result<()> {
@@ -94,7 +100,7 @@ fn ask_websrv(mut s: TcpStream, title: &str) -> std::io::Result<()> {
     if head.ends_with(b" 200") || head.ends_with(b" 503") {
         Ok(())
     } else {
-        Err(std::io::Error::other(String::from_utf8_lossy(&head).into_owned()))
+        Err(Error::other(String::from_utf8_lossy(&head).into_owned()))
     }
 }
 
@@ -123,6 +129,14 @@ mod tests {
                 }
             }
             s.write_all(reply).unwrap();
+            if reply == b"ready\n" {
+                let mut go = [0u8; 3];
+                s.read_exact(&mut go).unwrap();
+                got.extend_from_slice(&go);
+                // Still open: the app has not ended.
+                s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+                assert!(s.read(&mut buf).is_err());
+            }
             got
         });
         (port, t)
@@ -135,17 +149,26 @@ mod tests {
 
     #[test]
     fn the_helper_gets_its_program_then_the_request() {
-        let line = b"SHELF1 PPSA91671 CUSA12345\n";
+        let line = b"SHELF2 PPSA91671 CUSA12345\n";
         let (port, t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
         assert!(launch("CUSA12345", OWN, port, closed()).unwrap());
         let got = t.join().unwrap();
-        assert!(got.starts_with(HELPER) && got.ends_with(line));
+        assert!(got.starts_with(HELPER));
+        assert_eq!(got[HELPER.len()..], [&line[..], b"go\n"].concat());
     }
 
     #[test]
     fn a_helper_that_says_nothing_keeps_the_app_open() {
         let (port, t) = serve(Some(HELPER.len()), b"");
         assert_eq!(launch("CUSA12345", OWN, port, closed()).unwrap_err().code, "EHELPER");
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn a_helper_that_cannot_watch_this_app_starts_nothing() {
+        let (port, t) = serve(Some(HELPER.len()), b"blind\n");
+        let e = launch("CUSA12345", OWN, port, closed()).unwrap_err();
+        assert!(e.code == "EHELPER" && e.message.contains("cannot tell"), "{e:?}");
         t.join().unwrap();
     }
 

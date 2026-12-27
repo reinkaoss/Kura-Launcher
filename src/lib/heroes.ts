@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** Raised when a source is added, so that old misses are asked again. */
-export const ART_SOURCES = 3
+export const ART_SOURCES = 4
 
 /** Wide pictures and logos looked for online, by artwork name. */
 export const heroesSchema = z.record(
@@ -23,5 +23,5 @@ export type Heroes = z.infer<typeof heroesSchema>
 export function isSettled(hero: Heroes[string], key: string): boolean {
   // Sources added since may have what was missing.
   if (hero.sources < ART_SOURCES && (hero.file === null || hero.logo === null)) return false
-  return hero.file !== null || hero.keyed || key === ''
+  return (hero.file !== null && hero.logo !== null) || hero.keyed || key === ''
 }

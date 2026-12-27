@@ -54,6 +54,8 @@ struct State {
     /// Since when the render thread has owed a picture: there is work for it,
     /// and no finished picture is waiting to be taken.
     owed: Option<Instant>,
+    /// When a picture was last asked for.
+    asked: Option<Instant>,
 }
 
 /// What `Theatre::take` hands over.
@@ -100,6 +102,7 @@ impl Theatre {
                 resting: true,
                 stats: Stats::default(),
                 owed: None,
+                asked: None,
             }),
             wake: Condvar::new(),
         });
@@ -124,6 +127,12 @@ impl Theatre {
         // Asked first: artwork is delivered as a command before it stops counting.
         let printing = self.orders.pending();
         let mut s = self.shared.lock();
+        // Nobody asked for a while: the whole app was paused, in rest mode for example,
+        // and the render thread with it.
+        let paused = s.asked.replace(Instant::now()).is_some_and(|t| t.elapsed() > STALL / 2);
+        if paused && s.owed.is_some() {
+            s.owed = Some(Instant::now());
+        }
         let picture = s.ready.take();
         let busy = !s.resting || !s.commands.is_empty();
         if picture.is_some() {
@@ -405,6 +414,7 @@ mod tests {
         let services = test_services().services;
         let (made, whole) = crate::covers::make(
             &show.games[i],
+            false,
             &services,
             &crate::covers::Hush::default(),
             &Renderer::new(1),
@@ -460,6 +470,7 @@ mod tests {
                 resting: true,
                 stats: Stats::default(),
                 owed: None,
+                asked: None,
             }),
             wake: Condvar::new(),
         });
@@ -471,6 +482,9 @@ mod tests {
         let since = t.shared.lock().owed.expect("a picture is owed");
         t.shared.lock().owed = since.checked_sub(STALL + Duration::from_secs(1));
         assert!(t.take().stalled);
+        // Back from rest mode: the render thread gets its time again.
+        t.shared.lock().asked = Instant::now().checked_sub(STALL);
+        assert!(!t.take().stalled);
         // A finished picture that nobody has taken is not the render thread's doing.
         let mut s = t.shared.lock();
         s.owed = None;

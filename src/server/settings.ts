@@ -1,5 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
-import { editsSchema } from '../lib/games'
+import { editsSchema, savedEditsSchema } from '../lib/games'
 import { defaultSettings, settingsSchema } from '../lib/settings'
 import { readJson, writeJson } from './files'
 
@@ -13,7 +13,7 @@ export const writeSettings = createServerFn({ method: 'POST' })
   .handler(({ data }) => writeJson(SETTINGS, data))
 
 /** What the player changed, by game. */
-export const savedEdits = () => readJson(EDITS, editsSchema, {})
+export const savedEdits = () => readJson(EDITS, savedEditsSchema, {})
 
 export const writeEdits = createServerFn({ method: 'POST' })
   .validator(editsSchema)

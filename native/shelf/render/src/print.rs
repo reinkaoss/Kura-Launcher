@@ -88,7 +88,8 @@ fn front(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
         return scaled(c, crop_to(c, w as f32 / h as f32), w, h);
     }
     let mut out = Bitmap::new(w, h, [0, 0, 0, 255]);
-    let band = (spec.band * h as f32 / spec.front_size().1) as u32;
+    let most = if matches!(spec.band_at, Band::Left) { w } else { h };
+    let band = ((spec.band * h as f32 / spec.front_size().1) as u32).min(most.saturating_sub(1));
     let body = match spec.band_at {
         Band::Top => (0, band as i32, w, h - band),
         Band::Left => (band as i32, 0, w - band, h),

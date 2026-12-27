@@ -21,6 +21,10 @@ vi.mock('@/server/console', () => server)
 vi.mock('@/server/apps', () => server)
 vi.mock('@/server/covers', () => server)
 vi.mock('@/server/settings', () => server)
+vi.mock('@/server/start', () => ({
+  beginStart: async () => ({ crashed: false }),
+  endStart: async () => {},
+}))
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('./collection', () => ({ LISTED: [], findArt: () => undefined, findAppArt: () => '' }))
 
@@ -39,10 +43,13 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
 })
 
 let useLibrary: typeof import('./library').useLibrary
+let useHero: typeof import('./library').useHero
+let focused = 0
 let last: ReturnType<typeof useLibrary>
 
 function Screen() {
   last = useLibrary()
+  useHero(last.games[focused], '')
   return null
 }
 
@@ -67,7 +74,9 @@ describe('useLibrary', () => {
   beforeEach(async () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
-    ;({ useLibrary } = await import('./library'))
+    ;({ useLibrary, useHero } = await import('./library'))
+    focused = 0
+    server.fetchHero.mockImplementation(never)
     server.readShelf.mockImplementation(async () => shelfWith())
     server.fetchInstalled.mockImplementation(async () => [astro, zelda])
     server.fetchScan.mockImplementation(async () => null)
@@ -173,7 +182,37 @@ describe('useLibrary', () => {
     answer('data://astro-box.jpg')
     await wait()
     expect(last.games[0]?.cover).toBe('data://astro-box.jpg')
-    // Both screens look for themselves; neither asks again.
-    expect(server.fetchScan.mock.calls.length).toBeLessThanOrEqual(2)
+    // Both screens want it; it is asked for once.
+    expect(server.fetchScan).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes on to the next game when one cannot be looked up, and does not try it again', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ found: {} }))
+    server.fetchScan.mockImplementation(async ({ data }) => {
+      if (data.title === 'Astro') throw new Error('title too odd')
+      return 'data://zelda.jpg'
+    })
+    open()
+    await wait()
+    await wait()
+    expect(server.fetchScan.mock.calls.map(([{ data }]) => data.title)).toEqual(['Astro', 'Zelda'])
+    expect(last.games.map((g) => g.cover)).toContain('data://zelda.jpg')
+  })
+
+  it('looks for one wide picture at a time: next, the one of the game in focus by then', async () => {
+    let answer = (_: unknown) => {}
+    server.fetchHero.mockImplementation(() => new Promise((done) => (answer = done)))
+    open()
+    await wait(300)
+    expect(server.fetchHero).toHaveBeenCalledTimes(1)
+    focused = 1
+    await act(async () => last.update({ reducedMotion: true }))
+    await wait(1000)
+    expect(server.fetchHero).toHaveBeenCalledTimes(1)
+    answer({ file: null, logo: null, keyed: false, sources: 99 })
+    await wait(300)
+    await wait(300)
+    const titles = server.fetchHero.mock.calls.map(([ask]) => ask.data.title)
+    expect(titles).toEqual(['Astro', 'Zelda'])
   })
 })

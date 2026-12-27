@@ -2,7 +2,7 @@ import { http, system } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { type Installed, installedSchema, systemOf } from '../lib/games'
-import { readJson, writeJson } from './files'
+import { readCache, writeJson } from './files'
 
 /**
  * ShadowMountPlus 1.7 lists the console's games on this address. An app may not
@@ -25,7 +25,7 @@ const reply = z.object({
 })
 
 /** The games the console listed last time. */
-export const savedInstalled = () => readJson(CACHE, z.array(installedSchema), [])
+export const savedInstalled = () => readCache(CACHE, z.array(installedSchema), [])
 
 /** Asks the console for its games and saves the list; `null` when it does not answer. */
 export const fetchInstalled = createServerFn({ method: 'POST' }).handler(

@@ -28,12 +28,12 @@ system's box, and still starts with ✕. _Undo my changes_ puts back what was de
 - To start games: a payload loader (port 9021), or websrv (port 8080).
 
 **Artwork** is looked up once per game and kept on the console. Covers: scans of
-the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam, then the
+the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam (not for older systems, where it may be a remake), then the
 PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
 of the box; one you chose yourself never is. Wide pictures and logos: SteamGridDB when there is a
 key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam. A
 game without a wide picture gets a background made from its cover; one without a cover gets a
-printed title. One look-up takes ten seconds at most. Game titles are sent to those sites to search for them. A site that
+printed title. One look-up aims to take ten seconds at most; a very slow connection can stretch it. Game titles are sent to those sites to search for them. A site that
 cannot be reached (many consoles block Sony's addresses) is left alone until the app is started
 again, and what it might have had is asked for then.
 

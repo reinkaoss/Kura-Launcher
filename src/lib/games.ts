@@ -35,6 +35,22 @@ export type Edit = z.infer<typeof editSchema>
 export const editsSchema = z.record(z.string(), editSchema)
 export type Edits = z.infer<typeof editsSchema>
 
+/**
+ * The same as it is read back: what this version does not know, such as a system
+ * added in a later one, is left out without taking the other changes with it.
+ */
+export const savedEditsSchema: z.ZodType<Edits> = z.record(
+  z.string(),
+  z
+    .object({
+      system: editSchema.shape.system.catch(undefined),
+      title: editSchema.shape.title.catch(undefined),
+      cover: editSchema.shape.cover.catch(undefined),
+      hidden: editSchema.shape.hidden.catch(undefined),
+    })
+    .catch({}),
+)
+
 /** Part of the console itself rather than a game: the Store, Settings and so on. */
 export interface Stock {
   /** Title ID. */
