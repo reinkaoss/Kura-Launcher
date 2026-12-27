@@ -102,7 +102,7 @@ function More({ icon, on }: { icon: IconNode; on: boolean }) {
 }
 
 const ROUND_BUTTON =
-  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4'
+  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[5px] focus:ring-ps-accent-strong focus:ring-offset-4'
 
 export function TopBar({
   shelves,

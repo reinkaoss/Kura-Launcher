@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Controls } from '@/components/shelf/controls'
 import { Details } from '@/components/shelf/details'
 import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
+import { FocusMark } from '@/components/shelf/focus-mark'
 import { type Area, GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
 import {
@@ -499,13 +500,15 @@ function ShelfPage() {
       {!browsing && idle ? (
         <>
           <View
-            className="absolute left-0 right-0 top-0 h-[228px]"
+            className="absolute left-0 right-0 top-0 h-[520px]"
             style={{
               backgroundGradient: {
                 angle: 180,
                 stops: [
                   { offset: 0, color: '#050a16ed' },
-                  { offset: 0.46, color: '#050a16b8' },
+                  { offset: 0.22, color: '#050a16c0' },
+                  { offset: 0.5, color: '#050a164c' },
+                  { offset: 0.84, color: '#050a162e' },
                   { offset: 1, color: '#050a1600' },
                 ],
               },
@@ -526,6 +529,13 @@ function ShelfPage() {
           />
         </>
       ) : null}
+      {idle && area === 'cases' && selectedCase ? (
+        <FocusMark
+          center={selectedCase.left + selectedCase.width / 2}
+          top={956}
+          width={Math.min(196, Math.round(selectedCase.width * 0.56))}
+        />
+      ) : null}
       {!changing && look.label && selectedCase && game && mode !== 'panel' ? (
         <View
           testID="case-label"
@@ -538,7 +548,7 @@ function ShelfPage() {
           }}
         >
           {/* Dark, to be read on any picture. */}
-          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/55 p-2 pr-6">
+          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/75 p-2 pr-6">
             <SystemBadge id={game.system} />
             <Text numberOfLines={1} className="max-w-[840px] text-lg font-normal text-white">
               {game.title}

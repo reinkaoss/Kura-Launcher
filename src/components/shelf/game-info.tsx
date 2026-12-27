@@ -200,7 +200,7 @@ export function GameInfo({
             nextFocusLeft={left}
             testID="play"
             variant="default"
-            className={cn('min-w-[288px] px-12', !ahead && 'bg-white/20')}
+            className={cn('min-w-[288px] px-12 focus:ring-[5px]', !ahead && 'bg-black/70')}
             labelClassName={cn('text-lg font-normal', !ahead && 'text-white')}
             onFocus={() => onArea('play')}
             onPress={onPlay}
@@ -218,7 +218,7 @@ export function GameInfo({
           nextFocusLeft={play ? undefined : left}
           testID="more"
           variant="secondary"
-          className="w-[64px] gap-[6px] bg-white/20 px-0 focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4"
+          className="w-[64px] gap-[6px] border-2 border-white/60 bg-black/70 px-0 focus:ring-[5px] focus:ring-ps-accent-strong focus:ring-offset-4"
           onFocus={() => onArea('more')}
           onPress={onMore}
         >
