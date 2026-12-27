@@ -34,13 +34,14 @@ import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { SortMenu } from '@/components/shelf/sort-menu'
 import { StageView } from '@/components/shelf/stage-view'
+import { SystemBadge } from '@/components/shelf/system-badge'
 import { shelfName, TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { useHero, useSettings } from '@/lib/library'
 import { startIsOver, useSafeStart } from '@/lib/safe-start'
 import { stage, toShelf } from '@/lib/stage'
-import { isTile, type SystemId, system } from '@/lib/systems'
+import { isTile, type SystemId } from '@/lib/systems'
 
 export const Route = createFileRoute('/')({ component: ShelfPage })
 
@@ -337,11 +338,7 @@ function ShelfPage() {
             height: Math.min(...places.map((place) => place.top)) - 120 - 28,
           }}
         >
-          <View className="rounded-md bg-white px-3 py-1">
-            <Text className="text-sm font-bold text-ps-on-selection">
-              {system(game.system).short}
-            </Text>
-          </View>
+          <SystemBadge id={game.system} />
           <Text numberOfLines={1} className="w-[1000px] text-xl font-normal text-white">
             {game.title}
           </Text>

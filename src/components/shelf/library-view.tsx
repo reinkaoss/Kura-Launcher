@@ -1,4 +1,5 @@
 import { Text, View } from '@prosperokit/react'
+import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
 import { system } from '@/lib/systems'
 import { Cover } from './cover'
@@ -32,11 +33,7 @@ export function LibraryView({
   return (
     <View className="flex-1 px-[96px] pt-3">
       <View className="h-[88px] flex-row items-center gap-5">
-        <View className="rounded-md bg-white px-3 py-1">
-          <Text className="text-sm font-bold text-ps-on-selection">
-            {system(game.system).short}
-          </Text>
-        </View>
+        <SystemBadge id={game.system} />
         <Text numberOfLines={1} className="flex-1 text-2xl font-light text-white">
           {game.title}
         </Text>
