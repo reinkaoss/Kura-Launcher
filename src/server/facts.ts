@@ -124,7 +124,7 @@ async function wikipediaText(title: string): Promise<Text | null> {
     (p) =>
       sameGame(p.title.replace(/ \([^)]*\)$/, ''), title) &&
       // One game, not a series of them.
-      /\bgame$/i.test(p.pageprops?.['wikibase-shortdesc'] ?? ''),
+      /\bvideo game$/i.test(p.pageprops?.['wikibase-shortdesc'] ?? ''),
   )
   // Other spellings and names in brackets take more room than the game itself.
   const text = plain(page?.extract ?? '').replace(/ \([^()]*\)/g, '')
