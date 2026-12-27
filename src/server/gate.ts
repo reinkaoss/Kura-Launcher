@@ -6,9 +6,10 @@ import { settingsSchema } from '../lib/settings'
  * have set up: it writes to its own folder, asks what is running there and changes
  * none of it. Whatever is not listed here is refused, whoever asks.
  *
- * Two things do not come by here. Starting a game: `native/shelf/src/launcher.rs`. And the
- * small pictures to choose a cover from, which the engine fetches by the addresses that
- * `searchCovers` found; it finds none while going online is switched off.
+ * Three things do not come by here. Starting a game: `native/shelf/src/launcher.rs`. Reading
+ * the sounds of the console: `native/shelf/src/console_files.rs`. And the small pictures to
+ * choose a cover from, which the engine fetches by the addresses that `searchCovers` found; it
+ * finds none while going online is switched off.
  */
 
 type HttpRequest = Parameters<typeof native.http.request>[0]

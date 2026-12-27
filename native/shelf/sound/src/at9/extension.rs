@@ -155,13 +155,15 @@ pub fn read(
     let size = bits.read(5);
     if size > 0 {
         let width = |e: &Extension| e.widths(set).iter().sum::<u32>();
-        if width(first) + second.as_deref().map_or(0, width) > size {
+        let used = width(first) + second.as_deref().map_or(0, width);
+        let Some(spare) = size.checked_sub(used) else {
             return Err(Error::Damaged);
-        }
+        };
         first.read_values(bits, set);
         if let Some(second) = second {
             second.read_values(bits, set);
         }
+        bits.skip(spare);
     }
     Ok(true)
 }

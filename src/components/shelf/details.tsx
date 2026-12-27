@@ -12,6 +12,7 @@ import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { type RefObject, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Game, isTitled } from '@/lib/games'
+import { cue } from '@/lib/sounds'
 import { lastPlayed, playTime, progress } from '@/lib/stats'
 import { isTile, printColours, type SystemId, system } from '@/lib/systems'
 import { useStats } from '@/lib/use-stats'
@@ -237,9 +238,12 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                     e.preventDefault()
                     e.stopPropagation()
                     if (phase !== 'down') return
-                    if (button === 'square') setDraft(0)
-                    if (button === 'left') setDraft(Math.max(0, draft - 1))
-                    if (button === 'right') setDraft(Math.min(5, draft + 1))
+                    let next = draft
+                    if (button === 'square') next = 0
+                    if (button === 'left') next = Math.max(0, draft - 1)
+                    if (button === 'right') next = Math.min(5, draft + 1)
+                    cue(next === draft ? 'edge' : 'move')
+                    setDraft(next)
                   }}
                   onPress={() => {
                     if (!editing) return setDraft(rating || 1)

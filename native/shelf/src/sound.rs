@@ -6,6 +6,8 @@
 //! in it, it is changed for a fresh one, in a moment of silence, for each piece.
 
 use std::collections::HashSet;
+use std::hint::black_box;
+use std::io::ErrorKind;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -48,9 +50,13 @@ const SILENCE: Duration = Duration::from_secs(1);
 const EFFECTS_TIME: Duration = Duration::from_secs(15);
 /// The console takes no music file of more than 2 MB, nor should this app.
 const MUSIC_BYTES: u64 = 4 << 20;
-/// Longer music ends here: in the mixer it takes 23 MB a minute. A file of the largest size
-/// that the console takes, in its best quality, is a little shorter.
-const MUSIC_FRAMES: usize = 90 * 48_000;
+/// Longer music ends here: in the mixer it takes 23 MB a minute, and twice that while it is
+/// put there.
+const MUSIC_FRAMES: usize = 60 * 48_000;
+/// And here, when there is no room for that.
+const SHORT_FRAMES: usize = MUSIC_FRAMES / 2;
+/// What the rest of the app may still need after that. It could not go on without.
+const SPARE_BYTES: usize = 48 << 20;
 /// How long it takes to end there.
 const CUT_FRAMES: usize = 2 * 48_000;
 
@@ -213,6 +219,15 @@ struct Track {
     level: f32,
 }
 
+/// Why there is no music for a title.
+enum Silent {
+    /// It has none, or none that can be played.
+    Always,
+    /// It could not be read this time: websrv is not there, or takes too long, or memory is
+    /// short.
+    ForNow,
+}
+
 /// What the thread knows.
 struct Band {
     shared: Arc<Shared>,
@@ -225,7 +240,7 @@ struct Band {
     track: Option<Track>,
     /// The mixer still holds music that has ended, or not yet the sounds of the interface.
     stale: bool,
-    /// Titles that have none.
+    /// Titles that are known to have none.
     mute: HashSet<String>,
     last: Instant,
 }
@@ -285,6 +300,8 @@ impl Band {
                 if self.effects.is_none() {
                     self.shared.set(Effects::Missing);
                 } else if self.shared.state() != Effects::Ready {
+                    // An order to be silent may have come between this one and whoever sent it.
+                    self.shared.set(Effects::Loading);
                     self.stale = true;
                 }
             }
@@ -348,16 +365,20 @@ impl Band {
         let go_on = || self.shared.orders.load(Ordering::Relaxed) == turn;
         let voice = self
             .read_music(&title, &go_on)
-            .and_then(|wav| self.change_to(Some(&wav), &go_on));
-        if let Some(voice) = voice {
-            self.track = Some(Track {
-                title,
-                voice,
-                level: 0.0,
-            });
-        } else if go_on() {
-            // It was not given up for something else, so there is none.
-            self.mute.insert(title);
+            .and_then(|wav| self.change_to(Some(&wav), &go_on).ok_or(Silent::Always));
+        match voice {
+            Ok(voice) => {
+                self.track = Some(Track {
+                    title,
+                    voice,
+                    level: 0.0,
+                });
+            }
+            // It was given up for something else.
+            Err(_) if !go_on() => {}
+            Err(Silent::Always) => _ = self.mute.insert(title),
+            // Not again before the title is asked for again.
+            Err(Silent::ForNow) => self.wanted = None,
         }
         self.last = Instant::now();
     }
@@ -398,7 +419,7 @@ impl Band {
     fn read_effects(&self) -> Option<Vec<Vec<u8>>> {
         let until = Instant::now() + EFFECTS_TIME;
         let go_on = || Instant::now() < until;
-        let mut file = File::open(self.port, SOUNDS).ok()?;
+        let mut file = File::open(self.port, SOUNDS, &go_on).ok()?;
         let mut head = file.read(0..rco::HEADER as u64, &go_on).ok()?;
         let rest = rco::HEADER as u64..rco::head_len(&head).ok()? as u64;
         head.extend(file.read(rest, &go_on).ok()?);
@@ -411,13 +432,14 @@ impl Band {
             .filter(|(_, place)| place.end - place.start <= hevag::MAX_CLIP as u64)
             .collect();
         places.sort_by_key(|(_, place)| place.start);
-        // One that is not there makes no sound, and the others keep their numbers.
+        // One that is not there, or is empty, makes no sound, and the others keep their numbers.
         let mut wavs = vec![wav(RATES[0], &[[0; 2]]); EFFECTS.len()];
         let mut found = false;
         for (i, place) in places {
             let clip = file.read(place, &go_on).ok()?;
             if let Ok(sound) = hevag::decode(&clip)
                 && RATES.contains(&sound.rate)
+                && !sound.frames.is_empty()
             {
                 wavs[i] = wav(sound.rate, &sound.frames);
                 found = true;
@@ -426,21 +448,50 @@ impl Band {
         found.then_some(wavs)
     }
 
-    fn read_music(&self, title: &str, go_on: &dyn Fn() -> bool) -> Option<Vec<u8>> {
-        let bytes = music_of(title).iter().find_map(|path| {
-            File::open(self.port, path)
-                .and_then(|mut f| f.read_all(MUSIC_BYTES, go_on))
-                .ok()
-        })?;
-        let mut sound = decode_music(&bytes, MUSIC_FRAMES, go_on).ok()?;
+    fn read_music(&self, title: &str, go_on: &dyn Fn() -> bool) -> Result<Vec<u8>, Silent> {
+        let mut bytes = None;
+        for path in &music_of(title) {
+            let file = File::open(self.port, path, go_on);
+            match file.and_then(|mut f| f.read_all(MUSIC_BYTES, go_on)) {
+                Ok(all) => {
+                    bytes = Some(all);
+                    break;
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {}
+                // Nor would it answer for the other places.
+                Err(_) => return Err(Silent::ForNow),
+            }
+        }
+        let bytes = bytes.ok_or(Silent::Always)?;
+        let mut sound = decode_music(&bytes, MUSIC_FRAMES, go_on).map_err(|_| Silent::Always)?;
         if let Some((_, end)) = sound.looping {
             sound.frames.truncate(end);
         }
-        if sound.frames.len() >= MUSIC_FRAMES {
+        let len = sound.frames.len();
+        let most = [len, len.min(SHORT_FRAMES)]
+            .into_iter()
+            .find(|frames| has_room(*frames))
+            .ok_or(Silent::ForNow)?;
+        if most < len || len >= MUSIC_FRAMES {
+            sound.frames.truncate(most);
             fade_end(&mut sound.frames);
         }
-        go_on().then(|| wav(sound.rate, &sound.frames))
+        Ok(wav(sound.rate, &sound.frames))
     }
+}
+
+/// Whether there is memory for music of this length: as a file, and twice in the mixer. That
+/// does not ask, and the app would end if there was none.
+fn has_room(frames: usize) -> bool {
+    let mut blocks: [Vec<u8>; 4] = Default::default();
+    let mixed = frames.saturating_mul(8);
+    let fits = blocks
+        .iter_mut()
+        .zip([mixed / 2 + 44, mixed, mixed, SPARE_BYTES])
+        .all(|(block, bytes)| block.try_reserve_exact(bytes).is_ok());
+    // Or the compiler would leave them out, as nothing is ever in them.
+    black_box(&blocks);
+    fits
 }
 
 /// Lets music that goes on after this end softly.
@@ -491,7 +542,7 @@ mod tests {
     fn files() -> Vec<(String, Vec<u8>)> {
         let music = |title, loud| (music_of(title)[1].clone(), tests_only::music(loud));
         vec![
-            (SOUNDS.to_string(), tests_only::effects()),
+            (SOUNDS.to_string(), tests_only::effects(None)),
             music(A, 60),
             music(B, 90),
             (
@@ -512,7 +563,11 @@ mod tests {
 
     impl Room {
         fn new(kind: Kind) -> Room {
-            let web = websrv(kind, files());
+            Room::with(kind, files())
+        }
+
+        fn with(kind: Kind, files: Vec<(String, Vec<u8>)>) -> Room {
+            let web = websrv(kind, files);
             let player = Player::open(Arc::new(Mutex::new(Mixer::new())), web.port);
             Room { player, web }
         }
@@ -530,6 +585,10 @@ mod tests {
             let mut out = [0i16; 256];
             self.player.shared.mixer.lock().render(&mut out);
             out.iter().map(|s| i32::from(*s).abs()).max().unwrap()
+        }
+
+        fn asked(&self) -> usize {
+            self.web.asked.load(Ordering::SeqCst)
         }
 
         fn voices(&self) -> usize {
@@ -603,6 +662,76 @@ mod tests {
             room.until("off", || room.player.shared.state() == Effects::Off);
         }
         assert_eq!(room.web.asked.load(Ordering::SeqCst), 1, "read once");
+    }
+
+    #[test]
+    fn it_ends_up_as_it_was_last_set_however_slow_websrv_is() {
+        let room = Room::new(Kind::Slow(300));
+        room.set(true, true);
+        sleep(Duration::from_millis(50));
+        // All of these wait until the sounds are read.
+        for on in [false, true, false, true] {
+            room.set(on, on);
+        }
+        room.ready();
+        room.player.play("move");
+        assert!(room.loud() > 1000);
+        room.set(true, false);
+        room.set(false, false);
+        room.until("off", || room.player.shared.state() == Effects::Off);
+    }
+
+    #[test]
+    fn a_sound_without_anything_in_it_leaves_the_others_as_they_are() {
+        let empty = tests_only::effects(Some("snd_cannot_move_focus"));
+        let room = Room::with(Kind::New, vec![(SOUNDS.to_string(), empty)]);
+        room.set(true, false);
+        room.ready();
+        room.player.play("edge");
+        assert_eq!(room.loud(), 0);
+        room.player.play("tab");
+        assert!(room.loud() > 1000);
+    }
+
+    #[test]
+    fn there_is_no_music_with_effects_only() {
+        let room = Room::new(Kind::New);
+        room.set(true, false);
+        room.ready();
+        room.music(Some(A));
+        sleep(Duration::from_millis(200));
+        assert_eq!((room.voices(), room.asked()), (0, 1), "only the effects");
+    }
+
+    #[test]
+    fn music_that_is_no_longer_wanted_is_not_looked_for_elsewhere() {
+        let room = Room::new(Kind::Slow(200));
+        room.set(false, true);
+        room.music(Some(A));
+        room.until("asked for", || room.asked() == 1);
+        room.music(None);
+        sleep(Duration::from_millis(500));
+        assert_eq!(room.asked(), 1);
+    }
+
+    #[test]
+    fn music_that_could_not_be_read_once_is_asked_for_the_next_time() {
+        let room = Room::new(Kind::Late(1));
+        room.set(false, true);
+        room.music(Some(A));
+        room.until("asked for", || room.asked() == 1);
+        sleep(Duration::from_millis(100));
+        assert_eq!((room.voices(), room.asked()), (0, 1), "and not at once");
+        room.music(None);
+        room.music(Some(A));
+        room.until("to be heard", || room.loud() > 2000);
+    }
+
+    #[test]
+    fn music_needs_room() {
+        assert!(has_room(1000));
+        assert!(!has_room(1 << 50));
+        assert!(!has_room(usize::MAX));
     }
 
     #[test]
@@ -762,15 +891,20 @@ mod tests_only {
         })
     }
 
-    /// Each of them a tone of its own, in a file like the console's.
-    pub fn effects() -> Vec<u8> {
+    /// Each of them a tone of its own, in a file like the console's. One may have nothing in it.
+    pub fn effects(empty: Option<&str>) -> Vec<u8> {
         let sounds: Vec<_> = super::EFFECTS
             .iter()
             .enumerate()
             .map(|(n, (_, id))| {
                 let tone = |i: usize| ((i as f64 / (5 + n) as f64).sin() * 5000.0) as i16;
                 let (frames, _) = testing::encode(&(0..560).map(tone).collect::<Vec<_>>());
-                (*id, testing::clip(id, 48_000, &[frames.clone(), frames]))
+                let mut clip = testing::clip(id, 48_000, &[frames.clone(), frames]);
+                if empty == Some(*id) {
+                    // The length of its sound.
+                    clip[0x0C..0x10].fill(0);
+                }
+                (*id, clip)
             })
             // Not in the order in which they are asked for.
             .rev()

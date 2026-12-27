@@ -7,6 +7,8 @@ mod support;
 use shelf_sound::at9::decode;
 use support::{Around, Encoder, Kind, Rng, wave};
 
+/// Where the sound begins in the files made here, after all the headers.
+const SOUND: usize = 168;
 /// Enough to get well past the first second, where damage begins to be put up with.
 const MOST: usize = 60_000;
 
@@ -45,6 +47,7 @@ fn garbled_files_never_panic() {
     let mut rng = Rng(1);
     let files = files(&mut rng);
     assert!(files.iter().all(|f| try_it(f)));
+    assert!(files.iter().all(|f| &f[SOUND - 8..SOUND - 4] == b"data"));
     let mut fine = 0;
     for round in 0..12_000 {
         let mut file = files[round % files.len()].clone();
@@ -57,10 +60,14 @@ fn garbled_files_never_panic() {
             // The sound.
             2 | 3 => {
                 for _ in 0..1 + rng.below(40) {
-                    file[160 + rng.below(n - 160)] ^= 1 << rng.below(8);
+                    file[SOUND + rng.below(n - SOUND)] ^= 1 << rng.below(8);
                 }
             }
-            4 => file[160..].fill_with(|| rng.next() as u8),
+            4 => {
+                file[SOUND..].fill_with(|| rng.next() as u8);
+                // Hardly any frame begins with these two set.
+                file[SOUND] &= 0x3f;
+            }
             _ => file.truncate(rng.below(n)),
         }
         fine += usize::from(try_it(&file));
@@ -91,7 +98,7 @@ fn random_sound_never_panics() {
 }
 
 #[test]
-fn sizes_that_lie_take_no_memory() {
+fn sizes_that_lie_are_found_out() {
     // A superframe of 8 frames in 8 bytes: two megabytes promise three hours of sound.
     let kind = Kind {
         rate: 7,

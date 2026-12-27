@@ -142,11 +142,11 @@ const having = (files: Map<string, string>, pattern: RegExp) =>
 
 describe('the way around the gate', () => {
   const app = sources('src', /\.tsx?$/)
-  // The tests of a Rust file come last in it.
+  // The tests of a Rust file come last in it, each in a module of its own.
   const rust = new Map(
     ['src', 'render/src', 'sound/src']
       .flatMap((dir) => [...sources(`native/shelf/${dir}`, /\.rs$/)])
-      .map(([path, text]) => [path, text.split('#[cfg(test)]')[0] ?? '']),
+      .map(([path, text]) => [path, text.split(/#\[cfg\(test\)\]\s*(?:pub )?mod \w+ \{/)[0] ?? '']),
   )
 
   it('is taken by nothing in the app', () => {
@@ -182,6 +182,18 @@ describe('the way around the gate', () => {
       '"/user/appmeta/external/{title}/snd0.at9"',
       '"/user/app/{title}/sce_sys/snd0.at9"',
     ])
+    expect(text.match(/"\/[^"]*"/g), 'and no other path').toHaveLength(4)
+    expect(text, 'only this console').not.toMatch(/Ipv4Addr::(?!LOCALHOST)\w+/)
+    expect(text, 'or one at home, in the preview').toContain(
+      '(ip.is_loopback() || ip.is_private()).then_some(ip)',
+    )
+    const player = rust.get('native/shelf/src/sound.rs') ?? ''
+    expect(player, 'all of it is looked at').toContain('fn read_music')
+    expect(player.match(/File::\w+\([^)]*\)/g)).toEqual([
+      'File::open(self.port, SOUNDS, &go_on)',
+      'File::open(self.port, path, go_on)',
+    ])
+    expect(player.match(/Player::open\([^)]*\)/g)).toEqual(['Player::open(mixer, WEBSRV)'])
     expect(having(app, /custom\.sound/)).toEqual(['src/lib/sounds.ts'])
   })
 

@@ -171,8 +171,12 @@ here too, a moment after you select it. Both are read from your own console thro
 are kept in memory only, and none of them are in this repository. Without websrv the app is silent. _Sounds_ in Settings
 switches either of them off, or both.
 
+Music longer than a minute starts again after that. When you go to the home screen it fades, and it comes back with the
+first button you press here again.
+
 The desktop preview is silent too, unless you give it the address of a console on your own network on which websrv is
-running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`.
+running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`. Then you hear that console's interface sounds. The music of games plays
+on the console only.
 
 ### Extra details and screenshots
 
@@ -301,6 +305,7 @@ happened.
 [GPL-3.0-or-later](LICENSE), as a derivative of ProsperoKit and the PS5 native app kit. Sections 15 and 16 of the licence
 contain the full disclaimer of warranty and limitation of liability.
 
-The code that reads the console's sound files is based on two other projects. Their notices stay with it:
-- [vgmstream](https://github.com/vgmstream/vgmstream) (ISC), at the top of `native/shelf/sound/src/hevag.rs`
-- [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (MIT), in `native/shelf/sound/LICENSE-LibAtrac9.txt`
+The code that reads the console's sound files is based on [vgmstream](https://github.com/vgmstream/vgmstream) (ISC) and
+[LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (MIT). Their notices are in
+[`fonts/SOUND-CODE-LICENCES.txt`](fonts/SOUND-CODE-LICENCES.txt): that folder is copied into every build, so they come with
+the app too.

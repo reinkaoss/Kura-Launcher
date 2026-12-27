@@ -357,6 +357,20 @@ describe('useSafeStart', () => {
     expect(server.beginStart).toHaveBeenCalledTimes(why === 'held' ? 0 : 1)
   })
 
+  it('leaves the shelf alone when no marker can be left for sounds', async () => {
+    use = null
+    sound = true
+    server.beginStart.mockRejectedValue(new Error('no space left'))
+    await open()
+    await wait()
+    expect([audible, server.beginStart.mock.calls.length]).toEqual([false, 1])
+    expect(stage.fail).not.toHaveBeenCalled()
+    use = 'shelf'
+    act(() => again())
+    await wait()
+    expect(stage.fail).toHaveBeenCalledTimes(1)
+  })
+
   it('has pictures wait for a marker of their own, whatever sounds have proved', async () => {
     use = undefined
     sound = true

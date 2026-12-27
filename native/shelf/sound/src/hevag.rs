@@ -12,6 +12,10 @@
 //! (0.6 ms, decoded like any other), flag the last frame of sound with 1 and close
 //! with a frame flagged 7, which holds no sound.
 //!
+//! What comes out is what vgmstream makes of it, to the last bit. The console itself is
+//! said not to round the samples that it predicts from, which would put it some 50 steps
+//! of 32768 away at most: too little to hear.
+//!
 //! The table of predictors and the arithmetic are ported from vgmstream
 //! (src/coding/psv_decoder.c, <https://github.com/vgmstream/vgmstream>), whose
 //! licence asks for this notice to stay with them:

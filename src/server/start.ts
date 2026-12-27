@@ -3,14 +3,14 @@ import { writeJson } from './files'
 import { fs } from './gate'
 
 /**
- * There for as long as the 3D shelf is being started. Found again at the next
- * start, it means the last one died or hung on the way, and the flat shelf is
+ * There for as long as the 3D shelf or the sounds are being started. Found again at the next
+ * start, it means the last one died or hung on the way, and the flat shelf without sounds is
  * the safe one to show.
  */
 const MARKER = 'data://starting.json'
 
 /**
- * Call before the 3D shelf is started. `crashed`: the last start never finished. Rejects when
+ * Call before the 3D shelf or the sounds are started. `crashed`: the last start never finished. Rejects when
  * no marker can be left: a crash would go unnoticed then.
  */
 export const beginStart = createServerFn({ method: 'POST' }).handler(
@@ -32,7 +32,7 @@ export const beginStart = createServerFn({ method: 'POST' }).handler(
   },
 )
 
-/** Call once the 3D shelf has drawn its games, and for a while longer. */
+/** Call once what was started has done its first work, and has gone on well for a while. */
 export const endStart = createServerFn({ method: 'POST' }).handler(async (): Promise<void> => {
   try {
     if (await fs.exists({ path: MARKER })) await fs.remove({ path: MARKER })

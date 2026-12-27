@@ -184,8 +184,8 @@ async function reasonNotTo(): Promise<Unsafe | null> {
   return (await beginStart()).crashed ? 'crashed' : null
 }
 
-/** Whether the marker is there now. If not, nothing may be started. */
-async function mark(onUnsafe: (why: Unsafe) => void): Promise<boolean> {
+/** Whether the marker is there now, for `use`. If not, nothing may be started. */
+async function mark(use: NativeUse, onUnsafe: (why: Unsafe) => void): Promise<boolean> {
   setMarker('written')
   try {
     // However long that takes: the console ends what gets no answer, with an error.
@@ -198,8 +198,9 @@ async function mark(onUnsafe: (why: Unsafe) => void): Promise<boolean> {
     void unmark()
     onUnsafe(why)
   } catch {
-    // Without a marker a crash goes unnoticed, so the shelf is given up for this session.
-    stage.fail('could not be started safely')
+    // Without a marker a crash goes unnoticed, so the shelf is given up for this session. When
+    // it was for the sounds, only those stay away.
+    if (use !== 'sound') stage.fail('could not be started safely')
     // It may have been left all the same.
     void unmark()
   }
@@ -207,7 +208,11 @@ async function mark(onUnsafe: (why: Unsafe) => void): Promise<boolean> {
 }
 
 /** Whether `use` may start now, under the marker. Waits for its turn, which may be never. */
-async function mayBegin(isWanted: () => boolean, onUnsafe: (why: Unsafe) => void) {
+async function mayBegin(
+  use: NativeUse,
+  isWanted: () => boolean,
+  onUnsafe: (why: Unsafe) => void,
+): Promise<boolean> {
   let isLate = false
   const late = setTimeout(() => {
     isLate = true
@@ -217,7 +222,7 @@ async function mayBegin(isWanted: () => boolean, onUnsafe: (why: Unsafe) => void
   try {
     const free = () => !leaving && (marker === 'none' || marker === 'there')
     while (!free()) await until(free)
-    return isWanted() && (marker === 'there' || (await mark(onUnsafe)))
+    return isWanted() && (marker === 'there' || (await mark(use, onUnsafe)))
   } finally {
     clearTimeout(late)
     if (isLate) overdue--
@@ -231,7 +236,7 @@ async function begin(
   left: Promise<void>,
   onUnsafe: (why: Unsafe) => void,
 ): Promise<void> {
-  if (!(await mayBegin(isWanted, onUnsafe))) return
+  if (!(await mayBegin(use, isWanted, onUnsafe))) return
   watched++
   if (isWanted()) {
     clear.add(use)

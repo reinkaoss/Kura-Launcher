@@ -103,7 +103,7 @@ pub fn decode(file: &[u8], max_frames: usize, go_on: &dyn Fn() -> bool) -> Resul
             frames.extend(frame[skipped..].iter().take(wanted - frames.len()));
         });
         if sound.is_err() {
-            if frames.len() < format.rate as usize {
+            if frames.len() < wanted.min(format.rate as usize) {
                 return Err(Error::Damaged);
             }
             break;

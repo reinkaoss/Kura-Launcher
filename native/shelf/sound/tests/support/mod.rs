@@ -489,9 +489,7 @@ impl Maker<'_> {
             .flat_map(|c| values_of(c.mode, b.units))
             .map(|v| v.0)
             .sum();
-        // More may be claimed than is used, but nobody steps over the rest.
-        self.w
-            .put(self.rng.between(needed.max(1) as i32, 31) as u32, 5);
+        self.w.put(needed, 5);
         for c in &mut b.channels[..sides] {
             for (value, &(bits, _)) in c.values.iter_mut().zip(values_of(c.mode, b.units)) {
                 *value = self.rng.below(1 << bits) as u32;

@@ -9,30 +9,30 @@ use support::{Around, Encoder, Kind, Rng, checksum, wave};
 /// Seed, rate, layout and size of the superframe (see `Kind`), and the checksum of the
 /// samples that LibAtrac9's C version (commit efca2e3a) decoded from that stream.
 const REFERENCE: [(u64, u32, u32, u32, u64); 24] = [
-    (1, 7, 0, 0, 0xbeb3012bd2564fc1),
-    (2, 7, 0, 2, 0xfefddd3c2ac97131),
-    (3, 7, 1, 0, 0xb6d0f08635000471),
-    (4, 7, 1, 2, 0xc4a6de743e9c247b),
-    (5, 7, 2, 0, 0x8cf8110cd3950be8),
-    (6, 7, 2, 2, 0x3869011ac7118be3),
-    (7, 6, 0, 0, 0xbf3c194c00307f31),
-    (8, 6, 0, 2, 0x6fff7afbbd352385),
-    (9, 6, 1, 0, 0x2e40a827dd310066),
-    (10, 6, 1, 2, 0x6e617d0b89212eb6),
-    (11, 6, 2, 0, 0x0721fb2c86c5079d),
-    (12, 6, 2, 2, 0x8149e486d6186a03),
-    (13, 9, 0, 0, 0xf65526e4d7c651b1),
-    (14, 9, 0, 2, 0x9e31c0b837cd9f3d),
-    (15, 9, 1, 0, 0x516b71f47002dc58),
-    (16, 9, 1, 2, 0xb87b8c7d47385759),
-    (17, 9, 2, 0, 0x822a4467803c71b1),
-    (18, 9, 2, 2, 0xd07adf657253afb1),
-    (19, 8, 0, 0, 0x1f84f9f19ab58745),
-    (20, 8, 0, 2, 0x69e5635babb13019),
-    (21, 8, 1, 0, 0x937624c0fe8705d5),
-    (22, 8, 1, 2, 0x80210aae35cb63a1),
-    (23, 8, 2, 0, 0xf22ac1a13a75a8d0),
-    (24, 8, 2, 2, 0x59a4ecbd01cc11f5),
+    (1, 7, 0, 0, 0x8fbb4c514af174a5),
+    (2, 7, 0, 2, 0xe89928718e821001),
+    (3, 7, 1, 0, 0x9ffdc4a5fe210632),
+    (4, 7, 1, 2, 0x4e940ba7256881d1),
+    (5, 7, 2, 0, 0x8d4e6d81135b4dfc),
+    (6, 7, 2, 2, 0x3b36e9a818adf949),
+    (7, 6, 0, 0, 0x2af848af9709e171),
+    (8, 6, 0, 2, 0x4815d3dc322e1481),
+    (9, 6, 1, 0, 0x22fa68840f2f2c2b),
+    (10, 6, 1, 2, 0x853f04b32038ad1f),
+    (11, 6, 2, 0, 0x8fe605c1e9bf5ab5),
+    (12, 6, 2, 2, 0x0b0ccfc2d6067dae),
+    (13, 9, 0, 0, 0xa980677be9fd5d71),
+    (14, 9, 0, 2, 0x45930aae3539af75),
+    (15, 9, 1, 0, 0x0e30bcd65930d518),
+    (16, 9, 1, 2, 0xb99a90f648a2c567),
+    (17, 9, 2, 0, 0x8ecb38f7fe0ca641),
+    (18, 9, 2, 2, 0x9f67e10978fae34c),
+    (19, 8, 0, 0, 0xf0a283159dac7219),
+    (20, 8, 0, 2, 0xb980eb2e94f7b765),
+    (21, 8, 1, 0, 0x6066a8e24740b281),
+    (22, 8, 1, 2, 0xf06b4608d9d59489),
+    (23, 8, 2, 0, 0xcf4beb80522fe003),
+    (24, 8, 2, 2, 0x8208baa931a5294a),
 ];
 
 const STEREO: Kind = Kind {
@@ -124,7 +124,20 @@ fn damage_after_a_second_only_shortens_the_sound() {
     broken(&mut data, 40);
     let early = wave(STEREO, config, &data.concat(), Around::default());
     assert_eq!(all_of(&early), Err(Error::Damaged));
-    // Damage that comes after the part that is asked for does no harm.
+    // Damage that comes after the part that is asked for does no harm, even in a short sound
+    // whose last superframe has it.
+    let (config, mut short) = stream(6, STEREO, 1024);
+    let good = all_of(&wave(STEREO, config, &short.concat(), Around::default())).unwrap();
+    // Room for each of its four frames, but less than they need.
+    let size = short[0].len() / 8 * 4;
+    short[0].truncate(size);
+    let config = Encoder::new(STEREO).config(size).0;
+    let cut = wave(STEREO, config, &short.concat(), Around::default());
+    assert_eq!(all_of(&cut), Err(Error::Damaged));
+    assert_eq!(
+        decode(&cut, 256, &|| true).unwrap().frames,
+        good.frames[..256]
+    );
     assert_eq!(
         decode(&early, 40 * 1024, &|| true).unwrap().frames,
         whole.frames[..40 * 1024]

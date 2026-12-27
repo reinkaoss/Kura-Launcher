@@ -66,7 +66,8 @@ impl Gradient {
             high = 31;
         }
         let favoured = bits.read(4) as usize;
-        if favoured > units || start > end || end > MOST_UNITS + 1 {
+        // It may be longer than there are units, and then goes on beyond the last of them.
+        if favoured > units || start > end || end > CURVE.len() {
             return Err(Error::Damaged);
         }
         let mut levels = [high; MOST_UNITS + 1];
@@ -141,13 +142,11 @@ pub fn read(
     let average = (scales[..12].iter().sum::<i32>() + 6) / 12;
     let mut fine = [0; MOST_UNITS];
     for unit in 0..coded {
-        let spent = gradient.bits_of(unit, scales, units);
-        // Fifteen bits, and fifteen more for what they leave over. Nothing goes beyond.
+        // Fifteen bits, and fifteen more for what they leave over. More is asked for at times,
+        // but not given.
+        let spent = gradient.bits_of(unit, scales, units).min(30);
         let coarse = spent.min(15);
         fine[unit] = spent - coarse;
-        if fine[unit] > 15 {
-            return Err(Error::Damaged);
-        }
         let (values, step, size) = (
             &mut spectrum[span(unit, unit + 1)],
             COARSE[coarse],
@@ -216,8 +215,15 @@ mod tests {
         let g = Gradient::read(&mut Bits::new(&word.to_be_bytes()), 30).unwrap();
         assert_eq!((g.levels[0], g.levels[30]), (3, 19));
         assert!(g.levels.is_sorted());
-        // One that would end past the last unit.
-        let word: u32 = 31 << 18;
+        // One that ends past the last unit: only a part of it counts.
+        let word: u32 = 47 << 18 | 2 << 13 | 20 << 8;
+        let g = Gradient::read(&mut Bits::new(&word.to_be_bytes()), 30).unwrap();
+        assert_eq!((g.levels[0], g.levels[30]), (3, 15));
+        // One that ends where there is no curve any more.
+        let word: u32 = 48 << 18;
+        assert!(Gradient::read(&mut Bits::new(&word.to_be_bytes()), 30).is_err());
+        // One that starts after its end.
+        let word: u32 = 9 << 24 | 7 << 18;
         assert!(Gradient::read(&mut Bits::new(&word.to_be_bytes()), 30).is_err());
         // More units favoured than there are.
         let word: u32 = 15 << 4;

@@ -174,17 +174,17 @@ describe('useLibrary', () => {
     expect(last.ready).toBe(true)
   })
 
-  it('opens without 3D when the saved settings cannot be read in time', async () => {
+  it('opens without 3D or sounds when the saved settings cannot be read in time', async () => {
     let answer = (_: Shelf) => {}
     server.readShelf.mockImplementation(() => new Promise((done) => (answer = done)))
     open()
     await wait(3010)
     expect(last.ready).toBe(true)
-    expect(last.settings.cases3d).toBe(false)
+    expect(last.settings).toMatchObject({ cases3d: false, effects: false, music: false })
 
     answer(shelfWith())
     await wait()
-    expect(last.settings.cases3d).toBe(true)
+    expect(last.settings).toMatchObject({ cases3d: true, effects: true, music: true })
   })
 
   it('never saves over what it has not read yet', async () => {

@@ -72,6 +72,16 @@ describe('the sounds of the interface', () => {
     expect(heard()).toEqual(['move'])
   })
 
+  it('go on when the clock is set back', () => {
+    event('press')
+    vi.setSystemTime(Date.now() - 3_600_000)
+    event('back')
+    press('up')
+    vi.advanceTimersByTime(50)
+    event('focus')
+    expect(heard()).toEqual(['enter', 'back', 'move'])
+  })
+
   it('come with a press and with Back, and everything is passed on', () => {
     event('press')
     // What the press opens may ask for a sound of its own.
@@ -115,8 +125,10 @@ function Screen() {
 }
 
 describe('the music of a game', () => {
-  const open = () => {
-    close = renderNative(createElement(Screen), { bridge: installMockBridge() }).unmount
+  const open = (platform = 'ps5') => {
+    const bridge = installMockBridge()
+    bridge.syncResults['app.info'] = { platform, titleId: 'X', version: '1', uptimeMs: 0 }
+    close = renderNative(createElement(Screen), { bridge }).unmount
   }
   const rest = () => act(() => vi.advanceTimersByTimeAsync(1000))
   afterEach(() => close())
@@ -143,21 +155,40 @@ describe('the music of a game', () => {
     expect(asked()).toEqual(['PPSA00001'])
   })
 
-  it('is silent while the home screen is in front', async () => {
+  it('is silent while the home screen is in front, until a button is pressed here', async () => {
+    framework.__pk_dispatch = () => {}
+    sounds.listenForCues()
     await sounds.setSounds({ effects: true, music: true })
     open()
     await rest()
-    pad.state.mockResolvedValue({ intercepted: true })
+    // The console only says so now and then.
+    pad.state.mockResolvedValueOnce({ intercepted: true })
     await rest()
     await rest()
     expect(asked()).toEqual(['PPSA00001', null])
-    pad.state.mockResolvedValue({ intercepted: false })
+    // Neither the button that is let go of nor another game in focus is a sign of anyone.
+    framework.__pk_dispatch?.(1, 'key', { button: 'cross', phase: 'up' })
+    show('PPSA00002')
     await rest()
-    expect(asked()).toEqual(['PPSA00001', null, 'PPSA00001'])
-    pad.state.mockRejectedValue(new Error('no controller'))
+    expect(asked().filter(Boolean)).toEqual(['PPSA00001'])
+    framework.__pk_dispatch?.(1, 'key', { button: 'right', phase: 'down' })
     await rest()
-    expect(asked()).toHaveLength(3)
-    pad.state.mockResolvedValue({ intercepted: false })
+    expect(asked().filter(Boolean)).toEqual(['PPSA00001', 'PPSA00002'])
+    pad.state.mockRejectedValueOnce(new Error('no controller'))
+    await rest()
+    expect(asked().at(-1)).toBe('PPSA00002')
+  })
+
+  it.each([
+    ['ps5', 20],
+    ['host', 2],
+  ])('looks for that so many times a second: %s, %i', async (platform, times) => {
+    await sounds.setSounds({ effects: true, music: true })
+    open(platform)
+    await rest()
+    pad.state.mockClear()
+    await rest()
+    expect(pad.state).toHaveBeenCalledTimes(times)
   })
 
   it('ends with the page', async () => {
