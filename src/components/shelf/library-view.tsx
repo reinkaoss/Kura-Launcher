@@ -6,7 +6,6 @@ import { cn } from '@/lib/utils'
 import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
 import { gridCell, type Spacing } from './density'
 import { Figures } from './figures'
-import { FocusMark } from './focus-mark'
 import { dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
 
@@ -199,13 +198,6 @@ function Grid({
                     at="floor"
                     raised={active && focused}
                   />
-                  {active && focused ? (
-                    <FocusMark
-                      center={width / 2}
-                      top={height + 1}
-                      width={Math.min(156, Math.round(width * 0.55))}
-                    />
-                  ) : null}
                   {titled ? <CoverTitle width={width}>{item.title}</CoverTitle> : null}
                 </View>
               )

@@ -16,7 +16,6 @@ import { Controls } from '@/components/shelf/controls'
 import { caseScale, resizeCase, shelfShade } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
-import { FocusMark } from '@/components/shelf/focus-mark'
 import { type Area, GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
 import {
@@ -221,7 +220,7 @@ function ShelfPage() {
       asSystem && tried ? onShelf.map((g) => (g.id === tried ? preview(g, asSystem) : g)) : onShelf,
     [onShelf, asSystem, tried, preview],
   )
-  // Mirror the projection for the label and focus mark. The flat fallback uses original sizes.
+  // Mirror the projection for the label and shading. The flat fallback uses original sizes.
   const density = three ? preferences.density : 'Standard'
 
   const places = browsing ? [] : flatPlaces(shown, index)
@@ -562,13 +561,6 @@ function ShelfPage() {
             }}
           />
         </>
-      ) : null}
-      {idle && area === 'cases' && selectedCase ? (
-        <FocusMark
-          center={selectedCase.left + selectedCase.width / 2}
-          top={956}
-          width={Math.min(196, Math.round(selectedCase.width * 0.56))}
-        />
       ) : null}
       {!changing && look.label && selectedCase && game && mode !== 'panel' ? (
         <View
