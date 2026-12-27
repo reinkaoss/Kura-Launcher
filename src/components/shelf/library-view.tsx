@@ -4,22 +4,17 @@ import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
 import { cn } from '@/lib/utils'
 import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
+import { gridCell, type Spacing } from './density'
 import { Figures } from './figures'
 import { dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
 
-/** What a cover may take, and what is between two of them: across they fill the page. */
-const CELLS = {
-  Gallery: { width: 230, height: 290, across: 19, down: 28 },
-  Compact: { width: 156, height: 197, across: 18, down: 36 },
-}
 /** The height of a cover's title, and what is above it. */
 const TITLE = 48 + 14
 const ROW = { height: 96, gap: 8 }
 
 /** As high as the highest box on the tab, so that a tab with only low ones has no holes. */
-function cellHeight(layout: keyof typeof CELLS, games: Game[]) {
-  const { width, height } = CELLS[layout]
+function cellHeight({ width, height }: { width: number; height: number }, games: Game[]) {
   return Math.max(...games.map((game) => boxSize(game.system, width, height).height))
 }
 
@@ -41,6 +36,8 @@ export function ScrollBar({ height, at, shown }: { height: number; at: number; s
 }
 
 export function LibraryView({
+  spacing,
+  reduced,
   games,
   showStats,
   description,
@@ -51,6 +48,8 @@ export function LibraryView({
   absent,
 }: {
   games: Game[]
+  reduced: boolean
+  spacing: Spacing
   showStats: boolean
   description: boolean
   index: number
@@ -64,6 +63,8 @@ export function LibraryView({
   const game = games[index]
   if (!game) return null
   const { columns, rows } = dimensions[layout]
+  const sparse = layout !== 'List' && games.length < columns
+  const cell = layout === 'List' ? undefined : gridCell(layout, games.length, columns, spacing)
   const start = windowStart(layout, index, games.length)
   const visible = games.slice(start, start + columns * rows)
   const all = Math.ceil(games.length / columns)
@@ -131,22 +132,28 @@ export function LibraryView({
             {showStats ? <Figures game={game} /> : null}
           </View>
         </View>
-      ) : (
+      ) : cell ? (
         <Grid
+          reduced={reduced}
           games={visible}
-          height={cellHeight(layout, games)}
+          cell={cell}
+          sparse={sparse}
+          height={cellHeight(cell, games)}
           columns={columns}
           layout={layout}
           current={game}
           focused={focused}
           bar={bar}
         />
-      )}
+      ) : null}
     </View>
   )
 }
 
 function Grid({
+  reduced,
+  cell,
+  sparse,
   games,
   height,
   columns,
@@ -156,20 +163,23 @@ function Grid({
   bar,
 }: {
   games: Game[]
+  reduced: boolean
+  cell: ReturnType<typeof gridCell>
+  sparse: boolean
   /** The room for a cover, the same in every row of the tab. */
   height: number
   columns: number
-  layout: keyof typeof CELLS
+  layout: 'Gallery' | 'Compact'
   current: Game
   focused: boolean
   bar: (height: number) => ReactNode
 }) {
-  const { width, across, down } = CELLS[layout]
+  const { width, across, down } = cell
   const titled = layout === 'Gallery'
   const row = height + (titled ? TITLE : 0)
   const rows = dimensions[layout].rows
   return (
-    <View className="flex-1 pt-5">
+    <View className={cn('flex-1 pt-5', sparse && 'items-center justify-center')}>
       <View style={{ gap: down }}>
         {Array.from({ length: Math.ceil(games.length / columns) }, (_, i) => (
           <View key={games[i * columns]?.id} className="flex-row" style={{ gap: across }}>
@@ -178,7 +188,7 @@ function Grid({
               return (
                 <View
                   key={item.id}
-                  className={stance(standing(active, focused))}
+                  className={stance(standing(active, focused), reduced)}
                   style={{ width, gap: 14 }}
                 >
                   <Cover

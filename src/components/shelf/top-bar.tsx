@@ -102,7 +102,7 @@ function More({ icon, on }: { icon: IconNode; on: boolean }) {
 }
 
 const ROUND_BUTTON =
-  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4'
+  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[5px] focus:ring-ps-accent-strong focus:ring-offset-4'
 
 export function TopBar({
   shelves,
@@ -132,7 +132,7 @@ export function TopBar({
             key={id}
             className={cn(
               'rounded-full border-2 px-[18px] py-2',
-              id === current ? 'border-white/60' : 'border-transparent',
+              id === current ? 'border-white/85 bg-white/15' : 'border-transparent',
             )}
           >
             {/* Never seen. It keeps the room for the bold name, so that no tab moves with it. */}
@@ -145,7 +145,7 @@ export function TopBar({
                 numberOfLines={1}
                 className={cn(
                   'max-w-[330px] text-xl',
-                  id === current ? 'font-bold text-white' : 'font-light text-white/80',
+                  id === current ? 'font-bold text-white' : 'font-normal text-white/95',
                 )}
               >
                 {shelfName(id, names)}

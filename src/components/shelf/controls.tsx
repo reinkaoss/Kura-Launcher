@@ -35,11 +35,11 @@ export function Key({ button }: { button: HintItem['button'] }) {
     return <ButtonGlyph button={button} size={36} />
   }
   return (
-    <View className="h-[32px] min-w-[44px] items-center justify-center rounded-md border border-white/50 bg-white/10 px-2">
+    <View className="h-[40px] min-w-[48px] items-center justify-center rounded-md border border-white/50 bg-white/10 px-2">
       {console && button === 'options' ? (
         <UiIcon icon={Menu} size={22} color="#ffffff" />
       ) : (
-        <Text className="text-xs font-semibold text-white">
+        <Text className="text-[22px] font-semibold text-white">
           {console ? button.toUpperCase() : (keys[button] ?? button)}
         </Text>
       )}
@@ -49,11 +49,11 @@ export function Key({ button }: { button: HintItem['button'] }) {
 
 export function Controls({ items }: { items: HintItem[] }) {
   return (
-    <View className="flex-row items-center gap-8">
+    <View className="flex-row items-center gap-6">
       {items.map(({ button, label }) => (
-        <View key={button} className="flex-row items-center gap-3">
+        <View key={button} className="flex-row items-center gap-2">
           <Key button={button} />
-          <Text className="text-sm text-white/85">{label}</Text>
+          <Text className="text-[26px] text-white">{label}</Text>
         </View>
       ))}
     </View>

@@ -2,6 +2,7 @@ import { Text, View } from '@prosperokit/react'
 import type { Game } from '@/lib/games'
 import { lastPlayed, playTime } from '@/lib/stats'
 import { isTile } from '@/lib/systems'
+import { textWidth } from '@/lib/titles'
 import { useStats } from '@/lib/use-stats'
 
 /** In the order they have on the page of a game. */
@@ -19,10 +20,19 @@ export function Figures({ game }: { game: Game }) {
     <View className="flex-row items-center">
       {entries.map(([label, value], i) => (
         <View key={label} className="flex-row items-center">
-          {i ? <View className="h-[44px] w-[1px] bg-white/30" /> : null}
+          {i ? <View className="h-[54px] w-[1px] bg-white/30" /> : null}
           <View className="w-[206px] items-center">
-            <Text className="text-sm text-white/85">{label}</Text>
-            <Text className="text-base font-normal text-white">{value}</Text>
+            <Text className="text-base text-white/95">{label}</Text>
+            <Text
+              numberOfLines={1}
+              className="font-semibold text-white"
+              style={{
+                lineHeight: 38,
+                fontSize: Math.min(28, Math.floor(184 / textWidth(value ?? '', 1))),
+              }}
+            >
+              {value}
+            </Text>
           </View>
         </View>
       ))}

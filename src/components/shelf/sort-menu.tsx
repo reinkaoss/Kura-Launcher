@@ -53,9 +53,9 @@ export function SortButton({
       onFocus={onFocus}
       onPress={onPress}
       className={cn(
-        'h-[56px] flex-row items-center gap-3 rounded-full px-6 transition-all duration-150 focus:bg-ps-selection focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4',
+        'h-[56px] flex-row items-center gap-3 rounded-full px-6 transition-all duration-150 focus:bg-ps-selection focus:ring-[5px] focus:ring-ps-accent-strong focus:ring-offset-4',
         // Dark, to be read on any picture; brighter while it is not as usual.
-        summary ? 'bg-white/30' : 'bg-black/45',
+        summary ? 'border-2 border-white/60 bg-black/75' : 'bg-black/70',
       )}
     >
       {({ focused }) => (

@@ -274,9 +274,9 @@ export const standing = (active: boolean, focused: boolean): Standing =>
   focused ? (active ? 'front' : 'back') : 'idle'
 
 /** The classes for `Standing`, for a cover together with its title. */
-export const stance = (at: Standing) =>
+export const stance = (at: Standing, reduced = false) =>
   cn(
-    'transition-all duration-150',
+    !reduced && 'transition-all duration-150',
     at === 'front' ? 'scale-[1.08] opacity-100' : at === 'back' ? 'opacity-60' : 'opacity-100',
   )
 

@@ -13,6 +13,7 @@ import type { HintItem } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Controls } from '@/components/shelf/controls'
+import { caseScale, resizeCase, shelfShade } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
 import { type Area, GameInfo } from '@/components/shelf/game-info'
@@ -27,7 +28,7 @@ import {
 } from '@/components/shelf/home'
 import { Idle, useInactivity } from '@/components/shelf/idle'
 import {
-  cycleView,
+  changeView,
   dimensions,
   emptyText,
   type Filter,
@@ -76,6 +77,41 @@ const REPEAT_MS = 200
 // Each is said once each time the app is started.
 let failureTold = false
 let listTold = false
+
+// Let the cases glide, then finish the native blend before revealing both titles.
+// The renderer exposes a motion switch, but no backdrop-ready event.
+function useShelfTransition(id: string | undefined, reduced: boolean) {
+  const [shown, setShown] = useState<string>()
+  useEffect(() => {
+    if (!id) {
+      setShown(undefined)
+      return
+    }
+    if (reduced) {
+      setShown(id)
+      return
+    }
+    // A quick A → B → A must still wait for A's picture again.
+    setShown(undefined)
+    let reveal: ReturnType<typeof setTimeout> | undefined
+    let settling = false
+    const settle = setTimeout(() => {
+      settling = true
+      stage.do('motion', { reduced: true })
+      reveal = setTimeout(() => {
+        settling = false
+        stage.do('motion', { reduced: false })
+        setShown(id)
+      }, 34)
+    }, 120)
+    return () => {
+      clearTimeout(settle)
+      clearTimeout(reveal)
+      if (settling) stage.do('motion', { reduced: false })
+    }
+  }, [id, reduced])
+  return !!id && !reduced && shown !== id
+}
 
 function ShelfPage() {
   const router = useRouter()
@@ -184,21 +220,39 @@ function ShelfPage() {
       asSystem && tried ? onShelf.map((g) => (g.id === tried ? preview(g, asSystem) : g)) : onShelf,
     [onShelf, asSystem, tried, preview],
   )
-  // Both renderers share the same case dimensions. Leave a gap before the info at x=1184.
+  // Mirror the projection for the label and shading. The flat fallback uses original sizes.
+  const density = three ? preferences.density : 'Standard'
+
   const places = browsing ? [] : flatPlaces(shown, index)
-  const selectedCase = places[0]
+  const busyColumn = places.some((p) => p.left + p.width > 1140)
+  const selected = places[0]
+  const selectedCase =
+    selected && game
+      ? {
+          ...selected,
+          width: Math.round(selected.width * caseScale(selected.height / selected.scale, density)),
+        }
+      : undefined
   // Those that the title above the one in focus stands over: its logo, its name, its edges.
   const reach = LABEL + (game ? Math.min(840, textWidth(game.title, 28)) : 0)
   const under = places.filter((p) => p.focus || p.left < (selectedCase?.left ?? 0) + reach)
-  // Asked of the whole tab, so that the information stays put while moving along it.
-  const clearColumn =
-    !browsing && flatPlaces(shown, 0).every(({ left, width }) => left + width <= 1140)
-  const cases = useMemo(() => shown.map((g) => toShelf(g, logos)), [shown, logos])
+  const cases = useMemo(
+    () =>
+      shown.map((g) => {
+        const item = toShelf(g, logos)
+        // Keep the original title metadata for Details, but skip the renderer's
+        // wide blur on the shelf. The reading column supplies contrast instead.
+        return { ...item, titled: false, case: resizeCase(item.case, density) }
+      }),
+    [shown, logos, density],
+  )
   useEffect(() => {
-    if (!drawing) return
     stage.light = settings.lightBar
-    stage.do('motion', { reduced: settings.reducedMotion })
-  }, [drawing, settings.lightBar, settings.reducedMotion])
+  }, [settings.lightBar])
+  useEffect(() => {
+    if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
+  }, [drawing, settings.reducedMotion])
+  const changing = useShelfTransition(drawing ? game?.id : undefined, settings.reducedMotion)
   // Before the games: a new list keeps a case held only if one still is.
   useEffect(() => {
     if (drawing) stage.do('lift', { on: mode === 'panel' })
@@ -376,7 +430,7 @@ function ShelfPage() {
   usePadButton('r1', () => idle && switchShelf(1))
   usePadButton('square', () => {
     if (idle) {
-      save(cycleView(preferences, shelf))
+      save(changeView(preferences, shelf))
       shelfRef.current?.focus()
     }
   })
@@ -433,13 +487,13 @@ function ShelfPage() {
     else if (canPlay(game)) hints.push({ button: 'cross', label: verb })
     hints.push({ button: 'options', label: 'Options' })
     if (!missing) hints.push({ button: browsing ? 'l2' : 'down', label: 'Details' })
-    hints.push({ button: 'r2', label: 'Cinema' }, { button: 'square', label: 'Change view' })
-    if (sortable) hints.push({ button: 'touchpad', label: 'Sort and filter' })
-    hints.push({ button: 'triangle', label: 'Customise tabs' })
+    hints.push({ button: 'r2', label: 'Cinema' }, { button: 'square', label: 'View' })
+    if (sortable) hints.push({ button: 'touchpad', label: 'Sort / filter' })
+    hints.push({ button: 'triangle', label: 'Edit tabs' })
   } else {
     if (unread && !asking) hints.push({ button: 'cross', label: 'Try again' })
     else if (none) hints.push({ button: 'cross', label: 'Clear filter' })
-    hints.push({ button: 'triangle', label: 'Customise tabs' })
+    hints.push({ button: 'triangle', label: 'Edit tabs' })
   }
   // From the cases to the buttons beside them, and from the first row to the one above it.
   const above = !browsing
@@ -468,7 +522,47 @@ function ShelfPage() {
       ) : plain || beside ? (
         <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
-      {look.label && selectedCase && game && mode !== 'panel' ? (
+      {!browsing && (idle || mode === 'launching') ? (
+        <>
+          <View
+            testID="info-shade"
+            className="absolute bottom-0 right-0 top-0"
+            style={shelfShade(
+              preferences.dimming,
+              busyColumn,
+              Boolean(game?.titled),
+              selectedCase ? selectedCase.left + selectedCase.width : 0,
+            )}
+          />
+          <View
+            className="absolute left-0 right-0 top-0 h-[244px]"
+            style={{
+              backgroundGradient: {
+                angle: 180,
+                stops: [
+                  { offset: 0, color: '#050a16ed' },
+                  { offset: 0.42, color: '#050a16ba' },
+                  { offset: 1, color: '#050a1600' },
+                ],
+              },
+            }}
+          />
+          <View
+            className="absolute bottom-0 left-0 right-0 h-[168px]"
+            style={{
+              backgroundGradient: {
+                angle: 180,
+                stops: [
+                  { offset: 0, color: '#050a1600' },
+                  { offset: 0.48, color: '#050a16df' },
+                  { offset: 1, color: '#050a16fa' },
+                ],
+              },
+            }}
+          />
+        </>
+      ) : null}
+      {!changing && look.label && selectedCase && game && mode !== 'panel' ? (
         <View
           testID="case-label"
           className="absolute w-[1060px] items-start justify-end"
@@ -476,11 +570,19 @@ function ShelfPage() {
             left: selectedCase.left,
             top: 120,
             // Clear of a taller case next to it, if it reaches that far.
-            height: Math.min(...under.map((place) => place.top)) - 120 - 28,
+            height:
+              Math.min(
+                ...under.map(
+                  (place) =>
+                    place.top + place.height * (1 - caseScale(place.height / place.scale, density)),
+                ),
+              ) -
+              120 -
+              28,
           }}
         >
           {/* Dark, to be read on any picture. */}
-          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/55 p-2 pr-6">
+          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/75 p-2 pr-6">
             <SystemBadge id={game.system} />
             <Text numberOfLines={1} className="max-w-[840px] text-lg font-normal text-white">
               {game.title}
@@ -489,7 +591,7 @@ function ShelfPage() {
         </View>
       ) : null}
       <View
-        className="transition-all duration-300"
+        className={settings.reducedMotion ? undefined : 'transition-all duration-150'}
         // Not behind a panel, which would cut it in half. The artwork has a clock of its own.
         style={{ opacity: ['ambient', 'panel', 'sort'].includes(mode) ? 0 : 1 }}
       >
@@ -507,7 +609,7 @@ function ShelfPage() {
       <View className="flex-1">
         {!browsing && layoutReady && game && mode !== 'panel' && mode !== 'sort' ? (
           <GameInfo
-            clearColumn={clearColumn}
+            changing={changing}
             showStats={look.stats}
             description={look.description}
             game={game}
@@ -551,9 +653,7 @@ function ShelfPage() {
           className={
             browsing
               ? 'absolute bottom-0 left-0 right-0 top-0'
-              : clearColumn
-                ? 'absolute bottom-0 left-0 right-0 top-[640px]'
-                : 'absolute bottom-0 left-0 right-0 top-[420px]'
+              : 'absolute bottom-0 left-0 right-0 top-[616px]'
           }
           onFocus={() => setArea('cases')}
           onKey={onKey}
@@ -571,6 +671,8 @@ function ShelfPage() {
           {({ focused }) =>
             browsing && game && !beside ? (
               <LibraryView
+                spacing={preferences.spacing}
+                reduced={settings.reducedMotion}
                 showStats={look.stats}
                 description={look.description}
                 games={shown}
@@ -605,10 +707,10 @@ function ShelfPage() {
           </View>
         ) : null}
       </View>
-      <View className="h-[96px] flex-row justify-end px-[96px]">
-        {samples && idle ? (
-          <Text className="flex-1 self-center text-sm text-white/60">
-            Preview: play time and dates are samples
+      <View className="h-[96px] items-center justify-center gap-1 px-[96px]">
+        {!onConsole && idle ? (
+          <Text className="text-base text-white/95">
+            Keyboard only · Q / E for tabs · Arrows to move{samples ? '    ·    Sample stats' : ''}
           </Text>
         ) : null}
         {look.hints && idle ? <Controls items={hints} /> : null}

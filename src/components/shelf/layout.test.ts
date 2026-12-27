@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { Game, ShelfId } from '@/lib/games'
 import {
   adopt,
+  changeView,
   countOf,
   cycleSort,
   cycleView,
@@ -230,4 +231,14 @@ it('says on the button only what is not as usual', () => {
   expect(sortSummary('Recent', { system: 'ps4', status: 'None' })).toBe(
     'Last played  ·  PS4  ·  No status',
   )
+})
+
+it('carries the home view between platforms without overriding customised tabs', () => {
+  const saved = layoutSchema.parse({ views: { n64: 'List', all: 'Shelf' } })
+  const gallery = layoutSchema.parse(JSON.parse(JSON.stringify(changeView(saved, 'all'))))
+  expect(viewFor(gallery, 'ps2')).toBe('Gallery')
+  expect(viewFor(gallery, 'n64')).toBe('List')
+  const compact = changeView(gallery, 'ps2')
+  expect(viewFor(compact, 'psp')).toBe('Compact')
+  expect(viewFor(compact, 'n64')).toBe('List')
 })

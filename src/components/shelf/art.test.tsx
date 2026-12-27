@@ -62,7 +62,7 @@ async function show(element: ReactElement) {
 
 const info = (logo: string) => (
   <GameInfo
-    clearColumn={false}
+    changing={false}
     showStats={false}
     description={false}
     game={game({ logo })}
@@ -127,7 +127,7 @@ it('shows a cover that loaded while one view took the place of another', async (
   expect(style(view.findAll('Image')[0]).opacity).toBe(1)
 })
 
-it('moves what is below a logo only once', async () => {
+it('resizes a logo within a fixed slot above the controls', async () => {
   let answer = (_: Part) => {}
   shelf.part.mockImplementation(
     () =>
@@ -141,6 +141,8 @@ it('moves what is below a logo only once', async () => {
   answer(part({ ratio: 8, width: 0.75 }))
   await act(async () => {})
   expect(style(view.find('logo') ?? undefined).height).toBe(80)
+  expect(view.find('logo-slot')).not.toBeNull()
+  expect(view.find('actions')).not.toBeNull()
 })
 
 it('has the title behind a cover that nobody can tell anything about', async () => {

@@ -131,7 +131,13 @@ function TabsPage() {
   }
 
   const restore = async () => {
-    const cleared = { order: defaults.order, hidden: [], views: {}, sorting: {} }
+    const cleared = {
+      order: defaults.order,
+      hidden: [],
+      views: {},
+      browseView: undefined,
+      sorting: {},
+    }
     if (!save({ ...preferences, ...cleared })) return
     setReset(false)
     if (await update({ tabNames: {} })) toast('The default tabs are restored.')
