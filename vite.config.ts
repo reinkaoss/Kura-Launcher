@@ -25,6 +25,29 @@ function typeface(): Plugin {
   }
 }
 
+/** The desktop host can exercise both Switch generations without changing console libraries. */
+function previewGames(): Plugin {
+  return {
+    name: 'preview-games',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!process.env.PK_HOST_BIN || id !== `${process.cwd()}/games.json`) return
+      const games = JSON.parse(code) as Record<string, { name: string; about?: string }[]>
+      games.Switch ??= []
+      const titles = games.Switch
+      for (const game of [
+        { name: 'Super Mario Odyssey', about: 'Travel from kingdom to kingdom with Cappy.' },
+        { name: 'Mario Kart 8 Deluxe', about: 'Race friends on the same screen.' },
+        { name: 'Metroid Dread', about: 'Explore the depths of planet ZDR.' },
+        { name: 'Animal Crossing: New Horizons', about: 'Make a deserted island your home.' },
+      ]) {
+        if (!titles.some((entry) => entry.name === game.name)) titles.push(game)
+      }
+      return { code: JSON.stringify(games), map: null }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [typeface(), prosperokit()],
+  plugins: [previewGames(), typeface(), prosperokit()],
 })
