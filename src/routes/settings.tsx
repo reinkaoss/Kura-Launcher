@@ -36,6 +36,12 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
     description: 'Launch games through your payload loader or websrv after this app closes.',
   },
   {
+    key: 'onlineArt',
+    title: 'Look for artwork online',
+    description:
+      'Covers, logos and descriptions from GitHub, Steam, Nintendo and Wikipedia. Never from PlayStation.',
+  },
+  {
     key: 'showCollection',
     title: 'Show games that are not installed',
     description: 'The rest of your collection, from games.json',

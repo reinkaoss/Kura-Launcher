@@ -5,7 +5,7 @@ import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
-import { fs, http, mayAskSony } from './gate'
+import { fs, http, mayAskSony, mayGoOnline } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'
@@ -18,7 +18,7 @@ const HEROES = 'data://heroes.json'
 
 const REGIONS = [' (USA)', ' (Europe)', ' (USA, Europe)', ' (World)', ' (Japan)', '']
 
-const query = z.object({ system: z.enum(SYSTEM_IDS), title: z.string().min(1).max(300) })
+export const query = z.object({ system: z.enum(SYSTEM_IDS), title: z.string().min(1).max(300) })
 
 export interface CoverChoice {
   url: string
@@ -33,8 +33,8 @@ interface Found {
 }
 
 /** Where pictures are asked for without a key. */
-type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo'
-type Look<T> = [Source, () => Promise<T | null>]
+type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo' | 'wikipedia'
+export type Look<T> = [Source, () => Promise<T | null>]
 
 /** The longest wait for one answer. */
 const ANSWER_MS = 4000
@@ -45,7 +45,7 @@ const ANSWER_MS = 4000
 const LOOK_UP_MS = 10_000
 let lookUpEnds = 0
 
-function startLookUp(): void {
+export function startLookUp(): void {
   lookUpEnds = Date.now() + LOOK_UP_MS
 }
 
@@ -66,7 +66,10 @@ const down = new Set<Source>()
  * Asks one source; `undefined` when it could not say. One that cannot be reached is left
  * alone for this session, unless `again`.
  */
-async function ask<T>([source, look]: Look<T>, again = false): Promise<T | null | undefined> {
+export async function ask<T>(
+  [source, look]: Look<T>,
+  again = false,
+): Promise<T | null | undefined> {
   if (down.has(source) && !again) return undefined
   try {
     const found = await look()
@@ -97,6 +100,14 @@ async function firstOf<T>(looks: Look<T>[]) {
   return { found: null, unanswered }
 }
 
+/**
+ * Rejects when look-ups are switched off. Before any source is asked: a refusal would
+ * count as a source that is down, and it would stay so after they are switched on.
+ */
+export async function mustBeOnline(): Promise<void> {
+  if (!(await mayGoOnline())) throw new Error('Looking for artwork online is off in Settings.')
+}
+
 const offline = () => new Error('No source of artwork can be reached: offline, or blocked.')
 
 /** Forgets which sources were down and what they said: a new session, for the tests. */
@@ -119,7 +130,7 @@ async function pageText(url: string): Promise<string | null> {
 }
 
 /** What a search answered; `null` when it has no such page. */
-async function answer(url: string): Promise<unknown> {
+export async function answer(url: string): Promise<unknown> {
   const text = await pageText(url)
   return text === null ? null : JSON.parse(text)
 }
@@ -176,6 +187,9 @@ function boxScanUrl(id: string, title: string): string | undefined {
   return boxScans.get(id)?.get(gameKey(title))
 }
 
+/** Whether the game was sold in a box for this system, as far as the list goes. */
+export const hasBoxScan = (id: SystemId, title: string) => boxScanUrl(id, title) !== undefined
+
 /** Set apart by name, so that a scan never takes the file of the cover it replaces. */
 const boxScanName = (name: string) => `${name}--box`
 
@@ -187,18 +201,34 @@ function isOutdated(name: string, file: string | null): boolean {
   return boxScanUrl(id, title.join(' ')) !== undefined
 }
 
-function libretroUrls(id: SystemId, title: string): string[] {
+/** A picture from libretro's archive: scans of boxes, or games' names on a clear background. */
+async function fromLibretro(
+  id: SystemId,
+  title: string,
+  kind: 'Named_Boxarts' | 'Named_Logos',
+): Promise<Found | null> {
   const folder = system(id).libretro
-  if (!folder) return []
-  const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/Named_Boxarts`
-  return REGIONS.map((r) => `${base}/${encodeURIComponent(archiveTitle(title) + r)}.png`)
+  if (!folder) return null
+  const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/${kind}`
+  for (const region of REGIONS) {
+    const url = `${base}/${encodeURIComponent(archiveTitle(title) + region)}.png`
+    const body = await download(url)
+    if (!body) continue
+    if (isDrawable(body)) return { url, body }
+    // The same picture under another name is a link: a file with only that name in it.
+    const name = body.length < 300 ? new TextDecoder().decode(body).trim() : ''
+    if (!/^[^/\n]+\.png$/.test(name)) continue
+    const found = await firstPicture([`${base}/${encodeURIComponent(name)}`])
+    if (found) return found
+  }
+  return null
 }
 
 const steamSearch = z.object({ items: z.array(z.object({ id: z.number(), name: z.string() })) })
 const steamApps = new Map<string, number | null>()
 
 /** Steam's number for a game, asked once; `null` when it is not sold there. */
-async function steamApp(title: string): Promise<number | null> {
+export async function steamApp(title: string): Promise<number | null> {
   const known = steamApps.get(title)
   if (known !== undefined) return known
   const found = await answer(
@@ -337,6 +367,8 @@ async function fromProduct(
 const eshop = z.object({ response: z.object({ docs: z.array(z.unknown()) }) })
 const eshopGame = z.object({
   title: z.string(),
+  publisher: z.string().nullish(),
+  excerpt: z.string().nullish(),
   system_names_txt: z.array(z.string()).nullish(),
   image_url: z.string().nullish(),
   image_url_sq_s: z.string().nullish(),
@@ -350,7 +382,7 @@ const eshopGames = new Map<string, EshopGame[]>()
 const NINTENDO_EDITION = /\s*[–—-]\s*Nintendo Switch(?: 2)? Edition$/i
 
 /** What Nintendo's site has of a game, asked once: this system's edition first. */
-async function nintendoGames(id: SystemId, title: string): Promise<EshopGame[]> {
+export async function nintendoGames(id: SystemId, title: string): Promise<EshopGame[]> {
   const key = `${id}:${title}`
   const known = eshopGames.get(key)
   if (known) return known
@@ -400,7 +432,7 @@ function coverLooks(id: SystemId, title: string): Look<Found>[] {
   const box = boxScanUrl(id, title)
   const looks: Look<Found>[] = []
   if (box) looks.push(['scan', () => firstPicture([box])])
-  if (libretro) looks.push(['scan', () => firstPicture(libretroUrls(id, title))])
+  if (libretro) looks.push(['scan', () => fromLibretro(id, title, 'Named_Boxarts')])
   if (!libretro || store === 'playstation') {
     looks.push(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')])
   }
@@ -437,6 +469,9 @@ function logoLooks(id: SystemId, title: string): Look<Found>[] {
   const looks: Look<Found>[] = [['steam', () => fromSteam(title, 'logo.png')]]
   if (system(id).store === 'playstation') {
     looks.unshift(['product', () => fromProduct(id, title, 'LOGO', 720)])
+  }
+  if (system(id).libretro) {
+    looks.unshift(['scan', () => fromLibretro(id, title, 'Named_Logos')])
   }
   return looks
 }
@@ -476,6 +511,9 @@ export const fetchScan = createServerFn({ method: 'POST' })
     const name = artName(id, title)
     const known = (await readIndex())[name]
     if (known !== undefined && !isOutdated(name, known)) return known
+    // A cover that could be better is still better than none.
+    if (known && !(await mayGoOnline())) return known
+    await mustBeOnline()
     const box = boxScanUrl(id, title)
     const looks: Look<Found>[] =
       known && box ? [['scan', () => firstPicture([box])]] : await allowed(coverLooks(id, title))
@@ -541,6 +579,7 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const name = artName(data.system, title)
     const known = (await savedHeroes())[name]
     if (known && isSettled(known, key)) return known
+    await mustBeOnline()
 
     let refused = false
     const quiet = (e: unknown) => {
@@ -615,13 +654,14 @@ const grids = z.object({
 export const searchCovers = createServerFn({ method: 'POST' })
   .validator(query.extend({ key: z.string().max(100) }))
   .handler(async ({ data }): Promise<CoverChoice[]> => {
+    await mustBeOnline()
     startLookUp()
     const { system: id, title } = data
     const choices: CoverChoice[] = []
     // Known to be there: the list is tied to one commit.
     const box = boxScanUrl(id, title)
     if (box) choices.push({ url: box, preview: box, source: 'Box scan' })
-    const scan = await ask(['scan', () => firstPicture(libretroUrls(id, title))], true)
+    const scan = await ask(['scan', () => fromLibretro(id, title, 'Named_Boxarts')], true)
     if (scan) choices.push({ url: scan.url, preview: scan.url, source: 'Box scan' })
     const steam = await ask(['steam', () => fromSteam(title, 'library_600x900_2x.jpg')], true)
     if (steam) choices.push({ url: steam.url, preview: steam.url, source: 'Steam' })
@@ -660,6 +700,7 @@ export const searchCovers = createServerFn({ method: 'POST' })
 export const saveCover = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string().regex(/^[\p{L}\p{M}\p{N}_:. -]+$/u), url: z.url() }))
   .handler(async ({ data }): Promise<string> => {
+    await mustBeOnline()
     startLookUp()
     const body = await download(data.url)
     if (!body) throw new Error('The picture could not be downloaded.')

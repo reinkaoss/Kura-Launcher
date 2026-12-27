@@ -12,6 +12,7 @@ const server = {
   fetchAppIcons: vi.fn(async () => ({})),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
+  fetchFacts: vi.fn(async () => ({ system: null, about: null, story: null })),
   writeSettings: vi.fn<(ask: { data: Settings }) => Promise<void>>(),
   writeEdits: vi.fn<(ask: { data: Edits }) => Promise<void>>(),
 }
@@ -20,6 +21,7 @@ vi.mock('@/server/shelf', () => server)
 vi.mock('@/server/console', () => server)
 vi.mock('@/server/apps', () => server)
 vi.mock('@/server/covers', () => server)
+vi.mock('@/server/facts', () => server)
 vi.mock('@/server/settings', () => server)
 vi.mock('@/server/start', () => ({
   beginStart: async () => ({ crashed: false }),
@@ -32,12 +34,13 @@ const never = () => new Promise<never>(() => {})
 const astro: Installed = { titleId: 'PPSA00001', name: 'Astro', system: 'ps5' }
 const zelda: Installed = { titleId: 'PPSA00002', name: 'Zelda', system: 'ps5' }
 const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
-  settings: { ...defaultSettings, showApps: false },
+  settings: { ...defaultSettings, showApps: false, onlineArt: true },
   edits: {},
   installed: [astro],
   found: { 'ps5-astro': 'data://astro.jpg', 'ps5-zelda': null },
   outdated: [],
   heroes: {},
+  facts: {},
   icons: {},
   ...more,
 })
@@ -184,6 +187,26 @@ describe('useLibrary', () => {
     expect(last.games[0]?.cover).toBe('data://astro-box.jpg')
     // Both screens want it; it is asked for once.
     expect(server.fetchScan).toHaveBeenCalledTimes(1)
+  })
+
+  it('looks nothing up on a console until that is switched on and saved', async () => {
+    const settings = { ...defaultSettings, showApps: false }
+    server.readShelf.mockImplementation(async () => shelfWith({ settings, found: {} }))
+    let written = () => {}
+    server.writeSettings.mockImplementation(() => new Promise((done) => (written = done)))
+    open()
+    await wait(1000)
+    expect(server.fetchScan).not.toHaveBeenCalled()
+    expect(server.fetchHero).not.toHaveBeenCalled()
+
+    act(() => void last.update({ onlineArt: true }))
+    await wait(1000)
+    expect(server.fetchScan).not.toHaveBeenCalled()
+    written()
+    await wait(1000)
+    expect(last.settings.onlineArt).toBe(true)
+    expect(server.fetchScan).toHaveBeenCalled()
+    expect(server.fetchHero).toHaveBeenCalled()
   })
 
   it('goes on to the next game when one cannot be looked up, and does not try it again', async () => {

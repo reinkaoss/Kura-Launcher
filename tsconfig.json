@@ -23,5 +23,12 @@
     "emitDeclarationOnly": true,
     "outDir": ".prosperokit/tsc"
   },
-  "include": ["src", "games.json", "prosperokit.config.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "src/lib/descriptions.json",
+    "games.json",
+    "prosperokit.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

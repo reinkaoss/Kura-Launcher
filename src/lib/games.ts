@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { describeGame } from './descriptions'
+import type { Facts } from './facts'
 import type { Heroes } from './heroes'
 import { isTile, SYSTEM_IDS, type SystemId } from './systems'
 import { artName, compareTitles, displayTitle, titleKey } from './titles'
@@ -73,7 +75,10 @@ export interface Game {
   /** Title ID when installed, otherwise `system:title`. */
   id: string
   title: string
+  /** One line about it, empty when there is none. */
   about: string
+  /** Two or three sentences about it; the line above when there is no more to say. */
+  story: string
   system: SystemId
   cover?: string
   /** The wide picture behind the cases while this game is in focus. */
@@ -85,6 +90,8 @@ export interface Game {
   art: string
   /** Set when a cover from the internet would improve this case. */
   scan: boolean
+  /** Set while something about it may still be found out online. */
+  ask?: { name: string; system: SystemId; title: string }
   /** Can be started on this console. */
   installed: boolean
   /** Comes with the console. */
@@ -93,6 +100,9 @@ export interface Game {
   hidden: boolean
   detected: { title: string; system: SystemId }
 }
+
+/** What the console lists its packages as. */
+const isBoxed = (id: SystemId) => id === 'ps5' || id === 'ps4' || id === 'media'
 
 /** Finds bundled artwork, for example `n64-super-mario-64-cover`. */
 export type FindArt = (name: string) => string | undefined
@@ -107,6 +117,7 @@ interface Sources {
   /** Covers looked for online, by artwork name; `null` when there is none. */
   found?: Record<string, string | null>
   heroes?: Heroes
+  facts?: Facts
 }
 
 /** Everything that belongs on the shelf, hidden games included, in shelf order. */
@@ -118,6 +129,7 @@ export function buildGames({
   art,
   found = {},
   heroes = {},
+  facts = {},
 }: Sources): Game[] {
   const key = (system: SystemId, title: string) => `${system}:${titleKey(title)}`
   const list = new Map(listed.map((g) => [key(g.system, g.name), g]))
@@ -131,25 +143,37 @@ export function buildGames({
   ): Game => {
     const icon = have?.icon
     const edit = edits[id] ?? {}
-    const system = edit.system ?? detected
     const title = edit.title ?? displayTitle(name)
+    // The console calls every package its own, whatever game is in it.
+    const packed = have !== undefined && !have.stock && isBoxed(detected)
+    const auto = (packed ? facts[artName(detected, title)]?.system : undefined) ?? detected
+    const listedAs = edit.system ?? detected
+    const fact = facts[artName(listedAs, title)]
+    const system = edit.system ?? auto
     const file = artName(system, title)
     const cover = edit.cover === 'plain' ? undefined : edit.cover
     const bundled = art(`${file}-cover`)
     // An app is known by its icon; a game by its box.
     const tile = isTile(system)
-    const auto = edit.cover
+    const picture = edit.cover
       ? undefined
       : tile
         ? (icon ?? bundled)
         : (bundled ?? found[file] ?? icon)
+    // Also under its own name: a game that was renamed keeps its text.
+    const own = (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about
+    const known = tile ? undefined : (describeGame(title) ?? describeGame(name))
+    const about = own ?? known?.about ?? fact?.about ?? ''
+    const wanted = (packed && !edit.system) || (!tile && !own && !known)
     return {
       id,
       title,
-      // Also under its own name: a game that was renamed keeps its line.
-      about: (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about ?? '',
+      about,
+      story: own ?? known?.story ?? fact?.story ?? about,
+      ask:
+        fact || !wanted ? undefined : { name: artName(listedAs, title), system: listedAs, title },
       system,
-      cover: cover ?? auto,
+      cover: cover ?? picture,
       hero: art(`${file}-hero`) ?? heroes[file]?.file ?? undefined,
       logo: heroes[file]?.logo ?? undefined,
       icon,
@@ -159,7 +183,7 @@ export function buildGames({
       stock: have?.stock ?? false,
       edited: Boolean(edit.system || edit.title || edit.cover),
       hidden: edit.hidden ?? false,
-      detected: { title: displayTitle(name), system: detected },
+      detected: { title: displayTitle(name), system: auto },
     }
   }
 
