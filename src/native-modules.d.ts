@@ -8,6 +8,8 @@ export interface ShelfGame {
   case: CaseShape
   /** Printed on the front; without one the title is. */
   cover?: string
+  /** The console's logo, for the strip above a cover that is no scan of a box. */
+  logo?: string
   /** Fills the screen behind the cases while this game is in focus. */
   hero?: string
 }

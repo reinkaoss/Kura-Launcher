@@ -12,6 +12,7 @@ import { fetchAppIcons } from '@/server/apps'
 import { fetchInstalled } from '@/server/console'
 import { fetchHero, fetchScan } from '@/server/covers'
 import { fetchFacts } from '@/server/facts'
+import { fetchLogo } from '@/server/logos'
 import { writeEdits, writeSettings } from '@/server/settings'
 import { readShelf, type Shelf } from '@/server/shelf'
 import { STOCK_APPS } from './apps'
@@ -21,6 +22,7 @@ import { isSettled } from './heroes'
 import { useLookUps } from './look-ups'
 import { startMarked, startProven, useStarting } from './safe-start'
 import { defaultSettings, type Settings } from './settings'
+import { SYSTEM_LOGOS } from './system-logos'
 import { isTile, type SystemId } from './systems'
 
 /** Read once: from then on this copy is the newest, and the files follow it. */
@@ -64,7 +66,7 @@ function notSaved(error: Error) {
 }
 
 /** Whether artwork may be looked for: on a console only while it is switched on. */
-function useOnline(): boolean {
+export function useOnline(): boolean {
   const { platform } = useAppInfo()
   const { data } = useQuery(SHELF)
   return platform !== 'ps5' || data?.settings.onlineArt === true
@@ -259,32 +261,97 @@ export function useLibrary() {
     })
   }, [online, asked, starting, games, found, outdated, client, lookUps, ended])
 
+  useSystemLogos(games, online && asked && !starting)
+
   return { games, ready, from, settings, update, edit, preview }
 }
 
-/** How long a game must stay in focus before its wide picture is looked for. */
-const SETTLE_MS = 250
+/** Between two console logos, and after one too many: Wikimedia counts them. */
+const LOGO_PAUSE_MS = 4000
+const LOGO_REST_MS = 30_000
+/** So often it may say that it is busy before it is left alone for this session. */
+const MOST_RESTS = 8
+let rests = 0
 
-/** Looks for the wide picture of the game in focus, unless that was done before. */
-export function useHero(game: Game | undefined, key: string) {
+/** Looks for the logo of every console that has a game on the shelf, one after the other. */
+function useSystemLogos(games: Game[], may: boolean) {
+  const client = useQueryClient()
+  const { data } = useQuery(SHELF)
+  const { lookUps, ended } = useLookUps(client, 'logos')
+  const logos = data?.logos
+  const next =
+    may && logos
+      ? games.find(
+          (g) =>
+            SYSTEM_LOGOS[g.system] && logos[g.system] === undefined && lookUps.mayAsk(g.system),
+        )?.system
+      : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
+  useEffect(() => {
+    if (!next) return
+    const timer = setTimeout(
+      () => {
+        lookUps.run(next, async () => {
+          const { file, later } = await fetchLogo({ data: { system: next } })
+          lookUps.restsUntil = Date.now() + (later ? LOGO_REST_MS : LOGO_PAUSE_MS)
+          if (!later) return change(client, (old) => ({ logos: { ...old.logos, [next]: file } }))
+          if (++rests > MOST_RESTS) throw new Error('Wikimedia is too busy.')
+        })
+      },
+      Math.max(0, lookUps.restsUntil - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [client, next, lookUps, ended])
+}
+
+/** The saved logo of a console, when there is one. */
+export function useSystemLogo(id: SystemId): string | undefined {
+  const { data } = useQuery(SHELF)
+  return data?.logos[id] ?? undefined
+}
+
+/** All of them, for the cases. */
+export function useLogos() {
+  return useQuery(SHELF).data?.logos
+}
+
+/** How long the games must stay as they are before the first is looked up, and before the others. */
+const SETTLE_MS = 250
+const AHEAD_MS = 1500
+
+/**
+ * Looks for the wide pictures and logos of these games, unless that was done before: one
+ * at a time, the first game first. The others are there by the time they are in focus.
+ */
+export function useHeroes(games: readonly Game[], key: string) {
   const client = useQueryClient()
   const online = useOnline()
   const starting = useStarting()
   const { lookUps, ended } = useLookUps(client, 'heroes')
-  const { art, system, title } = game ?? {}
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
+  // The list is a new one with every cover that is found, which must not start the wait again.
+  const names = games.map((g) => g.art).join()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `names` stands for `games`, and `ended` is when the next may start
   useEffect(() => {
-    // Nobody has key art of a settings screen.
-    if (!art || !system || isTile(system) || !title) return
-    if (!online || starting || !lookUps.mayAsk(art)) return
-    const known = client.getQueryData(SHELF.queryKey)?.heroes[art]
-    if (known && isSettled(known, key)) return
-    const timer = setTimeout(() => {
-      lookUps.run(art, async () => {
-        const found = await fetchHero({ data: { system, title, key } })
-        change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
-      })
-    }, SETTLE_MS)
+    if (!online || starting) return
+    const known = client.getQueryData(SHELF.queryKey)?.heroes
+    const at = games.findIndex(({ art, system }) => {
+      // Nobody has key art of a settings screen.
+      if (isTile(system) || !lookUps.mayAsk(art)) return false
+      const hero = known?.[art]
+      return !hero || !isSettled(hero, key)
+    })
+    const game = games[at]
+    if (!game) return
+    const { art, system, title } = game
+    const timer = setTimeout(
+      () => {
+        lookUps.run(art, async () => {
+          const found = await fetchHero({ data: { system, title, key } })
+          change(client, ({ heroes }) => ({ heroes: { ...heroes, [art]: found } }))
+        })
+      },
+      at === 0 ? SETTLE_MS : AHEAD_MS,
+    )
     return () => clearTimeout(timer)
-  }, [client, art, system, title, key, online, starting, lookUps, ended])
+  }, [client, names, key, online, starting, lookUps, ended])
 }

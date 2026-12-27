@@ -1,11 +1,12 @@
 import * as native from '@prosperokit/native/client'
 import { type NativeHandle, Pressable, ScrollView, Text, View } from '@prosperokit/react'
-import { Hint, UiIcon } from '@prosperokit/ui/primitives'
+import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute } from '@tanstack/react-router'
 import { Check } from 'lucide'
 import { type RefObject, useRef } from 'react'
 import { Avatar } from '@/components/shelf/avatar'
+import { BASIC, Controls } from '@/components/shelf/controls'
 import { Item } from '@/components/ui/item'
 import { toast } from '@/components/ui/toast'
 import { useSettings } from '@/lib/library'
@@ -105,7 +106,7 @@ function ProfilePage() {
         </View>
       </ScrollView>
       <View className="flex-row justify-end">
-        <Hint />
+        <Controls items={BASIC} />
       </View>
     </View>
   )

@@ -19,8 +19,8 @@ import { inTurn, readCache, writeJson } from './files'
 
 const FACTS = 'data://facts.json'
 
-/** Room for the line on the home screen, and for the text on the page of the game. */
-const LINE = 60
+/** Room for the two lines on the home screen, and for the text on the page of the game. */
+const LINE = 110
 const STORY = 180
 
 /** What Nintendo's site calls its consoles, oldest first. */
@@ -96,7 +96,10 @@ async function steamText(title: string): Promise<Text | null> {
   const found = await answer(
     `https://store.steampowered.com/api/appdetails?appids=${app}&filters=basic&l=english`,
   )
-  return textOf(found ? steamDetails.parse(found)[app]?.data?.short_description : null)
+  const text = found ? steamDetails.parse(found)[app]?.data?.short_description : null
+  // It is told here of a game for a console.
+  const sentences = plain(text ?? '').split(/(?<=[.!?])\s+(?=\S)/)
+  return textOf(sentences.filter((s) => !/\b(PC|Steam)\b/.test(s)).join(' '))
 }
 
 const wikipedia = z.object({
@@ -132,7 +135,8 @@ async function wikipediaText(title: string): Promise<Text | null> {
   const [first = text] = text.split(/,? (?:developed|published|created|produced) (?:and|by) /)
   const source = ' (Wikipedia)'
   return {
-    about: shorten(first, LINE),
+    // Its title stands right above it.
+    about: shorten(first.replace(/^.{1,80}? (?:is|was) a(n?) (?=[\w-])/, 'A$1 '), LINE),
     story: shorten(text, STORY - source.length) + source,
   }
 }

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Game, ShelfId } from '@/lib/games'
 import {
+  adopt,
   cycleSort,
   cycleView,
   defaults,
@@ -125,4 +126,42 @@ it('orders ratings and play dates highest first and keeps unrated or unplayed ga
     'Alpha',
   ])
   expect(gamesForTab(games, 'ps5', prefs).map((g) => g.id)).toEqual(['Charlie', 'Bravo', 'Alpha'])
+})
+
+it('drops only what is damaged or unknown, and keeps the rest', () => {
+  const prefs = layoutSchema.parse({
+    collections: [
+      { id: 'collection-1', name: 'Weekend', members: ['a', 7] },
+      { id: 'collection-2', name: 'x'.repeat(40), members: [] },
+      'nonsense',
+    ],
+    ratings: { a: 4, b: 9 },
+    progress: { a: 'Someday', b: 'Playing' },
+    pinned: ['a', null],
+    order: ['ps5', 'dreamcube'],
+    views: 'Gallery',
+  })
+  expect(prefs.collections).toEqual([{ id: 'collection-1', name: 'Weekend', members: ['a'] }])
+  expect(prefs.ratings).toEqual({ a: 4 })
+  expect(prefs.progress).toEqual({ b: 'Playing' })
+  expect(prefs.pinned).toEqual(['a'])
+  expect(prefs.order).toEqual(['ps5'])
+  expect(prefs.views).toEqual({})
+})
+it('takes what was saved for a listed game along to the same game once installed', () => {
+  const listed = { id: 'ps5:returnal', title: 'Returnal', system: 'ps5' } as Game
+  const installed = { ...listed, id: 'PPSA01284', installed: true } as Game
+  const prefs = layoutSchema.parse({
+    pinned: [listed.id],
+    ratings: { [listed.id]: 5 },
+    progress: { [listed.id]: 'Playing' },
+    collections: [{ id: 'collection-1', name: 'Weekend', members: [listed.id, 'other'] }],
+  })
+  expect(adopt(prefs, [listed])).toBe(prefs)
+  const moved = adopt(prefs, [installed])
+  expect(moved.pinned).toEqual([installed.id])
+  expect(moved.ratings).toEqual({ [installed.id]: 5 })
+  expect(moved.progress).toEqual({ [installed.id]: 'Playing' })
+  expect(moved.collections[0]?.members).toEqual([installed.id, 'other'])
+  expect(adopt(moved, [installed])).toBe(moved)
 })

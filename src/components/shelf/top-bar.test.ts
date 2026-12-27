@@ -45,7 +45,7 @@ describe('tab names', () => {
   it('draws fewer tabs when long names would push the clock away', () => {
     const all: ShelfId[] = ['all', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'snes', 'switch', 'switch2']
     expect(tabsFor(all, 'ps3')).toEqual(visibleTabs(all, 'ps3'))
-    expect(tabsFor(all, 'ps3')).toHaveLength(7)
+    expect(tabsFor(all, 'ps3')).toHaveLength(9)
 
     const long = Object.fromEntries(all.map((id) => [id, 'Eighteen letters!!']))
     const drawn = tabsFor(all, 'ps3', long)

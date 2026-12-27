@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { type Game, shelvesOf } from '@/lib/games'
 import { isTile, SYSTEM_IDS } from '@/lib/systems'
-import { compareTitles } from '@/lib/titles'
+import { compareTitles, titleKey } from '@/lib/titles'
 
 export const sorts = ['Default', 'A–Z', 'Z–A', 'System', 'Recent', 'Rating'] as const
 export type Sort = (typeof sorts)[number]
@@ -54,27 +54,82 @@ const appearance = z.object({
 export type Look = z.infer<typeof appearance>
 export const classic: Look = { preset: 'Classic', ...looks.Classic }
 
-export const layoutSchema = z.object({
-  appearance: appearance.catch(classic),
-  collections: z
-    .array(
-      z.object({
-        id: z.templateLiteral(['collection-', z.number()]),
-        name: z.string().min(1).max(18),
-        members: z.array(z.string()),
+/** Reads a list or a table without the entries that are damaged or from a later version. */
+const listOf = <T extends z.ZodType>(entry: T) =>
+  z
+    .array(z.unknown())
+    .catch([])
+    .transform((list) =>
+      list.flatMap((item): z.infer<T>[] => {
+        const read = entry.safeParse(item)
+        return read.success ? [read.data] : []
       }),
     )
-    .default([]),
-  progress: z.record(z.string(), z.enum(statuses)).catch({}),
-  ratings: z.record(z.string(), z.number().int().min(0).max(5)).catch({}),
-  pinned: z.array(z.string()).catch([]),
-  sorting: z.record(z.string(), z.enum(sorts)).catch({}),
-  order: z.array(tab).catch([]),
-  hidden: z.array(tab).catch([]),
-  views: z.record(z.string(), z.enum(layouts)).catch({}),
+const tableOf = <T extends z.ZodType>(entry: T) =>
+  z
+    .record(z.string(), z.unknown())
+    .catch({})
+    .transform((table) =>
+      Object.fromEntries(
+        Object.entries(table).flatMap(([key, item]): [string, z.infer<T>][] => {
+          const read = entry.safeParse(item)
+          return read.success ? [[key, read.data]] : []
+        }),
+      ),
+    )
+
+export const layoutSchema = z.object({
+  appearance: appearance.catch(classic),
+  collections: listOf(
+    z.object({
+      id: z.templateLiteral(['collection-', z.number()]),
+      name: z.string().min(1).max(18),
+      members: listOf(z.string()),
+    }),
+  ),
+  progress: tableOf(z.enum(statuses)),
+  ratings: tableOf(z.number().int().min(0).max(5)),
+  pinned: listOf(z.string()),
+  sorting: tableOf(z.enum(sorts)),
+  order: listOf(tab),
+  hidden: listOf(tab),
+  views: tableOf(z.enum(layouts)),
 })
 export type Preferences = z.infer<typeof layoutSchema>
 export const defaults = layoutSchema.parse({})
+
+/**
+ * A game from the list gets the number of its package once it is installed. What was
+ * saved under its old name goes with it. The same object when there is nothing to move.
+ */
+export function adopt(prefs: Preferences, games: Game[]): Preferences {
+  const ids = new Set(games.map((g) => g.id))
+  const moved = new Map(
+    games
+      .filter((g) => g.installed)
+      .map((g): [string, string] => [`${g.system}:${titleKey(g.title)}`, g.id])
+      .filter(([old]) => !ids.has(old)),
+  )
+  const lists = [prefs.pinned, ...prefs.collections.map((c) => c.members)]
+  const used = [...lists.flat(), ...Object.keys(prefs.ratings), ...Object.keys(prefs.progress)]
+  if (!used.some((id) => moved.has(id))) return prefs
+  const list = (old: string[]) => [...new Set(old.map((id) => moved.get(id) ?? id))]
+  const table = <T>(old: Record<string, T>): Record<string, T> => {
+    const renamed = Object.entries(old).map(([id, v]): [string, T] => [moved.get(id) ?? id, v])
+    // What was said about the installed game itself counts for more.
+    return {
+      ...Object.fromEntries(renamed),
+      ...Object.fromEntries(Object.entries(old).filter(([id]) => ids.has(id))),
+    }
+  }
+  return {
+    ...prefs,
+    pinned: list(prefs.pinned),
+    ratings: table(prefs.ratings),
+    progress: table(prefs.progress),
+    collections: prefs.collections.map((c) => ({ ...c, members: list(c.members) })),
+  }
+}
 
 export function orderedTabs(ids: TabId[], prefs: Preferences, includeHidden = false) {
   return [...new Set([...prefs.order, ...ids])].filter(

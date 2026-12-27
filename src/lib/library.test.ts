@@ -22,6 +22,7 @@ vi.mock('@/server/console', () => server)
 vi.mock('@/server/apps', () => server)
 vi.mock('@/server/covers', () => server)
 vi.mock('@/server/facts', () => server)
+vi.mock('@/server/logos', () => server)
 vi.mock('@/server/settings', () => server)
 vi.mock('@/server/start', () => ({
   beginStart: async () => ({ crashed: false }),
@@ -42,17 +43,18 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
   heroes: {},
   facts: {},
   icons: {},
+  logos: { ps5: 'data://logos/ps5.png' },
   ...more,
 })
 
 let useLibrary: typeof import('./library').useLibrary
-let useHero: typeof import('./library').useHero
+let useHeroes: typeof import('./library').useHeroes
 let focused = 0
 let last: ReturnType<typeof useLibrary>
 
 function Screen() {
   last = useLibrary()
-  useHero(last.games[focused], '')
+  useHeroes([...last.games.slice(focused), ...last.games.slice(0, focused)], '')
   return null
 }
 
@@ -77,7 +79,7 @@ describe('useLibrary', () => {
   beforeEach(async () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
-    ;({ useLibrary, useHero } = await import('./library'))
+    ;({ useLibrary, useHeroes } = await import('./library'))
     focused = 0
     server.fetchHero.mockImplementation(never)
     server.readShelf.mockImplementation(async () => shelfWith())
@@ -237,5 +239,19 @@ describe('useLibrary', () => {
     await wait(300)
     const titles = server.fetchHero.mock.calls.map(([ask]) => ask.data.title)
     expect(titles).toEqual(['Astro', 'Zelda'])
+  })
+
+  it('looks for the pictures of the games beside the one in focus, after its own', async () => {
+    const nothing = { file: null, logo: null, keyed: false, sources: 99 }
+    server.fetchHero.mockImplementation(async () => nothing)
+    open()
+    const asked = () => server.fetchHero.mock.calls.map(([ask]) => ask.data.title)
+    await wait(300)
+    expect(asked()).toEqual(['Astro'])
+    await wait(1600)
+    expect(asked()).toEqual(['Astro', 'Zelda'])
+    // What nobody has is not asked for again.
+    await wait(5000)
+    expect(asked()).toHaveLength(2)
   })
 })

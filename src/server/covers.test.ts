@@ -56,6 +56,7 @@ vi.mock('@tanstack/react-start', () => ({
 const {
   fetchHero,
   fetchScan,
+  isBlack,
   resetSources,
   savedCovers,
   savedHeroes,
@@ -390,12 +391,62 @@ describe('covers', () => {
   })
 
   it('goes by the miss for now when only SteamGridDB answers', async () => {
-    blocked.push('store.steampowered.com', 'store.playstation.com')
+    blocked.push('store.steampowered.com', 'store.playstation.com', 'www.wikidata.org')
     web.set('search/autocomplete/Blocked', '{"data":[]}')
     const data = { system: 'ps5', title: 'Blocked', key: 'good' } as const
     expect(await fetchHero({ data })).toMatchObject({ file: null, keyed: true })
     expect(files.size).toBe(0)
     await expect(fetchHero({ data: { ...data, key: '' } })).rejects.toThrow('offline')
+  })
+
+  describe('a logo from Wikimedia', () => {
+    const entry = (claims: Record<string, unknown[]>) =>
+      JSON.stringify({
+        entities: {
+          Q1: {
+            claims: Object.fromEntries(
+              Object.entries(claims).map(([id, values]) => [
+                id,
+                values.map((value) => ({ mainsnak: { datavalue: { value } } })),
+              ]),
+            ),
+          },
+        },
+      })
+    const file = (name: string) => {
+      const at = `https://upload.wikimedia.org/wikipedia/commons/1/12/${name}`
+      const thumburl = `https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/${name}/500px-${name}.png`
+      web.set(
+        `titles=File:${name}`,
+        JSON.stringify({ query: { pages: { 7: { imageinfo: [{ url: at, thumburl }] } } } }),
+      )
+      web.set(`/500px-${name}`, png)
+      return at
+    }
+    const game = { data: { system: 'switch', title: 'Splatoon 3', key: '' } } as const
+
+    it('is found by the entry of the game, and marked when it is all black', async () => {
+      web.set('wbgetentities', entry({ P400: [{ id: 'Q19610114' }], P154: ['Splatoon.svg'] }))
+      const drawing = file('Splatoon.svg')
+      web.set(drawing, '<svg><path fill="none" d=""/><path d=""/></svg>')
+      expect((await fetchHero(game)).logo).toBe('data://covers/switch-splatoon-3-logo--ink.png')
+    })
+
+    it('keeps the colours it has', async () => {
+      web.set('wbgetentities', entry({ P400: [{ id: 'Q19610114' }], P154: ['Splatoon.svg'] }))
+      web.set(file('Splatoon.svg'), '<svg><path style="fill:#e60012"/></svg>')
+      expect((await fetchHero(game)).logo).toBe('data://covers/switch-splatoon-3-logo.png')
+    })
+
+    it('is never taken from what is no game, or from a photograph', async () => {
+      web.set('wbgetentities', entry({ P154: ['Splatoon.svg'] }))
+      file('Splatoon.svg')
+      expect((await fetchHero(game)).logo).toBeNull()
+      expect(askedOf('commons.wikimedia.org')).toEqual([])
+      expect(isBlack('<svg><path fill="#231F20"/></svg>')).toBe(true)
+      expect(isBlack('<svg><path fill="url(#a)"/></svg>')).toBe(false)
+      expect(isBlack('<svg><path fill="white"/></svg>')).toBe(false)
+    })
   })
 
   it('takes a scan of the printed box first, under any spelling of the title', async () => {

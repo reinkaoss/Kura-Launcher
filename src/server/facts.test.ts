@@ -115,13 +115,20 @@ describe('facts', () => {
       'The poker roguelike. Balatro is a <b>deckbuilder</b> with jokers &amp; more to find.',
     )
     const fact = await about('Balatro')
-    expect(fact.about).toBe('The poker roguelike. Balatro is a deckbuilder with jokers…')
+    expect(fact.about).toBe(
+      'The poker roguelike. Balatro is a deckbuilder with jokers & more to find.',
+    )
     expect(fact.story).toBe(
       'The poker roguelike. Balatro is a deckbuilder with jokers & more to find.',
     )
     asked.length = 0
     expect(await about('Balatro')).toEqual(fact)
     expect(asked).toEqual([])
+  })
+
+  it('leaves out what the shop says about another version', async () => {
+    steam('Bayonetta', 'A masterpiece finally comes to PC. Experience its stylish action.')
+    expect((await about('Bayonetta')).about).toBe('Experience its stylish action.')
   })
 
   it('takes a text from Wikipedia when it is about the game, and says so', async () => {
@@ -145,7 +152,7 @@ describe('facts', () => {
     })
     expect(await about('Patapon', 'psp')).toEqual({
       system: null,
-      about: 'Patapon is a 2007 rhythm game',
+      about: 'A 2007 rhythm game',
       story: 'Patapon is a 2007 rhythm game developed by Pyramid. It has drums. (Wikipedia)',
     })
     // An older game is not looked for on Steam, which may sell a remake.

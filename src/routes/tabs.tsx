@@ -1,7 +1,14 @@
 import * as native from '@prosperokit/native/client'
-import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/react'
+import {
+  type NativeHandle,
+  Pressable,
+  ScrollView,
+  Text,
+  usePadButton,
+  View,
+} from '@prosperokit/react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
 import { Cover } from '@/components/shelf/cover'
 import { createCollection, lastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
@@ -28,7 +35,11 @@ import type { Game } from '@/lib/games'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
+/** From the top of one tab to the top of the next. */
+const PITCH = 82
+
 function TabsPage() {
+  const list = useRef<NativeHandle>(null)
   const { games, settings, update } = useLocalLibrary()
   const history = useHistory(games)
   const { preferences, save } = useLayout()
@@ -62,8 +73,16 @@ function TabsPage() {
     'options',
     () => !onReset && selected !== 'recent' && save(cycleSort(preferences, selected)),
   )
-  usePadButton('l1', () => !onReset && save(moveTab(ids, preferences, selected, -1)))
-  usePadButton('r1', () => !onReset && save(moveTab(ids, preferences, selected, 1)))
+  // The focus stays on the tab, but the list does not scroll along by itself.
+  const move = (by: -1 | 1) => {
+    if (onReset) return
+    const next = moveTab(ids, preferences, selected, by)
+    if (!save(next)) return
+    const at = orderedTabs(ids, next, true).indexOf(selected)
+    list.current?.scrollTo?.({ y: Math.max(0, (at - 3) * PITCH), animated: true })
+  }
+  usePadButton('l1', () => move(-1))
+  usePadButton('r1', () => move(1))
   usePadButton('square', () => !onReset && save(cycleView(preferences, selected)))
   usePadButton('triangle', () => {
     if (onReset || selected === 'all') return
@@ -117,7 +136,11 @@ function TabsPage() {
         </Text>
       </View>
       <View className="flex-1 flex-row gap-[96px]">
-        <ScrollView className="w-[830px]" contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
+        <ScrollView
+          ref={list}
+          className="w-[830px]"
+          contentContainerStyle={{ gap: 8, paddingBottom: 24 }}
+        >
           {tabs.map((id, i) => (
             <Pressable
               key={id}
@@ -129,7 +152,7 @@ function TabsPage() {
                 setCurrent(id)
               }}
               onPress={() => askName(id)}
-              className="h-[84px] flex-row items-center gap-5 rounded-lg px-6 transition-all duration-150 focus:bg-ps-selection"
+              className="h-[74px] flex-row items-center gap-5 rounded-lg px-6 transition-all duration-150 focus:bg-ps-selection"
             >
               {({ focused }) => (
                 <>
@@ -173,12 +196,13 @@ function TabsPage() {
                 setReset(true)
                 return
               }
-              save({ ...preferences, order: defaults.order, hidden: [], views: {}, sorting: {} })
+              const cleared = { order: defaults.order, hidden: [], views: {}, sorting: {} }
+              if (!save({ ...preferences, ...cleared })) return
               void update({ tabNames: {} })
               setReset(false)
               toast('Tab names, order, visibility, sorting and views restored.')
             }}
-            className="h-[76px] justify-center rounded-lg px-6 focus:bg-ps-selection"
+            className="h-[74px] justify-center rounded-lg px-6 focus:bg-ps-selection"
           >
             {({ focused }) => (
               <Text
@@ -275,13 +299,7 @@ function Preview({ games, layout }: { games: Game[]; layout: Layout }) {
           {games.slice(0, count).map((game, i) => {
             const w = shelf && i === 0 ? 192 : width
             return (
-              <Cover
-                key={game.id}
-                game={game}
-                width={w}
-                height={Math.round(w * 1.31)}
-                active={i === 0}
-              />
+              <Cover key={game.id} game={game} width={w} height={Math.round(w * 1.31)} at="floor" />
             )
           })}
         </View>

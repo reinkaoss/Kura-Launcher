@@ -1,10 +1,10 @@
 import { Text, View } from '@prosperokit/react'
 import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
-import { system } from '@/lib/systems'
-import { Cover } from './cover'
+import { Cover, CoverTitle, stance, standing } from './cover'
 import { Figures } from './figures'
 import { dimensions, type Layout, windowStart } from './layout'
+import { Lines } from './lines'
 
 export function LibraryView({
   games,
@@ -33,7 +33,7 @@ export function LibraryView({
   return (
     <View className="flex-1 px-[96px] pt-3">
       <View className="h-[88px] flex-row items-center gap-5">
-        <SystemBadge key={game.cover ?? game.id} id={game.system} />
+        <SystemBadge id={game.system} />
         <Text numberOfLines={1} className="flex-1 text-2xl font-light text-white">
           {game.title}
         </Text>
@@ -68,13 +68,7 @@ export function LibraryView({
                     >
                       {item.title}
                     </Text>
-                    <Text
-                      className={
-                        selected ? 'text-sm text-ps-on-selection' : 'text-sm text-ps-text-muted'
-                      }
-                    >
-                      {system(item.system).short}
-                    </Text>
+                    <SystemBadge id={item.system} small />
                   </View>
                 )
               })}
@@ -82,9 +76,9 @@ export function LibraryView({
             <View className="flex-1 items-center justify-center gap-6 pb-8">
               <Cover game={game} width={350} height={450} />
               {description && game.about ? (
-                <Text numberOfLines={1} className="text-sm text-white">
+                <Lines width={640} size={20} className="text-center text-white">
                   {game.about}
-                </Text>
+                </Lines>
               ) : null}
               {showStats ? <Figures game={game} /> : null}
             </View>
@@ -93,21 +87,25 @@ export function LibraryView({
           <View className="flex-1" style={{ gap: compact ? 27 : 28 }}>
             {Array.from({ length: Math.ceil(visible.length / columns) }, (_, row) => (
               <View key={visible[row * columns]?.id} className="flex-row" style={{ gap }}>
-                {visible.slice(row * columns, (row + 1) * columns).map((item) => (
-                  <View key={item.id} className="gap-3" style={{ width }}>
-                    <Cover
-                      game={item}
-                      width={width}
-                      height={compact ? 200 : 310}
-                      active={item.id === game.id && focused}
-                    />
-                    {!compact ? (
-                      <Text numberOfLines={1} className="text-sm text-white">
-                        {item.title}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
+                {visible.slice(row * columns, (row + 1) * columns).map((item) => {
+                  const active = item.id === game.id
+                  return (
+                    <View
+                      key={item.id}
+                      className={stance(standing(active, focused))}
+                      style={{ width, gap: 14 }}
+                    >
+                      <Cover
+                        game={item}
+                        width={width}
+                        height={compact ? 200 : 292}
+                        at="floor"
+                        raised={active && focused}
+                      />
+                      {compact ? null : <CoverTitle width={width}>{item.title}</CoverTitle>}
+                    </View>
+                  )
+                })}
               </View>
             ))}
           </View>

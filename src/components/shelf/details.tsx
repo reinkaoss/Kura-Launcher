@@ -13,12 +13,13 @@ import { type RefObject, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
 import { lastPlayed, playTime, progress } from '@/lib/stats'
-import { isTile, system } from '@/lib/systems'
+import { isTile, type SystemId, system } from '@/lib/systems'
 import { useStats } from '@/lib/use-stats'
 import { Controls } from './controls'
-import { Cover } from './cover'
+import { Cover, CoverTitle } from './cover'
 import { statuses } from './layout'
 import { useLayout } from './layout-store'
+import { SystemBadge } from './system-badge'
 
 export function Artwork({ game }: { game: Game }) {
   return (
@@ -37,6 +38,14 @@ export function Artwork({ game }: { game: Game }) {
       )}
     </View>
   )
+}
+
+/** The row of other games, from one margin of the screen to the other. */
+const ROW = { width: 1920 - 2 * 96, height: 212, gap: 28 }
+/** All of them are for one system, so a card is as wide as that system's boxes are. */
+function cardWidth(id: SystemId): number {
+  const { w, h } = system(id).case
+  return Math.round(Math.min(250, Math.max(150, 0.9 * ROW.height * (w / h))))
 }
 
 interface Props {
@@ -60,12 +69,12 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const lock = editing ? ratingButton : undefined
   const status = preferences.progress[game.id]
   const next = statuses[status ? statuses.indexOf(status) + 1 : 0] ?? statuses[0]
+  const card = cardWidth(game.system)
   const others = games
     .filter((other) => other.id !== game.id && other.system === game.system)
-    .slice(0, 5)
+    .slice(0, Math.floor((ROW.width + ROW.gap) / (card + ROW.gap)))
   const platform = useAppInfo().platform
   const facts = [
-    system(game.system).name,
     game.installed ? 'Installed' : platform === 'ps5' ? 'Not installed' : 'Preview',
     sample ? 'Sample stats' : '',
   ].filter(Boolean)
@@ -85,17 +94,20 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
             },
           }}
         />
-        <View className="flex-1 gap-8 px-[96px] py-[64px]">
-          <View className="flex-row items-center gap-[80px]">
-            <Cover game={game} width={392} height={510} />
+        <View className="flex-1 gap-8 px-[96px] pt-[64px]">
+          <View className="flex-row items-center gap-[64px]">
+            <Cover game={game} width={372} height={476} at="left" raised />
             <View className="flex-1 gap-5">
-              <Text className="text-base text-white/80">{facts.join('    ·    ')}</Text>
+              <View className="flex-row items-center gap-5">
+                <SystemBadge id={game.system} />
+                <Text className="text-base text-white/80">{facts.join('    ·    ')}</Text>
+              </View>
               <View className="max-h-[148px] overflow-hidden">
                 <Text className="text-4xl font-light text-white">{game.title}</Text>
               </View>
-              {game.about ? (
-                <View className="max-h-[72px] overflow-hidden">
-                  <Text className="text-base text-white">{game.about}</Text>
+              {game.story ? (
+                <View className="max-h-[96px] max-w-[1080px] overflow-hidden">
+                  <Text className="text-base text-white">{game.story}</Text>
                 </View>
               ) : null}
               {stats ? (
@@ -142,7 +154,8 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               ) : null}
               <View className="flex-row gap-5 pt-2">
                 {canPlay ? (
-                  <Button autoFocus onPress={play}>
+                  // Not white by itself: here only the button in focus is.
+                  <Button autoFocus variant="outline" onPress={play}>
                     {isTile(game.system) ? 'Open' : 'Play Game'}
                   </Button>
                 ) : null}
@@ -208,19 +221,26 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               <Text className="text-xl font-light text-white">
                 More on {system(game.system).name}
               </Text>
-              <View className="flex-row gap-8">
+              <View className="flex-row" style={{ gap: ROW.gap }}>
                 {others.map((other) => (
                   <Pressable
                     key={other.id}
+                    testID={`more-${other.id}`}
                     onPress={() => choose(other)}
-                    className="w-[300px] gap-3"
+                    className="gap-3 opacity-80 transition-all duration-150 focus:scale-[1.08] focus:opacity-100"
                   >
                     {({ focused }) => (
                       <>
-                        <Cover game={other} width={160} height={208} active={focused} />
-                        <Text numberOfLines={1} className="text-sm text-white">
+                        <Cover
+                          game={other}
+                          width={card}
+                          height={ROW.height}
+                          at="floor"
+                          raised={focused}
+                        />
+                        <CoverTitle width={card} bright={focused}>
                           {other.title}
-                        </Text>
+                        </CoverTitle>
                       </>
                     )}
                   </Pressable>
@@ -228,7 +248,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               </View>
             </View>
           ) : null}
-          <View className="flex-1 flex-row items-end justify-end">
+          <View className="absolute bottom-[40px] right-[96px]">
             <Controls
               items={
                 editing

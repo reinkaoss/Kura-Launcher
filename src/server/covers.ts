@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { ART_SOURCES, type Heroes, heroesSchema, isSettled } from '../lib/heroes'
+import { ART_SOURCES, type Heroes, heroesSchema, INK, isSettled } from '../lib/heroes'
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
@@ -30,10 +30,12 @@ export interface CoverChoice {
 interface Found {
   url: string
   body: Uint8Array
+  /** All in black, so it has to be given another colour on a dark background. */
+  ink?: boolean
 }
 
 /** Where pictures are asked for without a key. */
-type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo' | 'wikipedia'
+type Source = 'scan' | 'steam' | 'playstation' | 'product' | 'nintendo' | 'wikipedia' | 'commons'
 export type Look<T> = [Source, () => Promise<T | null>]
 
 /** The longest wait for one answer. */
@@ -77,8 +79,8 @@ export async function ask<T>(
     return found
   } catch (e) {
     console.warn(`covers: nothing from ${source}`, e)
-    // Out of time says nothing about the source.
-    if (Date.now() < lookUpEnds) down.add(source)
+    // Out of time says nothing about the source, and one that is busy is there.
+    if (Date.now() < lookUpEnds && !(e instanceof Busy)) down.add(source)
     return undefined
   }
 }
@@ -140,11 +142,15 @@ function preferring<T>(list: T[], here: (entry: T) => boolean): T[] {
   return [...list.filter(here), ...list.filter((entry) => !here(entry))]
 }
 
+/** The site is there, but wants to be asked less often. */
+export class Busy extends Error {}
+
 /** `null` when there is no such file; throws when the network or the site is down. */
-async function download(url: string) {
+export async function download(url: string) {
   const res = await request(url)
+  if (res.status === 429) throw new Busy(`Asked too often: ${url}`)
   // Busy or broken says nothing about the file.
-  if (res.status === 429 || res.status >= 500) throw new Error(`Answered ${res.status}: ${url}`)
+  if (res.status >= 500) throw new Error(`Answered ${res.status}: ${url}`)
   return res.status >= 200 && res.status < 300 ? res.body : null
 }
 
@@ -179,6 +185,92 @@ function readBoxScans() {
       return [id, new Map([...editions, ...scans])]
     }),
   )
+}
+
+const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/'
+
+/** A drawing on Wikimedia Commons as a PNG, in one of the few widths it is made in. */
+export function commonsPicture(path: string, width = 500): string {
+  const name = path.split('/').at(-1) ?? ''
+  return `${COMMONS}thumb/${path}/${width}px-${name}${/\.svg$/i.test(name) ? '.png' : ''}`
+}
+
+const wikidata = z.object({
+  entities: z.record(
+    z.string(),
+    z.object({
+      claims: z
+        .record(
+          z.string(),
+          z.array(
+            z.object({
+              mainsnak: z.object({ datavalue: z.object({ value: z.unknown() }).optional() }),
+            }),
+          ),
+        )
+        .optional(),
+    }),
+  ),
+})
+/** What Wikidata calls a logo, and the consoles a game is for. */
+const LOGO_CLAIM = 'P154'
+const PLATFORM_CLAIM = 'P400'
+
+const commonsFile = z.object({
+  query: z.object({
+    pages: z.record(
+      z.string(),
+      z.object({
+        imageinfo: z
+          .array(z.object({ url: z.string(), thumburl: z.string().optional() }))
+          .optional(),
+      }),
+    ),
+  }),
+})
+
+/** Whether everything in a drawing is black, or nearly: also what has no colour set. */
+export function isBlack(svg: string): boolean {
+  const colours = svg.matchAll(
+    /(?:fill|stroke|stop-color)\s*[:=]\s*["']?\s*(#[\da-f]{3,6}\b|rgb\([^)]*\)|url\(|[a-z]+)/gi,
+  )
+  return [...colours].every(([, colour = '']) => {
+    const name = colour.toLowerCase()
+    if (['none', 'black', 'currentcolor', 'inherit', 'evenodd', 'nonzero'].includes(name)) {
+      return true
+    }
+    if (!name.startsWith('#')) return false
+    const digits = name.slice(1)
+    const parts = digits.length === 3 ? [...digits].map((d) => d + d) : digits.match(/../g)
+    return (parts ?? []).every((part) => Number.parseInt(part, 16) < 0x50)
+  })
+}
+
+/** A game's logo from Wikimedia Commons, where its entry in Wikidata names one. */
+async function fromCommons(title: string): Promise<Found | null> {
+  const pages = [`${title} (video game)`, title].map(encodeURIComponent).join('%7C')
+  const found = await answer(
+    `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&sites=enwiki&redirects=yes&props=claims&titles=${pages}`,
+  )
+  const entries = Object.values(found === null ? {} : wikidata.parse(found).entities)
+  const names = entries
+    .filter((entry) => entry.claims?.[PLATFORM_CLAIM])
+    .flatMap((entry) => entry.claims?.[LOGO_CLAIM] ?? [])
+    .flatMap(({ mainsnak }) => mainsnak.datavalue?.value ?? [])
+    // A JPEG has no clear background.
+    .filter((name) => typeof name === 'string' && /\.(svg|png)$/i.test(name))
+  const [name] = preferring(names as string[], (n) => !/japan/i.test(n))
+  if (!name) return null
+  const about = await answer(
+    `https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=500&titles=${encodeURIComponent(`File:${name}`)}`,
+  )
+  const [file] = Object.values(about === null ? {} : commonsFile.parse(about).query.pages)
+  const picture = file?.imageinfo?.[0]
+  if (!picture) return null
+  const logo = await firstPicture([picture.thumburl ?? picture.url])
+  if (!logo || !/\.svg$/i.test(name)) return logo
+  const drawing = await download(picture.url)
+  return { ...logo, ink: drawing !== null && isBlack(new TextDecoder().decode(drawing)) }
 }
 
 /** Where a scan of the printed box is, for the newer systems that libretro has little of. */
@@ -473,6 +565,7 @@ function logoLooks(id: SystemId, title: string): Look<Found>[] {
   if (system(id).libretro) {
     looks.unshift(['scan', () => fromLibretro(id, title, 'Named_Logos')])
   }
+  looks.push(['commons', () => fromCommons(title)])
   return looks
 }
 
@@ -604,8 +697,10 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const search = async (kind: string, path: (id: number) => string, all: Look<Found>[]) => {
       const looks = await allowed(all)
       const body = await fromGrid(path)
-      const { found, unanswered } = body ? { found: { body }, unanswered: 0 } : await firstOf(looks)
-      const file = found ? await keep(`${name}-${kind}`, found.body) : null
+      const { found, unanswered } = body
+        ? { found: { url: '', body } as Found, unanswered: 0 }
+        : await firstOf(looks)
+      const file = found ? await keep(`${name}-${kind}${found.ink ? INK : ''}`, found.body) : null
       return { file, unanswered, of: looks.length }
     }
 

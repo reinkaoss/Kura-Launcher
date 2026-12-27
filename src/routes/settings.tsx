@@ -1,12 +1,13 @@
 import * as native from '@prosperokit/native/client'
 import { type NativeHandle, Text, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
-import { Hint } from '@prosperokit/ui/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
+import { BASIC, Controls } from '@/components/shelf/controls'
 import { Switch } from '@/components/ui/switch'
+import { toast } from '@/components/ui/toast'
 import { useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 
@@ -64,6 +65,22 @@ function SettingsPage() {
     staleTime: 0,
   }).data
 
+  const askKey = async () => {
+    try {
+      const key = await native.ime.open({
+        title: 'SteamGridDB key (leave empty to remove it)',
+        maxLength: 100,
+      })
+      if (key !== null) await update({ steamGridDbKey: key.trim() })
+    } catch (e) {
+      toast({
+        title: 'No keyboard',
+        description: e instanceof Error ? e.message : String(e),
+        variant: 'destructive',
+      })
+    }
+  }
+
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
       <View className="gap-2 px-6">
@@ -89,6 +106,17 @@ function SettingsPage() {
             trailing: <Switch focusable={false} checked={settings[key]} />,
           })),
           {
+            key: 'cover-key',
+            title: 'SteamGridDB key',
+            description: 'Your own free key fills in logos and covers that nobody else has.',
+            onPress: askKey,
+            trailing: ({ focused }) => (
+              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
+                {settings.steamGridDbKey ? 'Saved' : 'Not set'}
+              </Text>
+            ),
+          },
+          {
             key: 'tab-names',
             title: 'Customise tabs',
             description:
@@ -105,7 +133,7 @@ function SettingsPage() {
         }
       />
       <View className="flex-row justify-end">
-        <Hint />
+        <Controls items={BASIC} />
       </View>
     </View>
   )

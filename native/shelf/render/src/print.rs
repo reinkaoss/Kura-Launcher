@@ -31,6 +31,9 @@ pub struct Inputs<'a> {
     pub title: &'a str,
     /// Box scan, digital cover or console icon.
     pub cover: Option<&'a Bitmap>,
+    /// The console's logo on a clear background, for the header strip. Its name in
+    /// plain letters stands there without one.
+    pub logo: Option<&'a Bitmap>,
 }
 
 pub struct Printed {
@@ -100,7 +103,7 @@ fn front(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
         None => plain(&mut out, body, i.title, accent),
     }
     if band > 0 {
-        branding(&mut out, spec, band);
+        branding(&mut out, spec, band, i.logo);
     }
     out
 }
@@ -132,7 +135,56 @@ fn plain(out: &mut Bitmap, body: (i32, i32, u32, u32), title: &str, accent: V3) 
     fill(out, ((x as f32 + m) as i32, (ty + px * 0.42) as i32, (wf * 0.16) as u32, rule), tint.lerp(white, 0.35));
 }
 
-fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32) {
+/// Fits a logo into the middle of `(x, y, w, h)`, or to its left when not `centred`.
+/// One that is only a shape takes the colour of the lettering; one on a field of its
+/// own is drawn as it is.
+fn emblem(out: &mut Bitmap, logo: &Bitmap, area: (f32, f32, f32, f32), centred: bool, ink: V3) {
+    let (x, y, w, h) = area;
+    let k = (w / logo.w as f32).min(h / logo.h as f32);
+    let (lw, lh) = (((logo.w as f32 * k) as u32).max(1), ((logo.h as f32 * k) as u32).max(1));
+    let left = x + if centred { (w - lw as f32) * 0.5 } else { 0.0 };
+    let (left, top) = (left.round() as i32, (y + (h - lh as f32) * 0.5).round() as i32);
+    let solid = is_solid(logo);
+    let lut = to_linear();
+    // Averages what falls on each pixel, so that thin lines stay smooth.
+    let n = (1.0 / k).ceil().clamp(2.0, 8.0) as u32;
+    for oy in 0..lh {
+        for ox in 0..lw {
+            let (mut c, mut a) = (V3::ZERO, 0.0);
+            for j in 0..n {
+                for i in 0..n {
+                    let at = |o: u32, s: u32, most: u32| {
+                        (((o as f32 + (s as f32 + 0.5) / n as f32) / k) as u32).min(most - 1)
+                    };
+                    let p = logo.get(at(ox, i, logo.w), at(oy, j, logo.h));
+                    let here = f32::from(p[3]) / 255.0;
+                    a += here;
+                    c = c + v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]) * here;
+                }
+            }
+            if a == 0.0 {
+                continue;
+            }
+            let (px, py) = (left + ox as i32, top + oy as i32);
+            if px < 0 || py < 0 || px as u32 >= out.w || py as u32 >= out.h {
+                continue;
+            }
+            let own = if solid { c * (1.0 / a) } else { ink };
+            let p = out.get(px as u32, py as u32);
+            let under = v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]);
+            let e = encode(under.lerp(own, a / (n * n) as f32));
+            put(out, px, py, [e[0], e[1], e[2], 255]);
+        }
+    }
+}
+
+/// Whether a logo brings its own background: then its corners are not clear.
+fn is_solid(logo: &Bitmap) -> bool {
+    let (r, b) = (logo.w - 1, logo.h - 1);
+    [(0, 0), (r, 0), (0, b), (r, b)].iter().all(|&(x, y)| logo.get(x, y)[3] > 200)
+}
+
+fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32, logo: Option<&Bitmap>) {
     let (w, h) = (out.w, out.h);
     let rule = (0.7 * DPMM) as u32;
     let label = |room: f32, px: f32| px.min(room / width(BOLD, &spec.label, 1.0).max(0.1));
@@ -140,6 +192,12 @@ fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32) {
         Band::Top => {
             across(out, (0, 0, w, band), spec.band_color, spec.band_end);
             fill(out, (0, (band - rule.min(band)) as i32, w, rule), spec.rule);
+            if let Some(logo) = logo {
+                let (b, side) = ((band - rule.min(band)) as f32, band as f32 * 0.42);
+                let tall = b * if is_solid(logo) { 1.0 } else { 0.54 };
+                let room = (side, (b - tall) * 0.5, w as f32 - 2.0 * side, tall);
+                return emblem(out, logo, room, spec.centred, spec.ink);
+            }
             let px = label(w as f32 * 0.8, band as f32 * 0.52);
             let x = if spec.centred {
                 (w as f32 - width(BOLD, &spec.label, px)) * 0.5
@@ -152,6 +210,7 @@ fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32) {
         Band::Left => {
             gradient(out, (0, 0, band, h), spec.band_color, spec.band_end);
             fill(out, ((band - rule.min(band)) as i32, 0, rule, h), spec.rule);
+            // Sideways it would have to be turned: plain letters do there.
             let px = label(h as f32 * 0.9, band as f32 * 0.58);
             let x = band as f32 * 0.5 + px * 0.36;
             let y = (h as f32 + width(BOLD, &spec.label, px)) * 0.5;
@@ -159,6 +218,11 @@ fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32) {
         }
         Band::Corner => {
             fill(out, (0, 0, band, band), spec.band_color);
+            if let Some(logo) = logo {
+                let edge = band as f32 * if is_solid(logo) { 0.0 } else { 0.14 };
+                let side = band as f32 - 2.0 * edge;
+                return emblem(out, logo, (edge, edge, side, side), true, spec.ink);
+            }
             let px = label(band as f32 * 0.8, band as f32 * 0.3);
             let x = (band as f32 - width(BOLD, &spec.label, px)) * 0.5;
             text(out, BOLD, &spec.label, x, band as f32 * 0.5 + px * 0.36, px, spec.ink, Turn::None);
@@ -227,7 +291,7 @@ fn place(out: &mut Bitmap, art: &Bitmap, area: (i32, i32, u32, u32)) {
     let own = art.w as f32 / art.h as f32;
     let kept = (own / ratio).min(ratio / own);
     if kept >= KEPT {
-        blit(out, &scaled(art, crop_to(art, ratio), w, h), x, y);
+        blit(out, &scaled(art, best_part(art, ratio), w, h), x, y);
         return;
     }
     // A tiny copy scaled back up is a cheap wide blur.
@@ -251,6 +315,51 @@ fn place(out: &mut Bitmap, art: &Bitmap, area: (i32, i32, u32, u32)) {
         x + (w - aw) as i32 / 2,
         y + (h - ah) as i32 / 2,
     );
+}
+
+/// How much a cover may be squeezed to lose less of it. Nobody sees this little.
+const SQUEEZE: f32 = 1.07;
+
+/// The part of `art` to show in a frame of this shape. Of a picture that is too tall it
+/// is the part with the most drawn in it: that is where the title is, at the top of
+/// some covers and at the bottom of others.
+fn best_part(art: &Bitmap, ratio: f32) -> (f32, f32, f32, f32) {
+    let (w, h) = (art.w as f32, art.h as f32);
+    let own = w / h;
+    if own >= ratio {
+        return crop_to(art, ratio * (own / ratio).min(SQUEEZE));
+    }
+    let tall = w / (ratio / (ratio / own).min(SQUEEZE));
+    // What changes from one pixel to the next, for a sample of each row.
+    let step = (art.w / 160).max(1);
+    let light = |x: u32, y: u32| {
+        let p = art.get(x, y);
+        i64::from(p[0]) * 3 + i64::from(p[1]) * 6 + i64::from(p[2])
+    };
+    let mut sums = vec![0i64];
+    for y in 0..art.h {
+        let row: i64 = (step..art.w)
+            .step_by(step as usize)
+            .map(|x| (light(x, y) - light(x - step, y)).abs())
+            // Letters stand out; grass and gravel do not.
+            .filter(|d| *d > 500)
+            .sum();
+        sums.push(sums[y as usize] + row);
+    }
+    let size = (tall as usize).clamp(1, art.h as usize);
+    let most = art.h as usize - size;
+    // What stands right at an edge looks cut off, unless the picture itself ends there.
+    let rim = size / 40;
+    let held = |top: usize| {
+        let from = if top == 0 { 0 } else { top + rim };
+        let to = if top == most { top + size } else { top + size - rim };
+        sums[to] - sums[from]
+    };
+    // Among equals the one nearest to the usual crop, a little above the middle.
+    let usual = (most as f32 * 0.35) as usize;
+    let enough = (0..=most).map(held).max().unwrap_or(0) * 97 / 100;
+    let top = (0..=most).filter(|t| held(*t) >= enough).min_by_key(|t| t.abs_diff(usual));
+    (0.0, top.unwrap_or(usual) as f32, w, tall.min(h))
 }
 
 /// The largest centred source rectangle with the given aspect ratio.
@@ -511,7 +620,7 @@ mod tests {
     use crate::testing::keep;
 
     fn inputs<'a>(title: &'a str, cover: Option<&'a Bitmap>) -> Inputs<'a> {
-        Inputs { title, cover }
+        Inputs { title, cover, logo: None }
     }
 
     #[test]
@@ -546,6 +655,53 @@ mod tests {
         let band = encode(spec.band_color);
         assert_eq!(p.front.get(p.front.w - 3, 3)[..3], band);
         assert!(p.front.get(10, p.front.h - 10)[0].abs_diff(200) < 4);
+    }
+
+    #[test]
+    fn a_cover_that_is_too_tall_keeps_its_title() {
+        for title_at in [60, 780] {
+            let mut art = Bitmap::new(600, 900, [40, 40, 60, 255]);
+            for y in title_at..title_at + 60 {
+                for x in (100..500).filter(|x| x / 12 % 2 == 0) {
+                    art.px[y * 600 + x] = [255, 255, 255, 255];
+                }
+            }
+            let (_, top, _, tall) = best_part(&art, 0.89);
+            let (from, to) = (title_at as f32, title_at as f32 + 60.0);
+            assert!(top <= from && top + tall >= to, "{title_at}: {top} to {}", top + tall);
+            assert!(top >= 0.0 && top + tall <= 900.0);
+        }
+        // With nothing to go by it is the usual crop.
+        let (_, top, _, tall) = best_part(&Bitmap::new(600, 900, [9, 9, 9, 255]), 0.89);
+        assert!((top - (900.0 - tall) * 0.35).abs() < 2.0);
+    }
+
+    #[test]
+    fn a_logo_stands_on_the_strip_in_the_colour_of_the_letters() {
+        let spec = keep();
+        let art = Bitmap::new(600, 900, [200, 10, 10, 255]);
+        let band = encode(spec.band_color);
+        let shape = |corner: u8| {
+            let mut logo = Bitmap::new(100, 40, [0, 200, 0, corner]);
+            for y in 10..30 {
+                for x in 20..80 {
+                    logo.px[y * 100 + x] = [0, 200, 0, 255];
+                }
+            }
+            logo
+        };
+        let strip = |logo: &Bitmap| {
+            let f = compose(&spec, &Inputs { logo: Some(logo), ..inputs("Game", Some(&art)) }).front;
+            let deep = (spec.band * DPMM) as u32 - 4;
+            (0..deep).flat_map(|y| (0..f.w / 2).map(move |x| (x, y))).map(|(x, y)| f.get(x, y)).collect::<Vec<_>>()
+        };
+        let ink = encode(spec.ink);
+        let clear = strip(&shape(0));
+        assert!(clear.iter().any(|p| p[..3] == ink));
+        assert!(clear.iter().any(|p| p[..3] == band));
+        assert!(!clear.iter().any(|p| p[..3] == [0, 200, 0]));
+        // One on a field of its own keeps its colours.
+        assert!(strip(&shape(255)).iter().any(|p| p[1].abs_diff(200) < 3 && p[0] < 3));
     }
 
     /// The boxes of `src/lib/systems.ts`: Blu-ray, Switch and DVD.

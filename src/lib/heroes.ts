@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** Raised when a source is added, so that old misses are asked again. */
-export const ART_SOURCES = 5
+export const ART_SOURCES = 6
 
 /** Wide pictures and logos looked for online, by artwork name. */
 export const heroesSchema = z.record(
@@ -18,6 +18,11 @@ export const heroesSchema = z.record(
   }),
 )
 export type Heroes = z.infer<typeof heroesSchema>
+
+/** Ends the name of a logo that is all in black. */
+export const INK = '--ink'
+/** Whether this logo needs the colour of the text to be seen on a dark background. */
+export const isInk = (file: string) => file.endsWith(`${INK}.png`)
 
 /** False when asking again could still turn up a picture. */
 export function isSettled(hero: Heroes[string], key: string): boolean {

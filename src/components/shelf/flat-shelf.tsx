@@ -1,6 +1,7 @@
 import { Image, Text, View } from '@prosperokit/react'
 import type { Game } from '@/lib/games'
 import { isTile, system } from '@/lib/systems'
+import { useArt } from './art'
 
 // The same numbers as the 3D shelf, so that changing from one to the other moves nothing.
 // They are kept here on purpose: this file must work when the 3D shelf does not.
@@ -57,6 +58,7 @@ export function flatPlaces(games: Game[], index: number, lifted: boolean): FlatP
 function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
   const shape = system(game.system).case
   const tile = isTile(game.system)
+  const { failed, events } = useArt(game.cover)
   const radius = Math.round((shape.radius ?? CORNER) * scale)
   // A tile is all front: no hinge and no opening.
   const spine = tile ? 0 : Math.round(SPINE * scale)
@@ -108,8 +110,14 @@ function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
             />
           </View>
         )}
-        {game.cover ? (
-          <Image key={game.cover} source={game.cover} resizeMode="cover" style={front} />
+        {game.cover && !failed ? (
+          <Image
+            key={game.cover}
+            source={game.cover}
+            resizeMode="cover"
+            style={front}
+            {...events}
+          />
         ) : (
           // Darkened, so that white can be read on the palest plastic too.
           <View

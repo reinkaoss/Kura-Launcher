@@ -4,6 +4,7 @@ import { ButtonGlyph, UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { type IconNode, Settings } from 'lucide'
 import { SYSTEM_IDS, system } from '@/lib/systems'
+import { textWidth } from '@/lib/titles'
 import { useProfile } from '@/lib/use-profile'
 import { cn } from '@/lib/utils'
 import { Avatar } from './avatar'
@@ -14,18 +15,20 @@ export const lens: IconNode = [
   ['path', { d: 'M15.2 15.2 21.5 21.5' }],
 ]
 
-/** Tabs that fit beside the clock. */
-const ROOM = 7
+/** More tabs than ever fit beside the clock. */
+const ROOM = 14
 
 /** The longest name a tab can be given, as the settings allow. */
 export const NAME_LENGTH = 18
 
-/** The widest a tab is drawn, and a guess at what each letter of its name takes. */
+/** The widest a tab is drawn, the size of its letters, and what is between two tabs. */
 const TAB_WIDTH = 330
-const LETTER_WIDTH = 20
-const GAP = 32
+const LETTERS = 32
+const GAP = 28
+/** What the ring around the current tab adds to it. */
+const RING = 52
 /** What the tabs can take between L1 and R1, on a screen 1920 wide. */
-const TABS_WIDTH = 1080
+const TABS_WIDTH = 1130
 
 export function defaultShelfName(id: ShelfId): string {
   if (id === 'all') return 'All games'
@@ -67,8 +70,8 @@ export function tabsFor(
   for (let room = ROOM; room > 1; room--) {
     const tabs = visibleTabs(shelves, current, room)
     const taken = tabs.reduce(
-      (sum, id) => sum + Math.min(TAB_WIDTH, shelfName(id, names).length * LETTER_WIDTH) + GAP,
-      0,
+      (sum, id) => sum + Math.min(TAB_WIDTH, textWidth(shelfName(id, names), LETTERS)) + GAP,
+      RING,
     )
     if (taken <= width) return tabs
   }

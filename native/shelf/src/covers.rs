@@ -36,6 +36,8 @@ pub struct Game {
     pub spec: Arc<CaseSpec>,
     pub title: String,
     pub cover: Option<String>,
+    /// The console's logo, for the strip above a cover that is no scan of a box.
+    pub logo: Option<String>,
     /// The wide picture behind the cases while this game is in focus.
     pub hero: Option<String>,
 }
@@ -45,7 +47,7 @@ impl Game {
     pub fn key(&self) -> u64 {
         let mut h = DefaultHasher::new();
         format!("{:?}", self.spec).hash(&mut h);
-        (&self.title, &self.cover).hash(&mut h);
+        (&self.title, &self.cover, &self.logo).hash(&mut h);
         h.finish()
     }
 
@@ -298,11 +300,13 @@ pub fn make(
     if again && !whole {
         return (None, false);
     }
+    let logo = load(g, &g.logo, services, hush);
     let p = compose(
         &g.spec,
         &Inputs {
             title: &g.title,
             cover: cover.as_ref(),
+            logo: logo.as_ref(),
         },
     );
     // The back is never turned to the viewer; its colour only shows at the folds of a box.
@@ -317,8 +321,7 @@ pub fn make(
         small: draw(renderer, &g.spec, &art, small, 0.0),
         large: draw(renderer, &g.spec, &art, large, 1.0),
         accent: p.accent,
-    }
-    .marked(height);
+    };
     (Some(made), whole)
 }
 
@@ -417,6 +420,7 @@ mod tests {
             spec: Arc::new(spec.clone()),
             title: "A".into(),
             cover: cover.map(String::from),
+            logo: None,
             hero: hero.map(String::from),
         };
         let keys = [

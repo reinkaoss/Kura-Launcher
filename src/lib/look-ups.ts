@@ -15,6 +15,8 @@ class LookUps {
   private readonly failed = new Set<string>()
   private readonly listeners = new Set<() => void>()
   private round = 0
+  /** When the next may start, for a site that wants to be asked slowly. */
+  restsUntil = 0
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -52,13 +54,14 @@ class LookUps {
   }
 }
 
-const sessions = new WeakMap<QueryClient, Record<'covers' | 'heroes', LookUps>>()
+type Kind = 'covers' | 'heroes' | 'logos'
+const sessions = new WeakMap<QueryClient, Record<Kind, LookUps>>()
 
 /** The look-ups of this session, whichever page asks. Draws again when one has ended. */
-export function useLookUps(client: QueryClient, kind: 'covers' | 'heroes') {
+export function useLookUps(client: QueryClient, kind: Kind) {
   let session = sessions.get(client)
   if (!session) {
-    session = { covers: new LookUps(), heroes: new LookUps() }
+    session = { covers: new LookUps(), heroes: new LookUps(), logos: new LookUps() }
     sessions.set(client, session)
   }
   const lookUps = session[kind]

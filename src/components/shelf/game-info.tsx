@@ -1,62 +1,42 @@
-import { Image, Text, View } from '@prosperokit/react'
+import { Image, View } from '@prosperokit/react'
 import { colors } from '@prosperokit/ui/theme'
-import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
+import { isInk } from '@/lib/heroes'
+import { useArt } from './art'
 import { Figures } from './figures'
+import { Lines } from './lines'
 
-// Local title art works even if the console has never looked up a game online.
-const logos = import.meta.glob<string>('../../art/*-logo.png', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-})
-
-/** The room for a logo. Scale to fit without changing its aspect ratio. */
-const LOGO = { width: 540, height: 146 }
-
-/**
- * The size each logo is drawn at, or null for one that cannot be read. Kept here
- * because a picture reports that it has loaded only the first time: a logo shown
- * again, after another view or page, would wait for that report for ever.
- */
-const sizes = new Map<string, typeof LOGO | null>()
+/** The room for a logo. Scaled to fit without changing its shape. */
+const LOGO = { width: 540, height: 132 }
 
 function Logo({ source, title }: { source: string; title: string }) {
-  const [, redraw] = useState(0)
-  const size = sizes.get(source)
-  const know = (known: typeof LOGO | null) => {
-    sizes.set(source, known)
-    redraw((n) => n + 1)
-  }
-  if (size === null) return <Title>{title}</Title>
+  const { ratio, failed, events } = useArt(source)
+  if (failed) return <Title>{title}</Title>
+  const size = ratio
+    ? {
+        width: Math.min(LOGO.width, LOGO.height * ratio),
+        height: Math.min(LOGO.height, LOGO.width / ratio),
+      }
+    : LOGO
   return (
-    <View>
-      <Image
-        testID="logo"
-        source={source}
-        resizeMode="contain"
-        onLoad={({ nativeEvent: e }) => {
-          const scale = Math.min(
-            LOGO.width / Math.max(1, e.width),
-            LOGO.height / Math.max(1, e.height),
-          )
-          know({ width: e.width * scale, height: e.height * scale })
-        }}
-        onError={() => know(null)}
-        style={{ ...(size ?? LOGO), opacity: size ? 1 : 0 }}
-      />
-    </View>
+    <Image
+      testID="logo"
+      source={source}
+      resizeMode="contain"
+      // Drawn in black, for paper: it takes the colour of the text here.
+      style={isInk(source) ? { ...size, tintColor: colors.text } : size}
+      {...events}
+    />
   )
 }
 
-// `numberOfLines` above 1 indents the second line, so the height is what limits these.
 function Title({ children }: { children: string }) {
   return (
-    <View className="w-[640px] max-h-[144px] overflow-hidden">
-      <Text testID="title" className="text-center text-4xl font-light text-ps-text">
+    <View testID="title">
+      <Lines width={640} size={56} className="text-center font-light text-ps-text">
         {children}
-      </Text>
+      </Lines>
     </View>
   )
 }
@@ -85,7 +65,7 @@ export function GameInfo({
   onPlay,
   onMore,
 }: GameInfoProps) {
-  const logo = logos[`../../art/${game.art}-logo.png`] ?? game.logo
+  const logo = game.logo
   return (
     <View
       testID="info"
@@ -95,13 +75,11 @@ export function GameInfo({
     >
       {logo ? <Logo key={logo} source={logo} title={game.title} /> : <Title>{game.title}</Title>}
       {details || (description && game.about) ? (
-        <Text
-          testID="about"
-          numberOfLines={1}
-          className="w-[640px] text-center text-sm font-normal text-white"
-        >
-          {[details, description && game.about].filter(Boolean).join('   ·   ')}
-        </Text>
+        <View testID="about">
+          <Lines width={640} size={20} className="text-center font-normal text-white">
+            {[details, description && game.about].filter(Boolean).join('  ·  ')}
+          </Lines>
+        </View>
       ) : null}
       {showStats ? <Figures game={game} /> : null}
       <View className="flex-row items-center gap-4">
@@ -119,7 +97,7 @@ export function GameInfo({
         <Button
           testID="more"
           variant="secondary"
-          className="w-[64px] gap-[6px] bg-white/20 px-0"
+          className="w-[64px] gap-[6px] bg-white/20 px-0 focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4"
           onPress={onMore}
         >
           {({ focused }) =>

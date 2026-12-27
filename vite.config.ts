@@ -35,13 +35,13 @@ function previewGames(): Plugin {
       const games = JSON.parse(code) as Record<string, { name: string; about?: string }[]>
       games.Switch ??= []
       const titles = games.Switch
-      for (const game of [
-        { name: 'Super Mario Odyssey', about: 'Travel from kingdom to kingdom with Cappy.' },
-        { name: 'Mario Kart 8 Deluxe', about: 'Race friends on the same screen.' },
-        { name: 'Metroid Dread', about: 'Explore the depths of planet ZDR.' },
-        { name: 'Animal Crossing: New Horizons', about: 'Make a deserted island your home.' },
+      for (const name of [
+        'Super Mario Odyssey',
+        'Mario Kart 8 Deluxe',
+        'Metroid Dread',
+        'Animal Crossing: New Horizons',
       ]) {
-        if (!titles.some((entry) => entry.name === game.name)) titles.push(game)
+        if (!titles.some((entry) => entry.name === name)) titles.push({ name })
       }
       return { code: JSON.stringify(games), map: null }
     },

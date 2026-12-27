@@ -119,7 +119,7 @@ fn main() {
         let cover = read(file);
         let title = name.replace(['-', '_'], " ");
         let t = Instant::now();
-        let p = compose(&spec, &Inputs { title: &title, cover: cover.as_ref() });
+        let p = compose(&spec, &Inputs { title: &title, cover: cover.as_ref(), logo: None });
         let [r, g, b] = encode(p.accent * 0.3);
         let art = Art {
             front: Arc::new(Texture::new(p.front)),
@@ -132,8 +132,7 @@ fn main() {
             small: draw(&one, &spec, &art, small, 0.0),
             large: draw(&one, &spec, &art, large, 1.0),
             accent: p.accent,
-        }
-        .marked(SIZE.1);
+        };
         drawing += t.elapsed().as_secs_f32();
         let hero = read(&file.with_file_name(format!("{name}-hero.jpg")));
         let t = Instant::now();

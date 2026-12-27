@@ -20,73 +20,9 @@ pub struct Sprites {
     pub accent: V3,
 }
 
-/// The light line around the case in focus, in pixels on a screen 1080 high: how
-/// far it stands off the case and how thick it is.
-const LINE_GAP: f32 = 3.0;
-const LINE: f32 = 2.0;
-const LINE_ALPHA: f32 = 0.92;
-
 impl Sprites {
-    /// Draws the line that marks the case in focus around the large picture, once,
-    /// so it costs a frame nothing. `height`: of the screen.
-    pub fn marked(mut self, height: usize) -> Sprites {
-        let k = height as f32 / 1080.0;
-        self.large.case = outlined(&self.large.case, LINE_GAP * k, (LINE * k).max(1.0));
-        self
-    }
-
     pub fn bytes(&self) -> usize {
         self.small.bytes() + self.large.bytes()
-    }
-}
-
-/// `layer` with a white line around what shows of it.
-fn outlined(layer: &Layer, gap: f32, line: f32) -> Layer {
-    if layer.w == 0 || layer.h == 0 {
-        return layer.clone();
-    }
-    let far = gap + line;
-    let edge = far.ceil() as i32 + 1;
-    let (w, h) = (layer.w + 2 * edge as usize, layer.h + 2 * edge as usize);
-    // Everything near enough to matter, with how much of it lies within the outer
-    // and the inner side of the line.
-    let near: Vec<(i32, i32, f32, f32)> = (-edge..=edge)
-        .flat_map(|y| (-edge..=edge).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let d = ((x * x + y * y) as f32).sqrt();
-            (x, y, clamp01(far + 0.5 - d), clamp01(gap + 0.5 - d))
-        })
-        .filter(|n| n.2 > 0.0)
-        .collect();
-    let at = |x: i32, y: i32| {
-        let inside = x >= 0 && y >= 0 && (x as usize) < layer.w && (y as usize) < layer.h;
-        inside.then(|| (y as usize * layer.w + x as usize) * 4)
-    };
-    let mut px = vec![0; w * h * 4];
-    for (i, o) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = ((i % w) as i32 - edge, (i / w) as i32 - edge);
-        let own = at(x, y).map_or([0; 4], |p| [layer.px[p], layer.px[p + 1], layer.px[p + 2], layer.px[p + 3]]);
-        if own[3] == 255 {
-            *o = own;
-            continue;
-        }
-        let (mut outer, mut inner) = (0.0f32, 0.0f32);
-        for (dx, dy, a, b) in &near {
-            if let Some(p) = at(x + dx, y + dy).filter(|p| layer.px[p + 3] != 0) {
-                let there = f32::from(layer.px[p + 3]) / 255.0;
-                (outer, inner) = (outer.max(there * a), inner.max(there * b));
-            }
-        }
-        // Under the case, whose own edge is soft.
-        let on = (outer - inner).max(0.0) * LINE_ALPHA * (255.0 - f32::from(own[3]));
-        *o = own.map(|c| (f32::from(c) + on + 0.5) as u8);
-    }
-    Layer {
-        w,
-        h,
-        dx: layer.dx - edge,
-        dy: layer.dy - edge,
-        px,
     }
 }
 
@@ -499,35 +435,6 @@ mod tests {
             assert_eq!(lit[0].at.1, 945.0);
             assert!(std::ptr::eq(lit[0].layer, &s.slots[focus].now.as_ref().unwrap().large.case));
         }
-    }
-
-    #[test]
-    fn the_line_around_a_case_stands_off_it_and_leaves_it_alone() {
-        let plain = sprites(1080);
-        let marked = sprites(1080).marked(1080);
-        assert_eq!(marked.small, plain.small, "only the case in focus has one");
-        let (a, b) = (&plain.large.case, &marked.large.case);
-        let (dx, dy) = ((a.dx - b.dx) as usize, (a.dy - b.dy) as usize);
-        let of = |l: &Layer, x: usize, y: usize| get4(&l.px, y * l.w + x);
-        for y in 0..a.h {
-            for x in 0..a.w {
-                let p = of(a, x, y);
-                assert!(p[3] != 255 || p == of(b, x + dx, y + dy));
-            }
-        }
-        assert!(b.px.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
-        // From the left edge inwards, half way up: line, gap, case.
-        let row: Vec<u8> = (0..14).map(|x| of(b, x, b.h / 2)[3]).collect();
-        let gap = row.iter().rposition(|v| *v < 60).expect("a gap");
-        // As thick as it should be, however it falls between the pixels.
-        let line: f32 = row[..gap].iter().map(|v| f32::from(*v) / 255.0).sum();
-        assert!((1.4..2.4).contains(&line), "{line}: {row:?}");
-        assert_eq!(row[13], 255);
-        assert_eq!(Sprites::default().marked(1080), Sprites::default());
-    }
-
-    fn get4(px: &[u8], i: usize) -> [u8; 4] {
-        px.as_chunks::<4>().0[i]
     }
 
     #[test]

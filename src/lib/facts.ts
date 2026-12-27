@@ -20,8 +20,8 @@ export type Fact = Facts[string]
 export function shorten(text: string, most: number): string {
   if (text.length <= most) return text
   const cut = text.slice(0, most)
-  // Whole sentences read best, when they fill at least half of the room.
-  const sentence = cut.search(/[.!?](?=[^.!?]*$)/)
-  if (sentence >= most / 2) return cut.slice(0, sentence + 1)
+  // Whole sentences read best, unless all that is left is a word or two.
+  const sentence = [...cut.matchAll(/[.!?](?=\s)/g)].at(-1)?.index ?? 0
+  if (sentence >= most / 4) return cut.slice(0, sentence + 1)
   return `${cut.replace(/\s+\S*$/, '').replace(/[\s,;:&–-]+$/, '')}…`
 }

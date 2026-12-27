@@ -308,7 +308,8 @@ export const SYSTEMS = {
       ...jewel,
       plastic: '#dfe3e6',
       label: 'Dreamcast',
-      band: { size: 12, color: '#f2f4f5', ink: '#e4631c' },
+      // On the side with the hinges: the sheet beside it is square.
+      band: { at: 'left', size: 14, color: '#f2f4f5', ink: '#e4631c' },
     },
   },
   xbox: {

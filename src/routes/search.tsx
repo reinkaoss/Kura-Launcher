@@ -9,11 +9,12 @@ import {
   Text,
   View,
 } from '@prosperokit/react'
-import { Hint, UiIcon } from '@prosperokit/ui/primitives'
+import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { X } from 'lucide'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Controls } from '@/components/shelf/controls'
 import { setLastPlace, useLocalLibrary } from '@/components/shelf/home'
 import { cardHeight, type GridFocus, ResultCard } from '@/components/shelf/result-card'
 import { lens, shelfName } from '@/components/shelf/top-bar'
@@ -303,7 +304,12 @@ function SearchPage() {
         />
       )}
       <View className="h-[80px] flex-row items-center justify-end px-[96px]">
-        <Hint />
+        <Controls
+          items={[
+            { button: 'cross', label: 'Select' },
+            { button: 'circle', label: 'Back' },
+          ]}
+        />
       </View>
     </View>
   )

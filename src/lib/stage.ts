@@ -1,6 +1,7 @@
 import * as native from '@prosperokit/native/client'
 import type { ShelfGame } from '../native-modules'
 import type { Game } from './games'
+import type { Logos } from './system-logos'
 import { system } from './systems'
 
 /** The picture fills the screen: the cases, over the wide art of the game in focus. */
@@ -9,12 +10,16 @@ export const VIEW = { width: 1920, height: 1080 }
 /** How long the shelf may take to answer a call. A picture takes milliseconds. */
 const PATIENCE_MS = 4000
 
-export function toShelf(game: Game): ShelfGame {
+/** A scan of a printed box has the console's logo on it already. */
+const isScan = (cover: string | undefined) => cover?.includes('--box.') ?? false
+
+export function toShelf(game: Game, logos: Logos = {}): ShelfGame {
   return {
     id: game.id,
     title: game.title,
     case: system(game.system).case,
     cover: game.cover,
+    logo: isScan(game.cover) ? undefined : (logos[game.system] ?? undefined),
     hero: game.hero,
   }
 }

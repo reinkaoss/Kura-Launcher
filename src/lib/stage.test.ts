@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Stage } from './stage'
+import type { Game } from './games'
+import { Stage, toShelf } from './stage'
 
 type Shelf = ConstructorParameters<typeof Stage>[0]
 
@@ -65,5 +66,17 @@ describe('stage', () => {
     )
     await expect(broken.start()).rejects.toThrow('no memory')
     expect(broken.failed).toBe('did not start')
+  })
+})
+
+describe('toShelf', () => {
+  const game = { id: 'a', title: 'A', system: 'ps5', cover: 'data://covers/ps5-a.jpg' } as Game
+  const logos = { ps5: 'data://logos/ps5.png', ps4: null }
+
+  it('has the logo printed on a case, unless the scan of the box has it already', () => {
+    expect(toShelf(game, logos).logo).toBe('data://logos/ps5.png')
+    expect(toShelf({ ...game, cover: undefined }, logos).logo).toBe('data://logos/ps5.png')
+    expect(toShelf({ ...game, cover: 'data://covers/ps5-a--box.jpg' }, logos).logo).toBeUndefined()
+    expect(toShelf({ ...game, system: 'ps4' }, logos).logo).toBeUndefined()
   })
 })

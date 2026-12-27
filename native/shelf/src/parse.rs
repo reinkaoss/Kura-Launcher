@@ -44,6 +44,7 @@ fn game(v: &Value) -> Result<Game, NativeError> {
         spec: Arc::new(spec(case)),
         title: text("title"),
         cover: uri("cover"),
+        logo: uri("logo"),
         hero: uri("hero"),
         id,
     })

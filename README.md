@@ -37,7 +37,10 @@ up once and what is found is kept on the console. Covers: scans of
 the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam (not for older systems, where it may be a remake), then the
 PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
 of the box; one you chose yourself never is. Logos of older games: libretro. Wide pictures and logos: SteamGridDB when there is a
-key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam. A
+key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam, and
+for logos Wikimedia Commons last. The logos of the consoles, on the cases and beside the titles, are
+looked up on Wikimedia Commons too; until one is there, the console's short name stands in its place.
+No picture of a game or a logo comes with the app. A
 game without a wide picture gets a background made from its cover; one without a cover gets a
 printed title. One look-up aims to take ten seconds at most; a very slow connection can stretch it. Game titles are sent to those sites to search for them. A site that
 cannot be reached is left alone until the app is started again, and what it might have had is asked
@@ -112,6 +115,7 @@ the window has no console to ask, so every listed game counts as installed.
 | `src/routes/`               | the shelf, Settings and Tab names                                                            |
 | `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                         |
 | `src/lib/systems.ts`        | every system: box size, colours, label. Add new ones here                                    |
+| `src/lib/system-logos.ts`   | where each console's logo is looked up; the pictures are not in this repository              |
 | `src/lib/apps.ts`           | what comes with the console, and where its icons are                                         |
 | `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                        |
 | `src/server/`               | installed games, artwork and saved settings; runs on the console                             |

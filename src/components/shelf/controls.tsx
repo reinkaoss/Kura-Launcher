@@ -17,6 +17,12 @@ const keys: Partial<Record<HintItem['button'], string>> = {
   touchpad: 'F2',
 }
 
+/** For a page where nothing else can be pressed. */
+export const BASIC: HintItem[] = [
+  { button: 'cross', label: 'Select' },
+  { button: 'circle', label: 'Back' },
+]
+
 /** Match the desktop host's keyboard bindings while keeping console glyphs on PS5. */
 export function Controls({ items }: { items: HintItem[] }) {
   const { platform } = useAppInfo()

@@ -38,7 +38,7 @@ import { SystemBadge } from '@/components/shelf/system-badge'
 import { shelfName, TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
-import { useHero, useSettings } from '@/lib/library'
+import { useHeroes, useLogos, useOnline, useSettings } from '@/lib/library'
 import { startIsOver, useSafeStart } from '@/lib/safe-start'
 import { stage, toShelf } from '@/lib/stage'
 import { isTile, type SystemId } from '@/lib/systems'
@@ -48,8 +48,12 @@ export const Route = createFileRoute('/')({ component: ShelfPage })
 /** `panel`: the case in focus is held beside the Options panel. */
 type Mode = 'sort' | 'details' | 'ambient' | 'shelf' | 'panel' | 'launching'
 
-// Said once each time the app is started.
+/** How many games fit on the screen: their pictures are looked for before they are in focus. */
+const AHEAD = 7
+
+// Each is said once each time the app is started.
 let failureTold = false
+let listTold = false
 
 function ShelfPage() {
   const router = useRouter()
@@ -62,7 +66,9 @@ function ShelfPage() {
   const [started, setStarted] = useState(false)
   const shelfRef = useRef<NativeHandle | null>(null)
 
-  const { preferences, save } = useLayout()
+  const { preferences, save, ready: layoutReady } = useLayout()
+  const online = useOnline()
+  const logos = useLogos()
   const look = preferences.appearance
   const history = useHistory(games)
   const shelves = useMemo(
@@ -83,7 +89,12 @@ function ShelfPage() {
   const found = onShelf.findIndex((g) => g.id === wanted?.game)
   const index = found >= 0 ? found : Math.max(0, Math.min(at.current, onShelf.length - 1))
   const game = onShelf[index]
-  useHero(platform === 'ps5' ? undefined : game, settings.steamGridDbKey)
+  // The one in focus, those on the screen beside it, and the one to go back to.
+  const near = useMemo(
+    () => [...onShelf.slice(index, index + AHEAD), ...onShelf.slice(Math.max(0, index - 1), index)],
+    [onShelf, index],
+  )
+  useHeroes(near, settings.steamGridDbKey)
   useEffect(() => {
     at.current = index
   }, [index])
@@ -94,8 +105,9 @@ function ShelfPage() {
   // ── 3D or plain ───────────────────────────────────────────────────────────
   // The 3D shelf is native code. It runs only when it is switched on, did not
   // take the app down the last time it was started, and is still answering.
+  const canStart = !browsing && settingsReady && layoutReady
   const failed = useSyncExternalStore(stage.subscribe, () => stage.failed)
-  const allowed = useSafeStart(!browsing && settingsReady && settings.cases3d && !failed, () => {
+  const allowed = useSafeStart(canStart && settings.cases3d && !failed, () => {
     update({ cases3d: false })
     toast({
       title: '3D cases are switched off',
@@ -105,7 +117,7 @@ function ShelfPage() {
     })
   })
   const three = allowed && !failed
-  const plain = !browsing && settingsReady && (!settings.cases3d || Boolean(failed))
+  const plain = canStart && (!settings.cases3d || Boolean(failed))
   const drawing = started && three
   useEffect(() => {
     if (three) return
@@ -130,7 +142,7 @@ function ShelfPage() {
   const places = browsing ? [] : flatPlaces(shown, index, false)
   const selectedCase = places[0]
   const clearColumn = places.every(({ left, width }) => left + width <= 1140)
-  const cases = useMemo(() => shown.map(toShelf), [shown])
+  const cases = useMemo(() => shown.map((g) => toShelf(g, logos)), [shown, logos])
   useEffect(() => {
     if (!drawing) return
     stage.light = settings.lightBar
@@ -148,7 +160,8 @@ function ShelfPage() {
   }, [drawing, index])
 
   useEffect(() => {
-    if (platform !== 'ps5' || !from || from === 'console') return
+    if (platform !== 'ps5' || !from || from === 'console' || listTold) return
+    listTold = true
     toast({
       title: 'Installed games could not be listed',
       description:
@@ -248,6 +261,22 @@ function ShelfPage() {
     }
   }
 
+  /** Opens something about the game in focus, and holds on to that game. */
+  const about = useRef<string>(undefined)
+  const open = (next: 'panel' | 'details' | 'sort') => {
+    if (!game) return
+    about.current = game.id
+    setPlace({ shelf, game: game.id })
+    setMode(next)
+  }
+  // The list may change behind it. Nothing is ever done to the game that comes instead.
+  const gone = ['panel', 'details', 'sort'].includes(mode) && game?.id !== about.current
+  useEffect(() => {
+    if (!gone) return
+    setAsSystem(null)
+    setMode('shelf')
+  }, [gone])
+
   // Wherever the focus is: on the cases, or on the buttons beside them.
   const idle = mode === 'shelf'
   const resetTimer = useInactivity(idle && game ? look.idle : 0, () => setMode('ambient'))
@@ -255,7 +284,7 @@ function ShelfPage() {
     if (idle && game) setMode('ambient')
   })
   usePadButton('l2', () => {
-    if (idle && game) setMode('details')
+    if (idle) open('details')
   })
   usePadButton('l1', () => idle && switchShelf(-1))
   usePadButton('r1', () => idle && switchShelf(1))
@@ -270,9 +299,9 @@ function ShelfPage() {
   })
   const order = preferences.sorting[shelf] ?? 'Default'
   usePadButton('touchpad', () => {
-    if (idle && shelf !== 'recent' && game) setMode('sort')
+    if (idle && shelf !== 'recent') open('sort')
   })
-  usePadButton('options', () => idle && game && setMode('panel'))
+  usePadButton('options', () => idle && open('panel'))
 
   const onKey = (e: NativeEvent<KeyPayload>) => {
     const { button, phase } = e.nativeEvent
@@ -280,7 +309,7 @@ function ShelfPage() {
     if (button === 'down' && !browsing) {
       e.preventDefault()
       e.stopPropagation()
-      setMode('details')
+      open('details')
       return
     }
     const next = navigate(layout, at.current, onShelf.length, button)
@@ -330,7 +359,7 @@ function ShelfPage() {
       {look.label && selectedCase && game && mode !== 'panel' ? (
         <View
           testID="case-label"
-          className="absolute w-[1000px] items-start justify-end gap-2"
+          className="absolute w-[1060px] items-start justify-end"
           style={{
             left: selectedCase.left,
             top: 120,
@@ -338,20 +367,23 @@ function ShelfPage() {
             height: Math.min(...places.map((place) => place.top)) - 120 - 28,
           }}
         >
-          <SystemBadge key={game.cover ?? game.id} id={game.system} />
-          <Text numberOfLines={1} className="w-[1000px] text-xl font-normal text-white">
-            {game.title}
-          </Text>
+          {/* Dark, to be read on any picture. */}
+          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/55 p-2 pr-6">
+            <SystemBadge id={game.system} />
+            <Text numberOfLines={1} className="max-w-[840px] text-lg font-normal text-white">
+              {game.title}
+            </Text>
+          </View>
         </View>
       ) : null}
       <TopBar
         clock={look.clock}
-        shelves={shelves}
+        shelves={layoutReady ? shelves : []}
         current={shelf}
         names={tabNames(settings.tabNames, preferences)}
-        onSearch={() => router.navigate({ to: '/search' })}
-        onProfile={() => router.navigate({ to: '/profile' })}
-        onSettings={() => router.navigate({ to: '/settings' })}
+        onSearch={() => idle && void router.navigate({ to: '/search' })}
+        onProfile={() => idle && void router.navigate({ to: '/profile' })}
+        onSettings={() => idle && void router.navigate({ to: '/settings' })}
       />
       <View className="flex-1">
         {!browsing && game && mode !== 'panel' ? (
@@ -368,7 +400,7 @@ function ShelfPage() {
               .join('  ·  ')}
             play={mode === 'launching' ? 'Starting…' : canPlay(game) ? playLabel(game) : undefined}
             onPlay={() => void play(game)}
-            onMore={() => idle && setMode('panel')}
+            onMore={() => idle && open('panel')}
           />
         ) : null}
         {game ? null : (
@@ -430,7 +462,7 @@ function ShelfPage() {
         ) : null}
         {look.hints && idle ? <Controls items={hints} /> : null}
       </View>
-      {mode === 'sort' ? (
+      {mode === 'sort' && !gone ? (
         <SortMenu
           anchor={shelfRef}
           name={shelfName(shelf, tabNames(settings.tabNames, preferences))}
@@ -454,7 +486,7 @@ function ShelfPage() {
           close={() => setMode('shelf')}
         />
       ) : null}
-      {mode === 'details' && game ? (
+      {mode === 'details' && game && !gone ? (
         <Details
           key={game.id}
           game={game}
@@ -472,10 +504,12 @@ function ShelfPage() {
           }}
         />
       ) : null}
-      {mode === 'panel' && game ? (
+      {mode === 'panel' && game && !gone ? (
         <GamePanel
           game={game}
-          onDetails={() => setMode('details')}
+          onDetails={() => open('details')}
+          coverKey={settings.steamGridDbKey}
+          online={online}
           pinned={preferences.pinned.includes(game.id)}
           onPin={() => {
             const pinned = preferences.pinned.includes(game.id)

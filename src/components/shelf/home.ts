@@ -1,18 +1,26 @@
 import * as native from '@prosperokit/native/client'
 import { useAppInfo } from '@prosperokit/react'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'
 import { useLibrary } from '@/lib/library'
 import { sampleStats, useStats } from '@/lib/use-stats'
 import { readStats } from '@/server/stats'
-import type { Preferences, TabId } from './layout'
+import { adopt, type Preferences, type TabId } from './layout'
+import { useLayout } from './layout-store'
 
 // Exclude the stock shell shortcuts while retaining installed homebrew apps.
 export function useLocalLibrary() {
   const library = useLibrary()
   const games = useMemo(() => library.games.filter((game) => !game.stock), [library.games])
+  const { preferences, save, ready } = useLayout()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `save` is new each time
+  useEffect(() => {
+    if (!ready) return
+    const adopted = adopt(preferences, library.games)
+    if (adopted !== preferences) save(adopted)
+  }, [ready, preferences, library.games])
   return { ...library, games }
 }
 

@@ -69,6 +69,53 @@ export function artName(systemId: string, title: string): string {
   return `${systemId}-${titleKey(title).replace(/ /g, '-')}`
 }
 
+/** How wide a letter is drawn, as a part of the size of the type. */
+function letterWidth(c: string): number {
+  if (/[ijlI.,:;'’!|()[\] ]/.test(c)) return 0.28
+  if (/[tfr-]/.test(c)) return 0.39
+  if (/[sckvxyz]/.test(c)) return 0.51
+  if (/[mwMW@%]/.test(c)) return 0.92
+  if (/[bdghnopqu]/.test(c)) return 0.62
+  return /[A-Z&]/.test(c) ? 0.66 : 0.57
+}
+
+/** About how wide a text is, in type of this `size`. */
+export function textWidth(text: string, size: number): number {
+  return [...text].reduce((sum, c) => sum + letterWidth(c) * size, 0)
+}
+
+/** The words on as many lines as they need. A word wider than a line has one to itself. */
+function wrap(words: string[], width: number, size: number): string[] {
+  const lines: string[] = []
+  for (const word of words) {
+    const last = lines.at(-1)
+    if (last !== undefined && textWidth(`${last} ${word}`, size) <= width) {
+      lines[lines.length - 1] = `${last} ${word}`
+    } else lines.push(word)
+  }
+  return lines
+}
+
+/**
+ * A title in at most `most` lines of `width` pixels, for type of this `size`. The lines
+ * are about as long as each other, so that no word is left on its own below the rest.
+ */
+export function titleLines(title: string, width: number, size: number, most = 2): string[] {
+  const words = title.split(/\s+/).filter(Boolean)
+  const lines = wrap(words, width, size)
+  if (lines.length > most) {
+    // The rest goes on the last line, which the text itself then cuts short.
+    return [...lines.slice(0, most - 1), lines.slice(most - 1).join(' ')]
+  }
+  let best = lines
+  for (let room = width - size; best.length > 1 && room > width / 2; room -= size) {
+    const next = wrap(words, room, size)
+    if (next.length > best.length || next.some((line) => textWidth(line, size) > room)) break
+    best = next
+  }
+  return best
+}
+
 /** Sorting asks for the same few titles again with every new picture. */
 const sortKeys = new Map<string, string[]>()
 

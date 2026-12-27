@@ -7,6 +7,7 @@ import {
   gameKey,
   sameGame,
   titleKey,
+  titleLines,
 } from './titles'
 
 describe('titles', () => {
@@ -46,5 +47,22 @@ describe('titles', () => {
   it('sorts without articles and with real numbers', () => {
     const sorted = ['Yakuza 10', 'The Last of Us', 'Yakuza 2', 'Astro Bot'].sort(compareTitles)
     expect(sorted).toEqual(['Astro Bot', 'The Last of Us', 'Yakuza 2', 'Yakuza 10'])
+  })
+
+  it('breaks a title between words, on no more lines than there are', () => {
+    expect(titleLines('Returnal', 150, 18)).toEqual(['Returnal'])
+    expect(titleLines('Horizon Zero Dawn: Complete Edition', 238, 18)).toEqual([
+      'Horizon Zero Dawn:',
+      'Complete Edition',
+    ])
+    // No word is left alone, and a title that only just fails to fit is not cut.
+    expect(titleLines('Animal Crossing: New Horizons', 640, 56)).toEqual([
+      'Animal Crossing:',
+      'New Horizons',
+    ])
+    expect(titleLines('Red Dead Redemption 2', 188, 18)).toEqual(['Red Dead', 'Redemption 2'])
+    const long = titleLines('The Legend of Zelda: Echoes of Wisdom Deluxe Edition', 150, 18)
+    expect(long).toHaveLength(2)
+    expect(long.join(' ')).toBe('The Legend of Zelda: Echoes of Wisdom Deluxe Edition')
   })
 })

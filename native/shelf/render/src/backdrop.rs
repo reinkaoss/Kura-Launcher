@@ -18,17 +18,9 @@ pub struct Backdrop {
 const PICTURE: f32 = 0.92;
 /// How much of that is left at the bottom of the screen, under the cases.
 const FLOOR: f32 = 0.24;
-/// No pixel behind text comes near this luminance: white on it has a WCAG
-/// contrast of 4.7, and 4.5 is the least for body text.
-const LIMIT: f32 = 0.17;
 /// The same for the rest of the screen: only near white is held back, so that a
 /// white picture does not look like a lamp between the dark places for text.
 const GLARE: f32 = 0.7;
-/// Three in four pixels behind text are dimmed to this at the most, so that the limit only
-/// has the highlights left to press down and the picture keeps its depth.
-const CALM: f32 = 0.17;
-/// The most a zone is dimmed as a whole.
-const DIMMEST: f32 = 0.45;
 /// The grid a cover is shrunk to before it fills the screen out of focus.
 const TINY: (usize, usize) = (32, 18);
 /// Colours turn grey where the blur mixes them; this brings them back.
@@ -134,18 +126,25 @@ impl Backdrop {
 struct Zone {
     x: [f32; 4],
     y: [f32; 4],
+    /// No pixel behind text comes near this luminance: white on 0.17 has a WCAG
+    /// contrast of 4.7, and 4.5 is the least for body text. Three in four pixels are
+    /// dimmed to it as a whole, so that only the highlights are left to press down and
+    /// the picture keeps its depth.
+    limit: f32,
+    /// The most it is dimmed as a whole.
+    dimmest: f32,
 }
 
 const EDGE: f32 = 9.0;
-const ZONES: [Zone; 4] = [
+const TEXTS: usize = 3;
+const ZONES: [Zone; TEXTS] = [
     // The bar at the top.
-    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [-EDGE, 0.0, 0.095, 0.22] },
-    // The game's name, line, figures and buttons.
-    Zone { x: [0.36, 0.595, 1.0, EDGE], y: [-EDGE, 0.0, 0.505, 0.80] },
-    // The label right of the case in focus.
-    Zone { x: [-0.12, 0.28, 0.62, 0.90], y: [0.22, 0.42, 0.505, 0.80] },
+    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [-EDGE, 0.0, 0.095, 0.22], limit: 0.17, dimmest: 0.45 },
+    // The game's logo, lines, figures and buttons. They are small, and there may be a logo
+    // in the picture too. Beside the last cases they stand lower.
+    Zone { x: [0.34, 0.61, 1.0, EDGE], y: [-EDGE, 0.0, 0.80, 1.10], limit: 0.09, dimmest: 0.32 },
     // The hints for the buttons.
-    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.74, 0.91, 1.0, EDGE] },
+    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.74, 0.91, 1.0, EDGE], limit: 0.17, dimmest: 0.45 },
 ];
 
 /// 1 between the middle numbers, 0 past the outer ones.
@@ -178,7 +177,7 @@ impl Zone {
         let bright = lights.len() * 3 / 4;
         let bright = *lights.select_nth_unstable_by(bright, f32::total_cmp).1;
         // Luminance goes at least with the square of an sRGB value.
-        (CALM / bright.max(1e-4)).sqrt().clamp(DIMMEST, 1.0)
+        (self.limit / bright.max(1e-4)).sqrt().clamp(self.dimmest, 1.0)
     }
 }
 
@@ -202,36 +201,37 @@ fn ground(top: [f32; 3], t: f32) -> [f32; 3] {
 
 /// A picture with the shading that text and cases need. `row` hands over one row
 /// of it, sRGB 0..255; `levels` is how far each zone is dimmed as a whole.
-fn shaded(w: usize, h: usize, levels: [f32; 4], mut row: impl FnMut(usize, &mut [[f32; 3]])) -> Backdrop {
+fn shaded(w: usize, h: usize, levels: [f32; TEXTS], mut row: impl FnMut(usize, &mut [[f32; 3]])) -> Backdrop {
     let lut = to_linear();
     let mut px = vec![255; w * h * 4];
     let mut line = vec![[0.0; 3]; w];
-    let across: Vec<[f32; 4]> = (0..w)
+    let across: Vec<[f32; TEXTS]> = (0..w)
         .map(|x| std::array::from_fn(|i| within(ZONES[i].x, (x as f32 + 0.5) / w as f32)))
         .collect();
     for (y, out) in px.chunks_exact_mut(w.max(1) * 4).enumerate() {
         row(y, &mut line);
         let t = (y as f32 + 0.5) / h as f32;
-        let down: [f32; 4] = std::array::from_fn(|i| within(ZONES[i].y, t));
+        let down: [f32; TEXTS] = std::array::from_fn(|i| within(ZONES[i].y, t));
         let base = ground(TOP, t);
         let show = PICTURE * mix(1.0, FLOOR, smoothstep(0.36, 1.0, t));
         let places = line.iter().zip(&across).zip(out.as_chunks_mut::<4>().0);
         for (x, ((c, a), o)) in places.enumerate() {
             // How much text there is, and how dark it wants the picture. Zones that
             // meet share their dimming instead of adding it up.
-            let (mut free, mut sum, mut dim) = (1.0, 1e-6, 0.0);
-            for i in 0..4 {
+            let (mut free, mut sum, mut dim, mut limit) = (1.0, 1e-6, 0.0, 0.0);
+            for i in 0..TEXTS {
                 let m = a[i] * down[i];
                 free *= 1.0 - m;
                 sum += m;
                 dim += m * (1.0 - levels[i]);
+                limit += m / ZONES[i].limit;
             }
             let text = 1.0 - free;
             let k = show * (1.0 - text * dim / sum);
             let light = |i: usize| lut[(c[i] * k) as usize & 255];
             let luma = 0.2126 * light(0) + 0.7152 * light(1) + 0.0722 * light(2);
             // Leaves dark pixels alone and never lets a bright one reach the limit.
-            let over = luma * mix(1.0 / GLARE, 1.0 / LIMIT, text);
+            let over = luma * mix(1.0 / GLARE, limit / sum, text);
             let k = k / (1.0 + over * over).sqrt().sqrt();
             let d = DITHER[y & 3][x & 3];
             for i in 0..3 {
@@ -323,12 +323,11 @@ mod tests {
             for y in (0..1080).step_by(4) {
                 for x in (0..1920).step_by(4) {
                     let bar = y < 100;
-                    let game = x > 1150 && y < 540;
-                    let label = (540..1180).contains(&x) && (460..540).contains(&y);
+                    let game = x > 1184 && y < 860;
                     let hints = y > 990;
-                    if bar || game || label || hints {
+                    if bar || game || hints {
                         let contrast = 1.05 / (light(b, x, y) + 0.05);
-                        assert!(contrast >= 4.5, "backdrop {n} at {x},{y}: {contrast}");
+                        assert!(contrast >= if game && !bar { 6.0 } else { 4.5 }, "backdrop {n} at {x},{y}: {contrast}");
                     }
                 }
             }
