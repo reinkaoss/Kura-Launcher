@@ -4,6 +4,7 @@ import type { Edits, Installed } from '../lib/games'
 import type { Heroes } from '../lib/heroes'
 import type { Settings } from '../lib/settings'
 import type { Logos } from '../lib/system-logos'
+import type { SystemId } from '../lib/systems'
 import { savedInstalled } from './console'
 import { savedCovers, savedHeroes, savedOutdated } from './covers'
 import { savedFacts } from './facts'
@@ -23,6 +24,8 @@ export interface Shelf {
   facts: Facts
   /** The consoles' own logos. */
   logos: Logos
+  /** The consoles in `logos` that a better picture is to be fetched for. */
+  oldLogos: SystemId[]
 }
 
 /**
@@ -41,5 +44,5 @@ export const readShelf = createServerFn({ method: 'GET' }).handler(async (): Pro
     savedFacts(),
     savedLogos(),
   ])
-  return { settings, edits, installed, found, outdated, heroes, facts, logos }
+  return { settings, edits, installed, found, outdated, heroes, facts, ...logos }
 })

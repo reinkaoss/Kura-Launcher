@@ -12,6 +12,10 @@ const server = {
   fetchInstalled: vi.fn<() => Promise<Installed[] | null>>(),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
+  fetchLogo:
+    vi.fn<
+      (ask: { data: { system: string } }) => Promise<{ file: string | null; later?: boolean }>
+    >(),
   fetchFacts: vi.fn(async () => ({ system: null, about: null, story: null })),
   writeSettings: vi.fn<(ask: { data: Settings }) => Promise<void>>(),
   writeEdits: vi.fn<(ask: { data: Edits }) => Promise<void>>(),
@@ -42,6 +46,7 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
   heroes: {},
   facts: {},
   logos: { ps5: 'data://logos/ps5.png' },
+  oldLogos: [],
   ...more,
 })
 
@@ -258,6 +263,19 @@ describe('useLibrary', () => {
     await wait(300)
     const titles = server.fetchHero.mock.calls.map(([ask]) => ask.data.title)
     expect(titles).toEqual(['Astro', 'Zelda'])
+  })
+
+  it('fetches the better picture of a console logo once, when the site is not busy', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ oldLogos: ['ps5'] }))
+    server.fetchLogo.mockImplementationOnce(async () => ({ file: null, later: true }))
+    server.fetchLogo.mockImplementation(async () => ({ file: 'data://logos/ps5.png' }))
+    open()
+    await wait(300)
+    expect(server.fetchLogo.mock.calls).toEqual([[{ data: { system: 'ps5' } }]])
+    await wait(31_000)
+    expect(server.fetchLogo).toHaveBeenCalledTimes(2)
+    await wait(60_000)
+    expect(server.fetchLogo).toHaveBeenCalledTimes(2)
   })
 
   it('looks for the pictures of the games beside the one in focus, after its own', async () => {

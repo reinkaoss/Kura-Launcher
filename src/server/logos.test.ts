@@ -47,7 +47,7 @@ beforeEach(() => {
 
 describe('console logos', () => {
   it('saves one from Wikimedia, and never asks for it again', async () => {
-    expect(await savedLogos()).toEqual({})
+    expect(await savedLogos()).toEqual({ logos: {}, oldLogos: [] })
     expect(await fetchLogo(ps5)).toEqual({ file: 'data://logos/ps5.png' })
     expect(asked).toEqual([
       'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/PlayStation_5_logo_and_wordmark.svg/250px-PlayStation_5_logo_and_wordmark.svg.png',
@@ -55,30 +55,55 @@ describe('console logos', () => {
     expect(files.get('data://logos/ps5.png')).toBe(png)
     expect(await fetchLogo(ps5)).toEqual({ file: 'data://logos/ps5.png' })
     expect(asked).toHaveLength(1)
-    expect(await savedLogos()).toEqual({ ps5: 'data://logos/ps5.png' })
+    expect(await savedLogos()).toEqual({ logos: { ps5: 'data://logos/ps5.png' }, oldLogos: [] })
   })
 
   it('remembers that there is none, but not that the site was busy', async () => {
     status = 429
     expect(await fetchLogo(ps5)).toEqual({ file: null, later: true })
-    expect(await savedLogos()).toEqual({})
+    expect(await savedLogos()).toEqual({ logos: {}, oldLogos: [] })
     // It is not even asked before it has had a rest.
     expect(await fetchLogo(ps5)).toEqual({ file: null, later: true })
     expect(asked).toHaveLength(1)
     resetSources()
     status = 404
     expect(await fetchLogo(ps5)).toEqual({ file: null })
-    expect(await savedLogos()).toEqual({ ps5: null })
+    expect(await savedLogos()).toEqual({ logos: { ps5: null }, oldLogos: [] })
   })
 
-  it('looks again when the app has a better one', async () => {
-    const old = { ps5: { from: 'a/ab/Old.svg', file: 'data://logos/ps5.png' } }
-    files.set('data://logos.json', JSON.stringify(old))
-    expect(await savedLogos()).toEqual({})
-    await fetchLogo(ps5)
-    expect(JSON.parse(String(files.get('data://logos.json'))).ps5.from).toContain(
-      SYSTEM_LOGOS.ps5?.from,
-    )
+  describe('when the app has a better one', () => {
+    const file = 'data://logos/ps5.png'
+    const save = (old: string | null) =>
+      files.set('data://logos.json', JSON.stringify({ ps5: { from: 'a/ab/Old.svg', file: old } }))
+
+    it('shows the one it has until the other is there', async () => {
+      save(file)
+      expect(await savedLogos()).toEqual({ logos: { ps5: file }, oldLogos: ['ps5'] })
+      status = 429
+      expect(await fetchLogo(ps5)).toEqual({ file: null, later: true })
+      expect(await savedLogos()).toEqual({ logos: { ps5: file }, oldLogos: ['ps5'] })
+      resetSources()
+      status = 200
+      expect(await fetchLogo(ps5)).toEqual({ file })
+      expect(files.get(file)).toBe(png)
+      expect(await savedLogos()).toEqual({ logos: { ps5: file }, oldLogos: [] })
+      expect(JSON.parse(String(files.get('data://logos.json'))).ps5.from).toContain(
+        SYSTEM_LOGOS.ps5?.from,
+      )
+    })
+
+    it('keeps the one it has when the other does not exist', async () => {
+      save(file)
+      status = 404
+      expect(await fetchLogo(ps5)).toEqual({ file })
+      expect(await savedLogos()).toEqual({ logos: { ps5: file }, oldLogos: [] })
+    })
+
+    it('looks again where there was none before', async () => {
+      save(null)
+      expect(await savedLogos()).toEqual({ logos: {}, oldLogos: [] })
+      expect(await fetchLogo(ps5)).toEqual({ file })
+    })
   })
 
   it('asks nobody on a console where that is switched off', async () => {

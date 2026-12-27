@@ -22,15 +22,25 @@ const indexSchema = z.record(
  */
 const addressOf = ({ from, ratio }: SystemLogo) => commonsPicture(from, ratio < 2 ? 120 : 250)
 
-/** Every console logo looked for so far. Asks no network. */
-export async function savedLogos(): Promise<Logos> {
+/**
+ * Every console logo looked for so far, and which of them this version has a better picture
+ * for. Those are shown until it is there. Asks no network.
+ */
+export async function savedLogos(): Promise<{ logos: Logos; oldLogos: SystemId[] }> {
   const index = await readCache(INDEX, indexSchema, {})
-  const known = SYSTEM_IDS.flatMap((id): [SystemId, string | null][] => {
+  const logos: Logos = {}
+  const oldLogos: SystemId[] = []
+  for (const id of SYSTEM_IDS) {
     const entry = index[id]
     const logo = SYSTEM_LOGOS[id]
-    return entry && logo && entry.from === addressOf(logo) ? [[id, entry.file]] : []
-  })
-  return Object.fromEntries(known)
+    if (!entry || !logo) continue
+    const isOld = entry.from !== addressOf(logo)
+    // An earlier version found nothing, which says nothing about this one.
+    if (isOld && !entry.file) continue
+    logos[id] = entry.file
+    if (isOld) oldLogos.push(id)
+  }
+  return { logos, oldLogos }
 }
 
 /**
@@ -44,8 +54,9 @@ export const fetchLogo = createServerFn({ method: 'POST' })
     const logo = SYSTEM_LOGOS[id]
     if (!logo) return { file: null }
     const from = addressOf(logo)
-    const known = (await savedLogos())[id]
-    if (known !== undefined) return { file: known }
+    const { logos, oldLogos } = await savedLogos()
+    const known = logos[id]
+    if (known !== undefined && !oldLogos.includes(id)) return { file: known }
     await mustBeOnline()
     startLookUp()
     let body: Uint8Array | null
@@ -55,7 +66,7 @@ export const fetchLogo = createServerFn({ method: 'POST' })
       if (isBusy(e)) return { file: null, later: true }
       throw e
     }
-    let file: string | null = null
+    let file = known ?? null
     if (body && imageType(body) === 'png' && isDrawable(body)) {
       await fs.mkdir({ path: FOLDER })
       file = `${FOLDER}/${id}.png`

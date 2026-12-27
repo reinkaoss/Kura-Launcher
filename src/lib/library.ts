@@ -274,14 +274,12 @@ function useSystemLogos(games: Game[], may: boolean) {
   const client = useQueryClient()
   const { data } = useQuery(SHELF)
   const { lookUps, ended } = useLookUps(client, 'logos')
-  const logos = data?.logos
-  const next =
-    may && logos
-      ? games.find(
-          (g) =>
-            SYSTEM_LOGOS[g.system] && logos[g.system] === undefined && lookUps.mayAsk(g.system),
-        )?.system
-      : undefined
+  const { logos, oldLogos } = data ?? {}
+  const isAsked = ({ system }: Game) =>
+    SYSTEM_LOGOS[system] !== undefined &&
+    (logos?.[system] === undefined || oldLogos?.includes(system)) &&
+    lookUps.mayAsk(system)
+  const next = may && logos ? games.find(isAsked)?.system : undefined
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
     if (!next) return
@@ -290,7 +288,12 @@ function useSystemLogos(games: Game[], may: boolean) {
         lookUps.run(next, async () => {
           const { file, later } = await fetchLogo({ data: { system: next } })
           lookUps.restsUntil = Date.now() + (later ? LOGO_REST_MS : LOGO_PAUSE_MS)
-          if (!later) return change(client, (old) => ({ logos: { ...old.logos, [next]: file } }))
+          if (!later) {
+            return change(client, (old) => ({
+              logos: { ...old.logos, [next]: file },
+              oldLogos: old.oldLogos.filter((id) => id !== next),
+            }))
+          }
           if (++rests > MOST_RESTS) throw new Error('Wikimedia is too busy.')
         })
       },
