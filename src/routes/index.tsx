@@ -14,7 +14,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Controls } from '@/components/shelf/controls'
 import { Details } from '@/components/shelf/details'
-import { FlatShelf } from '@/components/shelf/flat-shelf'
+import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
 import { lastPlace, setLastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
@@ -125,6 +125,9 @@ function ShelfPage() {
     () => onShelf.map((g) => (asSystem && g.id === game?.id ? preview(g, asSystem) : g)),
     [onShelf, asSystem, game?.id, preview],
   )
+  // Both renderers share the same case dimensions. Leave a gap before the info at x=1184.
+  const clearColumn =
+    !browsing && flatPlaces(shown, index, false).every(({ left, width }) => left + width <= 1140)
   const cases = useMemo(() => shown.map(toShelf), [shown])
   useEffect(() => {
     if (!drawing) return
@@ -334,6 +337,7 @@ function ShelfPage() {
       <View className="flex-1">
         {!browsing && game && mode !== 'panel' ? (
           <GameInfo
+            clearColumn={clearColumn}
             showStats={look.stats}
             description={look.description}
             game={game}
@@ -385,7 +389,9 @@ function ShelfPage() {
           className={
             browsing
               ? 'absolute bottom-0 left-0 right-0 top-0'
-              : 'absolute bottom-0 left-0 right-0 top-[420px]'
+              : clearColumn
+                ? 'absolute bottom-0 left-0 right-0 top-[640px]'
+                : 'absolute bottom-0 left-0 right-0 top-[420px]'
           }
           onKey={onKey}
           onPress={() => {

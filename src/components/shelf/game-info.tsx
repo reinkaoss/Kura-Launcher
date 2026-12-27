@@ -55,6 +55,7 @@ function Title({ children }: { children: string }) {
 }
 
 interface GameInfoProps {
+  clearColumn: boolean
   showStats: boolean
   description: boolean
   game: Game
@@ -66,12 +67,9 @@ interface GameInfoProps {
   onMore: () => void
 }
 
-/**
- * The game in focus, as the console's own home screen shows it: its logo, a line
- * about it, then Play and the "more" button. It stands at the upper right, where
- * the picture behind is dimmed for it.
- */
+/** Center the whole stack within the clear space above or beside the cases. */
 export function GameInfo({
+  clearColumn,
   game,
   showStats,
   description,
@@ -83,7 +81,9 @@ export function GameInfo({
   return (
     <View
       testID="info"
-      className="absolute right-[96px] top-[8px] h-[382px] w-[640px] items-center justify-end gap-4"
+      className="absolute right-[96px] top-0 w-[640px] items-center justify-center gap-4"
+      // The top bar ends at y=120. A clear column spans y=120…960 around screen centre.
+      style={{ height: clearColumn ? 840 : 400 }}
     >
       {game.logo ? (
         <Logo key={game.logo} source={game.logo} title={game.title} />
