@@ -55,6 +55,8 @@ function Title({ children }: { children: string }) {
 }
 
 interface GameInfoProps {
+  showStats: boolean
+  description: boolean
   game: Game
   /** Availability and other exceptional states. */
   details: string
@@ -69,7 +71,15 @@ interface GameInfoProps {
  * about it, then Play and the "more" button. It stands at the upper right, where
  * the picture behind is dimmed for it.
  */
-export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps) {
+export function GameInfo({
+  game,
+  showStats,
+  description,
+  details,
+  play,
+  onPlay,
+  onMore,
+}: GameInfoProps) {
   return (
     <View
       testID="info"
@@ -80,16 +90,16 @@ export function GameInfo({ game, details, play, onPlay, onMore }: GameInfoProps)
       ) : (
         <Title>{game.title}</Title>
       )}
-      {details || game.about ? (
+      {details || (description && game.about) ? (
         <Text
           testID="about"
           numberOfLines={1}
           className="w-[640px] text-center text-sm font-normal text-white"
         >
-          {[details, game.about].filter(Boolean).join('   ·   ')}
+          {[details, description && game.about].filter(Boolean).join('   ·   ')}
         </Text>
       ) : null}
-      <Figures game={game} />
+      {showStats ? <Figures game={game} /> : null}
       <View className="flex-row items-center gap-4">
         {play ? (
           <Button

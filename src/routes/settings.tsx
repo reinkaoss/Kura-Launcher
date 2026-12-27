@@ -1,9 +1,11 @@
 import * as native from '@prosperokit/native/client'
-import { Text, View } from '@prosperokit/react'
+import { type NativeHandle, Text, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
 import { Hint } from '@prosperokit/ui/primitives'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
+import { Appearance } from '@/components/shelf/appearance'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { useSettings } from '@/lib/library'
@@ -52,6 +54,8 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
 ]
 
 function SettingsPage() {
+  const [appearance, show] = useState(false)
+  const anchor = useRef<NativeHandle>(null)
   const router = useRouter()
   const { settings, update } = useSettings()
   const stats = useQuery({
@@ -81,13 +85,22 @@ function SettingsPage() {
       <View className="gap-2 px-6">
         <Text className="text-3xl font-light text-ps-text">Settings</Text>
       </View>
+      {appearance ? <Appearance close={() => show(false)} anchor={anchor} /> : null}
       <SettingsList
         items={[
-          ...TOGGLES.map(({ key, title, description }, i) => ({
+          {
+            key: 'appearance',
+            title: 'Appearance',
+            description: 'Presets, cinematic idle, clock, game information and button hints.',
+            autoFocus: true,
+            ref: anchor,
+            onPress: () => show(true),
+          },
+          ...TOGGLES.map(({ key, title, description }) => ({
             key,
             title,
             description,
-            autoFocus: i === 0,
+
             onPress: () => update({ [key]: !settings[key] }),
             trailing: <Switch focusable={false} checked={settings[key]} />,
           })),

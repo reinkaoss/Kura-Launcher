@@ -13,24 +13,29 @@ import type { HintItem } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Controls } from '@/components/shelf/controls'
+import { Details } from '@/components/shelf/details'
 import { FlatShelf } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
+import { lastPlace, setLastPlace, useHistory } from '@/components/shelf/home'
+import { Idle, useInactivity } from '@/components/shelf/idle'
 import {
   cycleView,
   dimensions,
   gamesForTab,
+  homeTabs,
   navigate,
   orderedTabs,
+  tabNames,
+  viewFor,
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { StageView } from '@/components/shelf/stage-view'
 import { TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
-import { type Edit, type Game, shelvesOf } from '@/lib/games'
+import type { Edit, Game } from '@/lib/games'
 import { useHero, useLibrary, useSettings } from '@/lib/library'
-import { lastPlace, setLastPlace } from '@/lib/place'
 import { startIsOver, useSafeStart } from '@/lib/safe-start'
 import { stage, toShelf } from '@/lib/stage'
 import { isTile, type SystemId, system } from '@/lib/systems'
@@ -38,7 +43,7 @@ import { isTile, type SystemId, system } from '@/lib/systems'
 export const Route = createFileRoute('/')({ component: ShelfPage })
 
 /** `panel`: the case in focus is held beside the Options panel. */
-type Mode = 'shelf' | 'panel' | 'launching'
+type Mode = 'details' | 'ambient' | 'shelf' | 'panel' | 'launching'
 
 // Said once each time the app is started.
 let failureTold = false
@@ -55,12 +60,20 @@ function ShelfPage() {
   const shelfRef = useRef<NativeHandle | null>(null)
 
   const { preferences, save } = useLayout()
-  const shelves = useMemo(() => orderedTabs(shelvesOf(games), preferences), [games, preferences])
+  const look = preferences.appearance
+  const history = useHistory(games)
+  const shelves = useMemo(
+    () => orderedTabs(homeTabs(games, preferences), preferences),
+    [games, preferences],
+  )
   const wanted = place ?? (settings.place as typeof place)
   const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
-  const layout = preferences.views[shelf] ?? 'Shelf'
+  const layout = viewFor(preferences, shelf)
   const browsing = layout !== 'Shelf'
-  const onShelf = useMemo(() => gamesForTab(games, shelf, preferences), [games, shelf, preferences])
+  const onShelf = useMemo(
+    () => gamesForTab(games, shelf, preferences, history),
+    [games, shelf, preferences, history],
+  )
 
   // Stays in the same spot when the game that was there is gone.
   const at = useRef(0)
@@ -221,7 +234,12 @@ function ShelfPage() {
       return
     }
     // Follow the game to the shelf it belongs on now.
-    if ('system' in next && shelf !== 'all') {
+    if (
+      'system' in next &&
+      shelf !== 'all' &&
+      shelf !== 'recent' &&
+      !shelf.startsWith('collection-')
+    ) {
       setPlace({ shelf: next.system ?? g.detected.system, game: g.id })
     } else {
       setPlace({ shelf, game: g.id })
@@ -230,6 +248,13 @@ function ShelfPage() {
 
   // Wherever the focus is: on the cases, or on the buttons beside them.
   const idle = mode === 'shelf'
+  const resetTimer = useInactivity(idle && game ? look.idle : 0, () => setMode('ambient'))
+  usePadButton('r2', () => {
+    if (idle && game) setMode('ambient')
+  })
+  usePadButton('l2', () => {
+    if (idle && game) setMode('details')
+  })
   usePadButton('l1', () => idle && switchShelf(-1))
   usePadButton('r1', () => idle && switchShelf(1))
   usePadButton('square', () => {
@@ -246,6 +271,12 @@ function ShelfPage() {
   const onKey = (e: NativeEvent<KeyPayload>) => {
     const { button, phase } = e.nativeEvent
     if (phase !== 'down' || !idle || !game) return
+    if (button === 'down' && !browsing) {
+      e.preventDefault()
+      e.stopPropagation()
+      setMode('details')
+      return
+    }
     const next = navigate(layout, at.current, onShelf.length, button)
     if (next !== at.current) goTo(next)
   }
@@ -260,6 +291,11 @@ function ShelfPage() {
       ]
     : []
 
+  if (game)
+    hints.push(
+      { button: browsing ? 'l2' : 'down', label: 'Details' },
+      { button: 'r2', label: 'Cinema' },
+    )
   hints.unshift(
     { button: 'square', label: 'Change view' },
     { button: 'triangle', label: 'Customise tabs' },
@@ -267,6 +303,7 @@ function ShelfPage() {
   return (
     <View
       className="flex-1"
+      onKey={resetTimer}
       onBack={(e) => {
         if (!idle) return
         e.preventDefault()
@@ -280,9 +317,10 @@ function ShelfPage() {
         <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
       <TopBar
+        clock={look.clock}
         shelves={shelves}
         current={shelf}
-        names={settings.tabNames}
+        names={tabNames(settings.tabNames, preferences)}
         onSearch={() => router.navigate({ to: '/search' })}
         onProfile={() => router.navigate({ to: '/profile' })}
         onSettings={() => router.navigate({ to: '/settings' })}
@@ -290,6 +328,8 @@ function ShelfPage() {
       <View className="flex-1">
         {!browsing && game && mode !== 'panel' ? (
           <GameInfo
+            showStats={look.stats}
+            description={look.description}
             game={game}
             details={[
               game.stock ? 'PlayStation app' : '',
@@ -303,7 +343,7 @@ function ShelfPage() {
             onMore={() => idle && setMode('panel')}
           />
         ) : null}
-        {!browsing && game && mode !== 'panel' ? (
+        {look.label && !browsing && game && mode !== 'panel' ? (
           <View className="absolute left-[548px] top-[350px] h-[64px] w-[602px] flex-row items-center gap-4">
             <View className="rounded-md bg-white px-3 py-1">
               <Text className="text-sm font-bold text-ps-on-selection">
@@ -319,9 +359,13 @@ function ShelfPage() {
           <Text testID="empty" className="px-[96px] pt-[160px] text-2xl font-light text-ps-text">
             {!ready
               ? 'Looking for your games…'
-              : shelf === 'media'
-                ? 'Media apps and homebrew installed on this console show here.'
-                : 'Nothing on this shelf yet. Install a game, or add some to games.json.'}
+              : shelf === 'recent'
+                ? 'Recently played games will appear here.'
+                : shelf.startsWith('collection-')
+                  ? 'Choose a game in All games, then open Options → Collections to add it.'
+                  : shelf === 'media'
+                    ? 'Media apps and homebrew installed on this console show here.'
+                    : 'Nothing on this shelf yet. Install a game, or add some to games.json.'}
           </Text>
         )}
         {/* The cases. They are a picture behind everything; this takes their input. */}
@@ -350,17 +394,55 @@ function ShelfPage() {
         >
           {({ focused }) =>
             browsing && game ? (
-              <LibraryView games={shown} index={index} layout={layout} focused={focused} />
+              <LibraryView
+                showStats={look.stats}
+                description={look.description}
+                games={shown}
+                index={index}
+                layout={layout}
+                focused={focused}
+              />
             ) : null
           }
         </Pressable>
       </View>
       <View className="h-[96px] flex-row justify-end px-[96px]">
-        <Controls items={mode === 'launching' ? [] : hints} />
+        {shelf === 'recent' && !onConsole ? (
+          <Text className="mr-8 self-center text-xs text-white/80">Sample history</Text>
+        ) : null}
+        {look.hints && idle ? <Controls items={hints} /> : null}
       </View>
+      {mode === 'ambient' && game ? (
+        <Idle
+          reduced={settings.reducedMotion}
+          game={game}
+          clock={look.clock}
+          anchor={shelfRef}
+          close={() => setMode('shelf')}
+        />
+      ) : null}
+      {mode === 'details' && game ? (
+        <Details
+          key={game.id}
+          game={game}
+          games={games}
+          anchor={shelfRef}
+          canPlay={canPlay(game)}
+          close={() => setMode('shelf')}
+          play={() => {
+            setMode('shelf')
+            void play(game)
+          }}
+          choose={(other) => {
+            setPlace({ shelf: 'all', game: other.id })
+            setMode('shelf')
+          }}
+        />
+      ) : null}
       {mode === 'panel' && game ? (
         <GamePanel
           game={game}
+          onDetails={() => setMode('details')}
           pinned={preferences.pinned.includes(game.id)}
           onPin={() => {
             const pinned = preferences.pinned.includes(game.id)

@@ -49,11 +49,15 @@ export function Cover({
 
 export function LibraryView({
   games,
+  showStats,
+  description,
   index,
   layout,
   focused,
 }: {
   games: Game[]
+  showStats: boolean
+  description: boolean
   index: number
   layout: Layout
   focused: boolean
@@ -122,12 +126,12 @@ export function LibraryView({
             </View>
             <View className="flex-1 items-center justify-center gap-6 pb-8">
               <Cover game={game} width={350} height={450} />
-              {game.about ? (
+              {description && game.about ? (
                 <Text numberOfLines={1} className="text-sm text-white">
                   {game.about}
                 </Text>
               ) : null}
-              <Figures game={game} />
+              {showStats ? <Figures game={game} /> : null}
             </View>
           </>
         ) : (
