@@ -5,8 +5,25 @@ import { pageGradient } from '@prosperokit/ui/theme'
 import type { RefObject } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { BASIC, Controls } from './controls'
+import { densities, dimmings, spacings } from './density'
 import { type Look, looks, presets } from './layout'
 import { useLayout } from './layout-store'
+
+const adjustments = [
+  [
+    'density',
+    '3D case size',
+    'Small fits more cases. Large brings shorter boxes up to DVD height.',
+    densities,
+  ],
+  [
+    'dimming',
+    'Shelf dimming',
+    'Darken the picture and neighbouring games to keep the selection clear.',
+    dimmings,
+  ],
+  ['spacing', 'Grid spacing', 'Adjust the space between covers in Gallery and Compact.', spacings],
+] as const
 
 const switches = [
   ['clock', 'Clock', 'Show the time on the home screen and in Cinema.'],
@@ -92,6 +109,24 @@ export function Appearance({
                 </Text>
               ),
             },
+            ...adjustments.map(([key, title, description, values]) => {
+              const choices: readonly string[] = values
+              const current = preferences[key]
+              const next = choices[(choices.indexOf(current) + 1) % choices.length]
+              return {
+                key,
+                title,
+                description,
+                onPress: () => save({ ...preferences, [key]: next }),
+                trailing: ({ focused }: { focused: boolean }) => (
+                  <Text
+                    className={focused ? 'text-base text-ps-on-selection' : 'text-base text-white'}
+                  >
+                    {current}
+                  </Text>
+                ),
+              }
+            }),
             ...switches.map(([key, title, description]) => ({
               key,
               title,
@@ -99,7 +134,7 @@ export function Appearance({
               onPress: () => change({ [key]: !look[key] }),
               trailing: <Switch focusable={false} checked={look[key]} className="min-h-0 px-0" />,
             })),
-          ].map((item) => ({ ...item, className: 'h-[82px] min-h-0 py-0' }))}
+          ].map((item) => ({ ...item, className: 'h-[76px] min-h-0 py-0' }))}
         />
         <View className="flex-row justify-end">
           <Controls items={BASIC} />

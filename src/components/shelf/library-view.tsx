@@ -4,16 +4,12 @@ import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
 import { cn } from '@/lib/utils'
 import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
+import { gridCell, type Spacing } from './density'
 import { Figures } from './figures'
 import { FocusMark } from './focus-mark'
 import { dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
 
-/** What a cover may take, and what is between two of them: across they fill the page. */
-const CELLS = {
-  Gallery: { width: 230, height: 290, across: 19, down: 28 },
-  Compact: { width: 156, height: 197, across: 18, down: 36 },
-}
 /** The height of a cover's title, and what is above it. */
 const TITLE = 48 + 14
 const ROW = { height: 96, gap: 8 }
@@ -41,6 +37,7 @@ export function ScrollBar({ height, at, shown }: { height: number; at: number; s
 }
 
 export function LibraryView({
+  spacing,
   reduced,
   games,
   showStats,
@@ -53,6 +50,7 @@ export function LibraryView({
 }: {
   games: Game[]
   reduced: boolean
+  spacing: Spacing
   showStats: boolean
   description: boolean
   index: number
@@ -67,20 +65,7 @@ export function LibraryView({
   if (!game) return null
   const { columns, rows } = dimensions[layout]
   const sparse = layout !== 'List' && games.length < columns
-  const cell =
-    layout === 'List'
-      ? undefined
-      : sparse
-        ? {
-            width: Math.min(
-              layout === 'Gallery' ? 780 : 580,
-              Math.floor((1728 + 32) / games.length) - 32,
-            ),
-            height: layout === 'Gallery' ? 540 : 420,
-            across: 32,
-            down: 0,
-          }
-        : CELLS[layout]
+  const cell = layout === 'List' ? undefined : gridCell(layout, games.length, columns, spacing)
   const start = windowStart(layout, index, games.length)
   const visible = games.slice(start, start + columns * rows)
   const all = Math.ceil(games.length / columns)
@@ -180,12 +165,12 @@ function Grid({
 }: {
   games: Game[]
   reduced: boolean
-  cell: typeof CELLS.Gallery
+  cell: ReturnType<typeof gridCell>
   sparse: boolean
   /** The room for a cover, the same in every row of the tab. */
   height: number
   columns: number
-  layout: keyof typeof CELLS
+  layout: 'Gallery' | 'Compact'
   current: Game
   focused: boolean
   bar: (height: number) => ReactNode

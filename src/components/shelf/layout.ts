@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { type Game, shelvesOf } from '@/lib/games'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
 import { compareTitles, titleKey, withoutEdition } from '@/lib/titles'
+import { densities, dimmings, spacings } from './density'
 
 /** `Default`: by title, with media and apps after the games. */
 export const sorts = ['Default', 'Z–A', 'System', 'Recent', 'Rating'] as const
@@ -81,6 +82,9 @@ const tableOf = <T extends z.ZodType>(entry: T) =>
     )
 
 export const layoutSchema = z.object({
+  density: z.enum(densities).catch('Standard'),
+  dimming: z.enum(dimmings).catch('Standard'),
+  spacing: z.enum(spacings).catch('Standard'),
   appearance: appearance.catch(classic),
   collections: listOf(
     z.object({

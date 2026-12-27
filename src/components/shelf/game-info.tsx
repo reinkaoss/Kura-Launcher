@@ -149,7 +149,7 @@ interface GameInfoProps {
 export type Area = 'sort' | 'cases' | 'play' | 'more' | 'bar'
 
 /** Shared by every shelf. Reserve two lines for both title and description.
- * The buttons end at y=478, above the tallest neighbouring case (y=493). */
+ * The bar ends at y=120. The remaining 840px band has its centre at y=540. */
 export function GameInfo({
   changing,
   game,
@@ -170,7 +170,7 @@ export function GameInfo({
   return (
     <View
       testID="info"
-      className="absolute right-[96px] top-0 h-[358px] w-[640px] items-center justify-end"
+      className="absolute right-[96px] top-0 h-[840px] w-[640px] items-center justify-center"
     >
       <View className="items-center gap-2" style={{ opacity: changing ? 0 : 1 }}>
         <View testID="logo-slot" className="h-[108px] items-center justify-center">
@@ -194,6 +194,8 @@ export function GameInfo({
         ) : null}
       </View>
       <View testID="actions" className="mt-5 h-[64px] flex-row items-center gap-4">
+        {/* Balance More on the right so Play sits directly beneath the logo. */}
+        {play || missing ? <View className="w-[64px]" /> : null}
         {play ? (
           <Button
             ref={first}

@@ -13,6 +13,7 @@ import type { HintItem } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Controls } from '@/components/shelf/controls'
+import { caseScale, resizeCase } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
 import { FocusMark } from '@/components/shelf/focus-mark'
@@ -217,13 +218,30 @@ function ShelfPage() {
       asSystem && tried ? onShelf.map((g) => (g.id === tried ? preview(g, asSystem) : g)) : onShelf,
     [onShelf, asSystem, tried, preview],
   )
-  // Both renderers share the same case dimensions. Leave a gap before the info at x=1184.
+  // Mirror the projection for the label and focus mark. The flat fallback uses original sizes.
+  const density = three ? preferences.density : 'Standard'
+
   const places = browsing ? [] : flatPlaces(shown, index)
-  const selectedCase = places[0]
+  const busyColumn = places.some((p) => p.left + p.width > 1140)
+  const selected = places[0]
+  const selectedCase =
+    selected && game
+      ? {
+          ...selected,
+          width: Math.round(selected.width * caseScale(selected.height / selected.scale, density)),
+        }
+      : undefined
   // Those that the title above the one in focus stands over: its logo, its name, its edges.
   const reach = LABEL + (game ? Math.min(840, textWidth(game.title, 28)) : 0)
   const under = places.filter((p) => p.focus || p.left < (selectedCase?.left ?? 0) + reach)
-  const cases = useMemo(() => shown.map((g) => toShelf(g, logos)), [shown, logos])
+  const cases = useMemo(
+    () =>
+      shown.map((g) => {
+        const item = toShelf(g, logos)
+        return { ...item, case: resizeCase(item.case, density) }
+      }),
+    [shown, logos, density],
+  )
   useEffect(() => {
     stage.light = settings.lightBar
   }, [settings.lightBar])
@@ -497,8 +515,43 @@ function ShelfPage() {
       ) : plain || beside ? (
         <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
-      {!browsing && idle ? (
+      {!browsing && idle && selectedCase && preferences.dimming !== 'Light' ? (
+        <View
+          testID="shelf-shade"
+          className="absolute bottom-0 right-0 top-0"
+          style={{
+            left: selectedCase.left + selectedCase.width,
+            backgroundGradient: {
+              angle: 90,
+              stops: [
+                { offset: 0, color: '#04091400' },
+                {
+                  offset: 0.04,
+                  color: preferences.dimming === 'Strong' ? '#04091485' : '#04091438',
+                },
+                { offset: 1, color: preferences.dimming === 'Strong' ? '#04091499' : '#04091444' },
+              ],
+            },
+          }}
+        />
+      ) : null}
+      {!browsing && (idle || mode === 'launching') ? (
         <>
+          {/* Fade neighbouring cases into the artwork before the reading column. */}
+          <View
+            testID="info-shade"
+            className="absolute bottom-0 right-0 top-0 w-[1120px]"
+            style={{
+              backgroundGradient: {
+                angle: 90,
+                stops: [
+                  { offset: 0, color: '#060c1800' },
+                  { offset: 0.34, color: busyColumn ? '#060c18df' : '#060c183b' },
+                  { offset: 1, color: busyColumn ? '#060c18ed' : '#060c1848' },
+                ],
+              },
+            }}
+          />
           <View
             className="absolute left-0 right-0 top-0 h-[520px]"
             style={{
@@ -544,7 +597,15 @@ function ShelfPage() {
             left: selectedCase.left,
             top: 120,
             // Clear of a taller case next to it, if it reaches that far.
-            height: Math.min(...under.map((place) => place.top)) - 120 - 28,
+            height:
+              Math.min(
+                ...under.map(
+                  (place) =>
+                    place.top + place.height * (1 - caseScale(place.height / place.scale, density)),
+                ),
+              ) -
+              120 -
+              28,
           }}
         >
           {/* Dark, to be read on any picture. */}
@@ -619,7 +680,7 @@ function ShelfPage() {
           className={
             browsing
               ? 'absolute bottom-0 left-0 right-0 top-0'
-              : 'absolute bottom-0 left-0 right-0 top-[420px]'
+              : 'absolute bottom-0 left-0 right-0 top-[616px]'
           }
           onFocus={() => setArea('cases')}
           onKey={onKey}
@@ -637,6 +698,7 @@ function ShelfPage() {
           {({ focused }) =>
             browsing && game && !beside ? (
               <LibraryView
+                spacing={preferences.spacing}
                 reduced={settings.reducedMotion}
                 showStats={look.stats}
                 description={look.description}
