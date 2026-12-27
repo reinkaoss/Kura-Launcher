@@ -47,9 +47,11 @@ export function Idle({
         <Pressable
           autoFocus
           className={
-            visible
-              ? 'flex-1 opacity-100 transition-all duration-500'
-              : 'flex-1 opacity-0 transition-all duration-500'
+            reduced
+              ? 'flex-1'
+              : visible
+                ? 'flex-1 opacity-100 transition-all duration-200'
+                : 'flex-1 opacity-0 transition-all duration-200'
           }
           onPress={close}
           onKey={(e) => {

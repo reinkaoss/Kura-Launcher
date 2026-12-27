@@ -33,7 +33,7 @@ const TOGGLES: ToggleRow[] = [
   {
     key: 'reducedMotion',
     title: 'Reduce motion',
-    description: 'On the 3D shelf, cases do not glide to their place. Cinema opens without a fade.',
+    description: 'Skip shelf movement, artwork fades and Cinema transitions.',
   },
   {
     key: 'lightBar',

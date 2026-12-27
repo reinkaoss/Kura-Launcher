@@ -22,6 +22,7 @@ import { statuses } from './layout'
 import { useLayout } from './layout-store'
 import { Lines } from './lines'
 import { SystemBadge } from './system-badge'
+import { useExtras } from './use-extras'
 
 export function Artwork({ game }: { game: Game }) {
   return (
@@ -78,13 +79,15 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
     const next = statuses[status ? statuses.indexOf(status) + 1 : 0]
     save({ ...preferences, progress: next ? { ...progress, [game.id]: next } : progress })
   }
+  const { genre, release, screenshots } = useExtras(game)
   const card = cardWidth(game.system)
+  const stripWidth = screenshots.length * (376 + ROW.gap)
   // Those after this one first, then round to the start, so that all of them come by.
   const same = games.filter((other) => other.system === game.system)
   const here = same.findIndex((other) => other.id === game.id)
   const others = [...same.slice(here + 1), ...same.slice(0, Math.max(0, here))].slice(
     0,
-    Math.floor((ROW.width + ROW.gap) / (card + ROW.gap)),
+    Math.floor((ROW.width - stripWidth + ROW.gap) / (card + ROW.gap)),
   )
   /** Whether one of the other games has the focus, and not a button. */
   const [among, setAmong] = useState(false)
@@ -95,6 +98,8 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const below = others.length ? firstCard : undefined
   const platform = useAppInfo().platform
   const facts = [
+    genre,
+    release && `First released ${release}`,
     game.installed ? 'Installed' : platform === 'ps5' ? 'Not installed' : 'Preview',
     sample ? 'Sample stats' : '',
   ].filter(Boolean)
@@ -132,7 +137,9 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
             <View className="min-h-[476px] flex-1 gap-5">
               <View className="flex-row items-center gap-5">
                 <SystemBadge id={game.system} />
-                <Text className="text-base text-white/80">{facts.join('    ·    ')}</Text>
+                <Text numberOfLines={1} className="flex-1 text-base text-white/95">
+                  {facts.join('    ·    ')}
+                </Text>
               </View>
               <Lines width={1280} size={56} className="font-light text-white">
                 {game.title}
@@ -264,46 +271,63 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               </View>
             </View>
           </View>
-          {others.length ? (
-            <View className="gap-5">
-              <Text className="text-xl font-light text-white">
-                More on {system(game.system).name}
-              </Text>
-              <View className="flex-row" style={{ gap: ROW.gap }}>
-                {others.map((other, i) => (
-                  <Pressable
-                    key={other.id}
-                    ref={(handle) => {
-                      if (i === 0) firstCard.current = handle
-                      if (i === others.length - 1) lastCard.current = handle
-                    }}
-                    testID={`more-${other.id}`}
-                    nextFocusUp={button}
-                    // At the ends it stays, instead of going to a button far above.
-                    nextFocusLeft={i === 0 ? firstCard : undefined}
-                    nextFocusRight={i === others.length - 1 ? lastCard : undefined}
-                    onFocus={() => setAmong(true)}
-                    onPress={() => choose(other)}
-                  >
-                    {({ focused }) => (
-                      <View className={stance(standing(focused, among))} style={{ gap: 12 }}>
-                        <Cover
-                          game={other}
-                          width={card}
-                          height={ROW.height}
-                          at="base"
-                          raised={focused}
-                        />
-                        <CoverTitle width={card} most={3} left>
-                          {other.title}
-                        </CoverTitle>
-                      </View>
-                    )}
-                  </Pressable>
-                ))}
+          <View className="flex-row" style={{ gap: ROW.gap }}>
+            {screenshots.length ? (
+              <View className="gap-5">
+                <Text className="text-xl font-light text-white">Screenshots</Text>
+                <View className="flex-row" style={{ gap: ROW.gap }}>
+                  {screenshots.map((uri) => (
+                    <Image
+                      key={uri}
+                      source={uri}
+                      resizeMode="contain"
+                      style={{ width: 376, height: ROW.height }}
+                    />
+                  ))}
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
+            {others.length ? (
+              <View className="gap-5">
+                <Text className="text-xl font-light text-white">
+                  More on {system(game.system).name}
+                </Text>
+                <View className="flex-row" style={{ gap: ROW.gap }}>
+                  {others.map((other, i) => (
+                    <Pressable
+                      key={other.id}
+                      ref={(handle) => {
+                        if (i === 0) firstCard.current = handle
+                        if (i === others.length - 1) lastCard.current = handle
+                      }}
+                      testID={`more-${other.id}`}
+                      nextFocusUp={button}
+                      // At the ends it stays, instead of going to a button far above.
+                      nextFocusLeft={i === 0 ? firstCard : undefined}
+                      nextFocusRight={i === others.length - 1 ? lastCard : undefined}
+                      onFocus={() => setAmong(true)}
+                      onPress={() => choose(other)}
+                    >
+                      {({ focused }) => (
+                        <View className={stance(standing(focused, among))} style={{ gap: 12 }}>
+                          <Cover
+                            game={other}
+                            width={card}
+                            height={ROW.height}
+                            at="base"
+                            raised={focused}
+                          />
+                          <CoverTitle width={card} most={3} left>
+                            {other.title}
+                          </CoverTitle>
+                        </View>
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
           <View className="absolute bottom-[30px] right-[96px]">
             <Controls
               items={
@@ -330,7 +354,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <View>
-      <Text className="text-sm text-white/80">{label}</Text>
+      <Text className="text-base text-white/95">{label}</Text>
       <Text className="text-lg text-white">{value}</Text>
     </View>
   )

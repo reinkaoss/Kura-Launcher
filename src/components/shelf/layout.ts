@@ -96,6 +96,7 @@ export const layoutSchema = z.object({
   order: listOf(tab),
   hidden: listOf(tab),
   views: tableOf(z.enum(layouts)),
+  browseView: z.enum(layouts).optional().catch(undefined),
 })
 export type Preferences = z.infer<typeof layoutSchema>
 export const defaults = layoutSchema.parse({})
@@ -164,6 +165,16 @@ export function cycleView(prefs: Preferences, id: TabId) {
   const current = viewFor(prefs, id)
   const next = layouts[(layouts.indexOf(current) + 1) % layouts.length] ?? 'Shelf'
   return { ...prefs, views: { ...prefs.views, [id]: next } }
+}
+
+/** The home shortcut carries the view to unconfigured tabs. The tab editor pins a view. */
+export function changeView(prefs: Preferences, id: TabId): Preferences {
+  const next = cycleView(prefs, id)
+  return {
+    ...prefs,
+    browseView: next.views[id],
+    views: prefs.views[id] ? next.views : prefs.views,
+  }
 }
 
 export function navigate(layout: Layout, index: number, count: number, key: string) {
@@ -305,7 +316,11 @@ export function emptyText(id: TabId): { title: string; advice: string } {
 }
 
 export function viewFor(prefs: Preferences, id: TabId): Layout {
-  return prefs.views[id] ?? (prefs.appearance.preset === 'Collector' ? 'Gallery' : 'Shelf')
+  return (
+    prefs.views[id] ??
+    prefs.browseView ??
+    (prefs.appearance.preset === 'Collector' ? 'Gallery' : 'Shelf')
+  )
 }
 export function toggleMember(prefs: Preferences, id: TabId, game: string) {
   return {

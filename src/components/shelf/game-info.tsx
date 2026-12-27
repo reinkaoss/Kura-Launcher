@@ -117,7 +117,7 @@ function Lettering({
 function Title({ children }: { children: string }) {
   return (
     <View testID="title">
-      <Lines width={640} size={44} className="text-center font-light text-ps-text">
+      <Lines width={640} size={40} className="text-center font-light text-ps-text">
         {children}
       </Lines>
     </View>
@@ -125,7 +125,7 @@ function Title({ children }: { children: string }) {
 }
 
 interface GameInfoProps {
-  clearColumn: boolean
+  changing: boolean
   showStats: boolean
   description: boolean
   game: Game
@@ -148,12 +148,10 @@ interface GameInfoProps {
 /** Where the focus is on the home screen: the cases, a button beside them, or the top bar. */
 export type Area = 'sort' | 'cases' | 'play' | 'more' | 'bar'
 
-/**
- * In the middle of the space beside the cases when that is clear. Above the cases it stands
- * on one line instead, so that the buttons stay where they are from game to game.
- */
+/** Shared by every shelf. Reserve two lines for both title and description.
+ * The buttons end at y=478, above the tallest neighbouring case (y=493). */
 export function GameInfo({
-  clearColumn,
+  changing,
   game,
   showStats,
   description,
@@ -172,25 +170,30 @@ export function GameInfo({
   return (
     <View
       testID="info"
-      className={cn(
-        'absolute right-[96px] top-0 w-[640px] items-center gap-4',
-        clearColumn ? 'justify-center' : 'justify-end',
-      )}
-      // The top bar ends at y=120. A clear column spans y=120…960 around screen centre;
-      // the near edge of the tallest case that is not in focus begins at y=493, and the ring
-      // around a button takes 7 more.
-      style={{ height: clearColumn ? 840 : 344 }}
+      className="absolute right-[96px] top-0 h-[358px] w-[640px] items-center justify-end"
     >
-      {logo ? <Logo key={logo} source={logo} title={game.title} /> : <Title>{game.title}</Title>}
-      {details || (description && game.about) ? (
-        <View testID="about">
-          <Lines width={640} size={24} className="text-center font-normal text-white">
-            {[details, description && game.about].filter(Boolean).join('  ·  ')}
-          </Lines>
+      <View className="items-center gap-2" style={{ opacity: changing ? 0 : 1 }}>
+        <View testID="logo-slot" className="h-[108px] items-center justify-center">
+          {logo ? (
+            <Logo key={logo} source={logo} title={game.title} />
+          ) : (
+            <Title>{game.title}</Title>
+          )}
         </View>
-      ) : null}
-      {showStats ? <Figures game={game} /> : null}
-      <View className="mt-2 flex-row items-center gap-4">
+        {description || details ? (
+          <View testID="about" className="h-[70px] justify-center">
+            <Lines width={640} size={26} className="text-center font-normal text-white">
+              {[details, description && game.about].filter(Boolean).join('  ·  ')}
+            </Lines>
+          </View>
+        ) : null}
+        {showStats ? (
+          <View className="h-[70px] justify-center">
+            <Figures game={game} />
+          </View>
+        ) : null}
+      </View>
+      <View testID="actions" className="mt-5 h-[64px] flex-row items-center gap-4">
         {play ? (
           <Button
             ref={first}
