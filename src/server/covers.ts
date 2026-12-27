@@ -1,4 +1,3 @@
-import { fs, http } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { ART_SOURCES, type Heroes, heroesSchema, isSettled } from '../lib/heroes'
@@ -6,6 +5,7 @@ import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
+import { fs, http } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'

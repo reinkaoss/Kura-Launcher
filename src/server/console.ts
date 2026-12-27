@@ -1,8 +1,9 @@
-import { http, system } from '@prosperokit/native/server'
+import { system } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { type Installed, installedSchema, systemOf } from '../lib/games'
 import { readCache, writeJson } from './files'
+import { http } from './gate'
 
 /**
  * ShadowMountPlus 1.7 lists the console's games on this address. An app may not

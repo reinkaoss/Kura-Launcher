@@ -1,4 +1,4 @@
-import { http, system } from '@prosperokit/native/server'
+import { system } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { systemOf } from '../lib/games'
@@ -6,6 +6,7 @@ import { openSqlite, type SqlValue } from '../lib/sqlite'
 import { type AllStats, allStatsSchema, type Stats, type Trophies } from '../lib/stats'
 import { countTrophies, readTrophies, trophySet } from '../lib/trophies'
 import { readCache, writeJson } from './files'
+import { http } from './gate'
 
 /**
  * The console counts play time and trophies in files an app may not look at.

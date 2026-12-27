@@ -58,6 +58,10 @@ says so. If the shelf stops drawing for three seconds, the flat shelf takes over
 started again. Settings → _Start games from the shelf_ switches off the one thing that reaches
 outside the app: the helper sent to your payload loader when you press ✕.
 
+**What it may touch.** The app writes to its own folder only. It asks ShadowMountPlus for the list of
+games and reads files through websrv, and changes nothing there. `src/server/gate.ts` refuses
+anything else, and its test fails when code goes around it.
+
 **PlayStation apps** (the Store, Explore, PlayStation Plus, Game Library, Media Gallery, Music,
 Remote Play and Settings) stand after the games as square tiles, and have a tab of their own.
 ShadowMountPlus does not list them, so they come from `src/lib/apps.ts`. Their pictures in
@@ -100,6 +104,7 @@ the window has no console to ask, so every listed game counts as installed.
 | `src/lib/apps.ts`           | what comes with the console, and where its icons are                                         |
 | `src/lib/games.ts`          | what is on the shelf: installed games, `games.json`, and your changes                        |
 | `src/server/`               | installed games, artwork and saved settings; runs on the console                             |
+| `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed                      |
 | `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository, as their terms are unknown |
 | `native/shelf/render/`      | draws each case once in 3D; `cargo run --release --example shots` to look                    |
 | `native/shelf/src/`         | the render thread, the threads that draw cases, and starting games                           |

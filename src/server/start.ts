@@ -1,6 +1,6 @@
-import { fs } from '@prosperokit/native/server'
 import { createServerFn } from '@tanstack/react-start'
 import { writeJson } from './files'
+import { fs } from './gate'
 
 /**
  * There for as long as the 3D shelf is being started. Found again at the next
