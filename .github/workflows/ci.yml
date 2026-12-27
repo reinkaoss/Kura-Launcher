@@ -40,7 +40,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # For the desktop window, its sound and its controllers, which come with it.
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libx11-dev libx11-xcb-dev
       - run: rustup toolchain install nightly-2026-10-20 --profile minimal
       - run: node scripts/test-native.mjs
 
