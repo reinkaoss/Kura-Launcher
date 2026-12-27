@@ -1,0 +1,27 @@
+import { z } from 'zod'
+import { SYSTEM_IDS } from './systems'
+
+/** What was found out online about games, by artwork name. */
+export const factsSchema = z.record(
+  z.string(),
+  z.object({
+    /** The system a package is really from, when that is not the one it was listed under. */
+    system: z.enum(SYSTEM_IDS).nullable(),
+    /** One line about it; `null` when nobody has one, or when it was not needed. */
+    about: z.string().nullable(),
+    /** Two or three sentences. */
+    story: z.string().nullable(),
+  }),
+)
+export type Facts = z.infer<typeof factsSchema>
+export type Fact = Facts[string]
+
+/** Cut between two words, for the room there is. */
+export function shorten(text: string, most: number): string {
+  if (text.length <= most) return text
+  const cut = text.slice(0, most)
+  // Whole sentences read best, when they fill at least half of the room.
+  const sentence = cut.search(/[.!?](?=[^.!?]*$)/)
+  if (sentence >= most / 2) return cut.slice(0, sentence + 1)
+  return `${cut.replace(/\s+\S*$/, '').replace(/[\s,;:&–-]+$/, '')}…`
+}

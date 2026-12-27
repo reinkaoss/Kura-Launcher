@@ -20,20 +20,23 @@ and Options).
 
 **A game under the wrong system**, for example an N64 game installed as a package and listed as
 PS5: press Options, choose System, and pick the right one. It moves to that system's tab, in that
-system's box, and still starts with ✕. _Undo my changes_ puts back what was detected.
+system's box, and still starts with ✕. With online look-ups on, most of Nintendo's own games are
+recognised without that: a package is moved when Nintendo sells a game of exactly that name which is
+neither on Steam nor known as a PS4 or PS5 box. Of a game with a Switch remake and an older original,
+the remake is chosen. What you choose under Options always wins. _Undo my changes_ puts back what was detected.
 
 **What must be running** on the console:
 - To list installed games: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) 1.7 or
   newer (port 10101). Without it the shelf shows the list from last time, and `games.json`.
 - To start games: a payload loader (port 9021), or websrv (port 8080).
 
-**Artwork** is looked up online only when you switch that on: Settings → _Look for artwork online_,
+**Artwork** and what is told about a game are looked up online only when you switch that on: Settings → _Look for artwork online_,
 off on a console until then (the desktop preview always looks). While it is off nothing on the
 internet is asked for anything, and artwork found before stays. While it is on, each game is looked
 up once and what is found is kept on the console. Covers: scans of
 the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam (not for older systems, where it may be a remake), then the
 PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
-of the box; one you chose yourself never is. Wide pictures and logos: SteamGridDB when there is a
+of the box; one you chose yourself never is. Logos of older games: libretro. Wide pictures and logos: SteamGridDB when there is a
 key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam. A
 game without a wide picture gets a background made from its cover; one without a cover gets a
 printed title. One look-up aims to take ten seconds at most; a very slow connection can stretch it. Game titles are sent to those sites to search for them. A site that
@@ -48,7 +51,8 @@ three seconds, the shelf opens flat, because 3D may have been switched off for a
 only for trophies. In the desktop window the figures are made up.
 
 **Descriptions** come with the app, in `src/lib/descriptions.json`: a line and a longer text for well
-known games, found by title, installed or not. To write your own, give a game in `games.json` an
+known games, found by title, installed or not. For any other game a short text is looked up:
+Nintendo's site for Nintendo's systems, then Steam, then Wikipedia (which is named under it). To write your own, give a game in `games.json` an
 `"about"`. A game nobody has written about shows none.
 
 **Media** is the tab for what is not a game. Anything installed whose title ID is not a retail

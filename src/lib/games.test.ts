@@ -153,3 +153,49 @@ describe('games', () => {
     expect(isSettled({ ...now, file: 'data://a.jpg', logo: null, keyed: false }, 'key')).toBe(false)
   })
 })
+
+describe('what was found out online', () => {
+  const name = 'ps5-legend-of-zelda-ocarina-of-time'
+  const facts = { [name]: { system: 'switch2', about: null, story: null } } as const
+
+  it('asks about a package until it is known what is in it', () => {
+    expect(byId(build(), 'PPSA01234').ask).toEqual({ name, system: 'ps5', title: zelda.name })
+    expect(byId(build({}, { facts }), 'PPSA01234').ask).toBeUndefined()
+  })
+
+  it('puts a package under the system its game is from', () => {
+    const game = byId(build({}, { facts }), 'PPSA01234')
+    expect(game).toMatchObject({ system: 'switch2', installed: true, edited: false })
+    expect(game.art).toBe('switch2-legend-of-zelda-ocarina-of-time')
+  })
+
+  it('leaves the last word to the player, also after another change', () => {
+    const guessed = byId(build({}, { facts }), 'PPSA01234')
+    let edits = mergeEdit({}, guessed, { system: 'ps5' })
+    const chosen = byId(build(edits, { facts }), 'PPSA01234')
+    expect(chosen.system).toBe('ps5')
+    edits = mergeEdit(edits, chosen, { hidden: true })
+    expect(byId(build(edits, { facts }), 'PPSA01234').system).toBe('ps5')
+    // Going back to the guess is no change at all.
+    expect(mergeEdit({}, guessed, { system: 'switch2' })).toEqual({})
+  })
+
+  it('never moves a game that the player listed', () => {
+    const games = build({}, { installed: [], listed: [{ name: zelda.name, system: 'ps5' }], facts })
+    expect(games.map((g) => g.system)).toEqual(['ps5'])
+  })
+
+  it('uses a text from the internet only for a game without one of its own', () => {
+    const text = { system: null, about: 'Found.', story: 'Found online.' }
+    const listed: Listed[] = [
+      { name: 'Super Mario 64', system: 'n64' },
+      { name: 'Patapon', system: 'psp' },
+    ]
+    const more = { listed, facts: { 'n64-super-mario-64': text, 'psp-patapon': text } }
+    const games = build({}, { installed: [], ...more })
+    expect(byId(games, 'psp:patapon')).toMatchObject({ about: 'Found.', story: 'Found online.' })
+    expect(byId(games, 'n64:super mario 64').about).toMatch(/Peach/)
+    expect(byId(build({}, { installed: [], listed }), 'n64:super mario 64').ask).toBeUndefined()
+    expect(byId(build({}, { installed: [], listed }), 'psp:patapon').ask).toBeDefined()
+  })
+})

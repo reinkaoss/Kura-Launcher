@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast'
 import { fetchAppIcons } from '@/server/apps'
 import { fetchInstalled } from '@/server/console'
 import { fetchHero, fetchScan } from '@/server/covers'
+import { fetchFacts } from '@/server/facts'
 import { writeEdits, writeSettings } from '@/server/settings'
 import { readShelf, type Shelf } from '@/server/shelf'
 import { STOCK_APPS } from './apps'
@@ -163,7 +164,7 @@ export function useLibrary() {
   const overdue = useOverdue(complete)
   const ready = complete || overdue
 
-  const { installed, icons, edits, found, heroes, outdated } = shelf ?? {}
+  const { installed, icons, edits, found, heroes, facts, outdated } = shelf ?? {}
   const sources = useMemo(
     () => ({
       installed: installed ?? [],
@@ -180,8 +181,9 @@ export function useLibrary() {
       art: findArt,
       found,
       heroes,
+      facts,
     }),
-    [installed, icons, edits, found, heroes, showApps],
+    [installed, icons, edits, found, heroes, facts, showApps],
   )
   const games = useMemo(
     () =>
@@ -229,11 +231,24 @@ export function useLibrary() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
     if (!online || !asked || starting || !found || !outdated) return
+    // First what a game is: that decides which cover to look for.
+    const isUnknown = (g: Game) => g.ask !== undefined && lookUps.mayAsk(`about ${g.ask.name}`)
     const next = games.find(
       (g) =>
-        g.scan && (found[g.art] === undefined || outdated.includes(g.art)) && lookUps.mayAsk(g.art),
+        isUnknown(g) ||
+        (g.scan &&
+          (found[g.art] === undefined || outdated.includes(g.art)) &&
+          lookUps.mayAsk(g.art)),
     )
     if (!next) return
+    if (next.ask && isUnknown(next)) {
+      const { name, system, title } = next.ask
+      lookUps.run(`about ${name}`, async () => {
+        const fact = await fetchFacts({ data: { system, title } })
+        change(client, ({ facts }) => ({ facts: { ...facts, [name]: fact } }))
+      })
+      return
+    }
     const { art: name, system, title } = next
     lookUps.run(name, async () => {
       const file = await fetchScan({ data: { system, title } })

@@ -12,6 +12,7 @@ const server = {
   fetchAppIcons: vi.fn(async () => ({})),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
+  fetchFacts: vi.fn(async () => ({ system: null, about: null, story: null })),
   writeSettings: vi.fn<(ask: { data: Settings }) => Promise<void>>(),
   writeEdits: vi.fn<(ask: { data: Edits }) => Promise<void>>(),
 }
@@ -20,6 +21,7 @@ vi.mock('@/server/shelf', () => server)
 vi.mock('@/server/console', () => server)
 vi.mock('@/server/apps', () => server)
 vi.mock('@/server/covers', () => server)
+vi.mock('@/server/facts', () => server)
 vi.mock('@/server/settings', () => server)
 vi.mock('@/server/start', () => ({
   beginStart: async () => ({ crashed: false }),
@@ -38,6 +40,7 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
   found: { 'ps5-astro': 'data://astro.jpg', 'ps5-zelda': null },
   outdated: [],
   heroes: {},
+  facts: {},
   icons: {},
   ...more,
 })

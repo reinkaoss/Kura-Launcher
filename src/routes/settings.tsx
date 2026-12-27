@@ -37,7 +37,8 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
   {
     key: 'onlineArt',
     title: 'Look for artwork online',
-    description: 'Covers and backgrounds from GitHub, Steam and Nintendo. Never from PlayStation.',
+    description:
+      'Covers, logos and descriptions from GitHub, Steam, Nintendo and Wikipedia. Never from PlayStation.',
   },
   {
     key: 'showCollection',

@@ -215,6 +215,19 @@ describe('covers', () => {
     ])
   })
 
+  it("finds libretro's logo, also through a link to the same one of another region", async () => {
+    web.set('Named_Logos/Mario Kart 64 (USA).png', 'Mario Kart 64 (Europe).png')
+    web.set('Named_Logos/Mario Kart 64 (Europe).png', png)
+    const hero = await fetchHero({ data: { system: 'n64', title: 'Mario Kart 64', key: '' } })
+    expect(hero.logo).toBe('data://covers/n64-mario-kart-64-logo.png')
+  })
+
+  it('follows no link to another folder', async () => {
+    web.set('Named_Logos/Mario Kart 64 (USA).png', '../../../other/x.png')
+    await fetchHero({ data: { system: 'n64', title: 'Mario Kart 64', key: '' } }).catch(() => {})
+    expect(asked.some((url) => url.includes('other'))).toBe(false)
+  })
+
   it('asks nobody from a console until that is switched on, and then everybody', async () => {
     platform = 'ps5'
     files.set('data://covers.json', '{"#sources":"4","ps5-stray":"data://covers/ps5-stray.jpg"}')
