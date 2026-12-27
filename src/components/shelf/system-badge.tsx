@@ -12,18 +12,19 @@ const prints = {
   n64: ['n64-super-mario-64.png', 285, 198, 239, 7, 37, 33],
 } as const
 
-const missing = new Set<string>()
+// A local badge is independent of which game's cover has finished loading.
+const badges = import.meta.glob<string>('../../art/*-badge.png', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+})
 
 export function SystemBadge({ id }: { id: SystemId }) {
-  const [, refresh] = useState(0)
-  const local = `data://logos/${id}.png`
+  const [failed, setFailed] = useState<string[]>([])
+  const local = badges[`../../art/${id}-badge.png`] ?? `data://logos/${id}.png`
   const print = prints[id as keyof typeof prints]
   const fallback = print && `data://covers/${print[0]}`
-  const source = !missing.has(local)
-    ? local
-    : fallback && !missing.has(fallback)
-      ? fallback
-      : undefined
+  const source = [local, fallback].find((uri) => uri && !failed.includes(uri))
   if (!source)
     return (
       <View className="rounded-md bg-white px-3 py-1">
@@ -31,8 +32,7 @@ export function SystemBadge({ id }: { id: SystemId }) {
       </View>
     )
   const fail = () => {
-    missing.add(source)
-    refresh((n) => n + 1)
+    setFailed((previous) => [...previous, source])
   }
   const height = id === 'ps4' || id === 'ps5' ? 36 : 54
   if (source === local || !print)

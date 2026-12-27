@@ -33,7 +33,7 @@ export function LibraryView({
   return (
     <View className="flex-1 px-[96px] pt-3">
       <View className="h-[88px] flex-row items-center gap-5">
-        <SystemBadge id={game.system} />
+        <SystemBadge key={game.cover ?? game.id} id={game.system} />
         <Text numberOfLines={1} className="flex-1 text-2xl font-light text-white">
           {game.title}
         </Text>

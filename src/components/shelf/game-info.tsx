@@ -5,6 +5,13 @@ import { Button } from '@/components/ui/button'
 import type { Game } from '@/lib/games'
 import { Figures } from './figures'
 
+// Local title art works even if the console has never looked up a game online.
+const logos = import.meta.glob<string>('../../art/*-logo.png', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+})
+
 /** The room for a logo. Scale to fit without changing its aspect ratio. */
 const LOGO = { width: 540, height: 146 }
 
@@ -78,6 +85,7 @@ export function GameInfo({
   onPlay,
   onMore,
 }: GameInfoProps) {
+  const logo = logos[`../../art/${game.art}-logo.png`] ?? game.logo
   return (
     <View
       testID="info"
@@ -85,11 +93,7 @@ export function GameInfo({
       // The top bar ends at y=120. A clear column spans y=120…960 around screen centre.
       style={{ height: clearColumn ? 840 : 400 }}
     >
-      {game.logo ? (
-        <Logo key={game.logo} source={game.logo} title={game.title} />
-      ) : (
-        <Title>{game.title}</Title>
-      )}
+      {logo ? <Logo key={logo} source={logo} title={game.title} /> : <Title>{game.title}</Title>}
       {details || (description && game.about) ? (
         <Text
           testID="about"

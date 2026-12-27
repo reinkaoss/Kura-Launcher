@@ -338,7 +338,7 @@ function ShelfPage() {
             height: Math.min(...places.map((place) => place.top)) - 120 - 28,
           }}
         >
-          <SystemBadge id={game.system} />
+          <SystemBadge key={game.cover ?? game.id} id={game.system} />
           <Text numberOfLines={1} className="w-[1000px] text-xl font-normal text-white">
             {game.title}
           </Text>
