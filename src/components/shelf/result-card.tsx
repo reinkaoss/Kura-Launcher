@@ -105,14 +105,7 @@ export const ResultCard = memo(function ResultCard({
       {({ focused }) => (
         <>
           <View className="justify-end" style={{ height: tall ? HEIGHT : WIDTH }}>
-            <View
-              className="overflow-hidden rounded-md bg-ps-surface"
-              style={
-                focused
-                  ? { ...size, outlineWidth: 4, outlineColor: '#ffffff', outlineOffset: 4 }
-                  : size
-              }
-            >
+            <View className="overflow-hidden rounded-md bg-ps-surface" style={size}>
               {game.cover && !broken.has(game.cover) ? (
                 <Image
                   key={game.cover}
@@ -128,6 +121,7 @@ export const ResultCard = memo(function ResultCard({
                 <Printed game={game} />
               )}
             </View>
+            {focused ? <SelectionMark /> : null}
           </View>
           <View style={{ height: TEXT }}>
             <Text numberOfLines={1} className="text-sm font-normal text-ps-text">
@@ -142,3 +136,12 @@ export const ResultCard = memo(function ResultCard({
     </Pressable>
   )
 })
+
+export function SelectionMark() {
+  return (
+    <View
+      className="absolute bottom-[-9px] left-0 right-0 h-[6px] rounded-full"
+      style={{ backgroundColor: '#65d5ff' }}
+    />
+  )
+}

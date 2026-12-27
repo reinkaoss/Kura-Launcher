@@ -4,7 +4,7 @@ import type { Game } from '@/lib/games'
 import { isTile, system } from '@/lib/systems'
 import { Figures } from './figures'
 import { dimensions, type Layout, windowStart } from './layout'
-import { Printed } from './result-card'
+import { Printed, SelectionMark } from './result-card'
 
 const broken = new Set<string>()
 export function Cover({
@@ -21,28 +21,24 @@ export function Cover({
   const [, redraw] = useState(0)
   const source = game.cover
   return (
-    <View
-      className="overflow-hidden rounded-lg bg-ps-surface"
-      style={{
-        width,
-        height,
-        ...(active ? { outlineWidth: 4, outlineOffset: 5, outlineColor: '#ffffff' } : {}),
-      }}
-    >
-      {source && !broken.has(source) ? (
-        <Image
-          key={source}
-          source={source}
-          style={{ width, height }}
-          resizeMode={isTile(game.system) ? 'contain' : 'cover'}
-          onError={() => {
-            broken.add(source)
-            redraw((n) => n + 1)
-          }}
-        />
-      ) : (
-        <Printed game={game} />
-      )}
+    <View style={{ width, height }}>
+      <View className="overflow-hidden rounded-lg bg-ps-surface" style={{ width, height }}>
+        {source && !broken.has(source) ? (
+          <Image
+            key={source}
+            source={source}
+            style={{ width, height }}
+            resizeMode={isTile(game.system) ? 'contain' : 'cover'}
+            onError={() => {
+              broken.add(source)
+              redraw((n) => n + 1)
+            }}
+          />
+        ) : (
+          <Printed game={game} />
+        )}
+      </View>
+      {active ? <SelectionMark /> : null}
     </View>
   )
 }
