@@ -9,7 +9,7 @@ import { useLayout } from './layout-store'
 
 const switches = [
   ['clock', 'Clock', 'Show the time beside your avatar.'],
-  ['label', 'Case label', 'Show the system and title beside the selected case.'],
+  ['label', 'Case label', 'Show the system and title above the selected case.'],
   ['description', 'Description', 'Show a line about the game below its logo.'],
   ['stats', 'Game stats', 'Show play time, trophies and last played on the home screen.'],
   ['hints', 'Button hints', 'Show shortcuts at the bottom of the home screen.'],

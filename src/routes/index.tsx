@@ -126,8 +126,9 @@ function ShelfPage() {
     [onShelf, asSystem, game?.id, preview],
   )
   // Both renderers share the same case dimensions. Leave a gap before the info at x=1184.
-  const clearColumn =
-    !browsing && flatPlaces(shown, index, false).every(({ left, width }) => left + width <= 1140)
+  const places = browsing ? [] : flatPlaces(shown, index, false)
+  const selectedCase = places[0]
+  const clearColumn = places.every(({ left, width }) => left + width <= 1140)
   const cases = useMemo(() => shown.map(toShelf), [shown])
   useEffect(() => {
     if (!drawing) return
@@ -325,6 +326,27 @@ function ShelfPage() {
       ) : plain ? (
         <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
+      {look.label && selectedCase && game && mode !== 'panel' ? (
+        <View
+          testID="case-label"
+          className="absolute w-[1000px] items-start justify-end gap-2"
+          style={{
+            left: selectedCase.left,
+            top: 120,
+            // Leave room for a taller neighbour when the selected box is landscape.
+            height: Math.min(...places.map((place) => place.top)) - 120 - 28,
+          }}
+        >
+          <View className="rounded-md bg-white px-3 py-1">
+            <Text className="text-sm font-bold text-ps-on-selection">
+              {system(game.system).short}
+            </Text>
+          </View>
+          <Text numberOfLines={1} className="w-[1000px] text-xl font-normal text-white">
+            {game.title}
+          </Text>
+        </View>
+      ) : null}
       <TopBar
         clock={look.clock}
         shelves={shelves}
@@ -351,18 +373,6 @@ function ShelfPage() {
             onPlay={() => void play(game)}
             onMore={() => idle && setMode('panel')}
           />
-        ) : null}
-        {look.label && !browsing && game && mode !== 'panel' ? (
-          <View className="absolute left-[548px] top-[350px] h-[64px] w-[602px] flex-row items-center gap-4">
-            <View className="rounded-md bg-white px-3 py-1">
-              <Text className="text-sm font-bold text-ps-on-selection">
-                {system(game.system).short}
-              </Text>
-            </View>
-            <Text numberOfLines={1} className="flex-1 text-xl font-normal text-white">
-              {game.title}
-            </Text>
-          </View>
         ) : null}
         {game ? null : (
           <Text testID="empty" className="px-[96px] pt-[160px] text-2xl font-light text-ps-text">
