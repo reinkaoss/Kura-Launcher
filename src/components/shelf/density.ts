@@ -61,3 +61,26 @@ export function gridCell(
     down: sparse ? 0 : gallery ? 28 : 36,
   }
 }
+
+// One pass for both neighbouring boxes and the text. Leave the center of
+// single-game artwork clear. Strong still shades everything past the case.
+export function shelfShade(dimming: Dimming, busy: boolean, titled: boolean, caseEdge: number) {
+  const left = dimming === 'Strong' ? caseEdge : busy ? 760 : 920
+  const opacity = busy
+    ? { Light: 'ba', Standard: 'dc', Strong: 'ef' }
+    : titled
+      ? { Light: '83', Standard: 'b5', Strong: 'dc' }
+      : { Light: '30', Standard: '60', Strong: '99' }
+  return {
+    left,
+    backgroundGradient: {
+      angle: 90,
+      stops: [
+        { offset: 0, color: '#060c1800' },
+        ...(dimming === 'Strong' ? [{ offset: 0.05, color: '#060c1866' }] : []),
+        { offset: (1200 - left) / (1920 - left), color: `#060c18${opacity[dimming]}` },
+        { offset: 1, color: `#060c18${opacity[dimming]}` },
+      ],
+    },
+  }
+}

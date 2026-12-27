@@ -13,7 +13,7 @@ import type { HintItem } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Controls } from '@/components/shelf/controls'
-import { caseScale, resizeCase } from '@/components/shelf/density'
+import { caseScale, resizeCase, shelfShade } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
 import { FocusMark } from '@/components/shelf/focus-mark'
@@ -88,7 +88,6 @@ function useShelfTransition(id: string | undefined, reduced: boolean) {
       setShown(undefined)
       return
     }
-    stage.do('motion', { reduced })
     if (reduced) {
       setShown(id)
       return
@@ -96,16 +95,20 @@ function useShelfTransition(id: string | undefined, reduced: boolean) {
     // A quick A → B → A must still wait for A's picture again.
     setShown(undefined)
     let reveal: ReturnType<typeof setTimeout> | undefined
+    let settling = false
     const settle = setTimeout(() => {
+      settling = true
       stage.do('motion', { reduced: true })
       reveal = setTimeout(() => {
+        settling = false
         stage.do('motion', { reduced: false })
         setShown(id)
-      }, 50)
-    }, 180)
+      }, 34)
+    }, 120)
     return () => {
       clearTimeout(settle)
       clearTimeout(reveal)
+      if (settling) stage.do('motion', { reduced: false })
     }
   }, [id, reduced])
   return !!id && !reduced && shown !== id
@@ -238,13 +241,18 @@ function ShelfPage() {
     () =>
       shown.map((g) => {
         const item = toShelf(g, logos)
-        return { ...item, case: resizeCase(item.case, density) }
+        // Keep the original title metadata for Details, but skip the renderer's
+        // wide blur on the shelf. The reading column supplies contrast instead.
+        return { ...item, titled: false, case: resizeCase(item.case, density) }
       }),
     [shown, logos, density],
   )
   useEffect(() => {
     stage.light = settings.lightBar
   }, [settings.lightBar])
+  useEffect(() => {
+    if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
+  }, [drawing, settings.reducedMotion])
   const changing = useShelfTransition(drawing ? game?.id : undefined, settings.reducedMotion)
   // Before the games: a new list keeps a case held only if one still is.
   useEffect(() => {
@@ -515,53 +523,26 @@ function ShelfPage() {
       ) : plain || beside ? (
         <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
-      {!browsing && idle && selectedCase && preferences.dimming !== 'Light' ? (
-        <View
-          testID="shelf-shade"
-          className="absolute bottom-0 right-0 top-0"
-          style={{
-            left: selectedCase.left + selectedCase.width,
-            backgroundGradient: {
-              angle: 90,
-              stops: [
-                { offset: 0, color: '#04091400' },
-                {
-                  offset: 0.04,
-                  color: preferences.dimming === 'Strong' ? '#04091485' : '#04091438',
-                },
-                { offset: 1, color: preferences.dimming === 'Strong' ? '#04091499' : '#04091444' },
-              ],
-            },
-          }}
-        />
-      ) : null}
       {!browsing && (idle || mode === 'launching') ? (
         <>
-          {/* Fade neighbouring cases into the artwork before the reading column. */}
           <View
             testID="info-shade"
-            className="absolute bottom-0 right-0 top-0 w-[1120px]"
-            style={{
-              backgroundGradient: {
-                angle: 90,
-                stops: [
-                  { offset: 0, color: '#060c1800' },
-                  { offset: 0.34, color: busyColumn ? '#060c18df' : '#060c183b' },
-                  { offset: 1, color: busyColumn ? '#060c18ed' : '#060c1848' },
-                ],
-              },
-            }}
+            className="absolute bottom-0 right-0 top-0"
+            style={shelfShade(
+              preferences.dimming,
+              busyColumn,
+              Boolean(game?.titled),
+              selectedCase ? selectedCase.left + selectedCase.width : 0,
+            )}
           />
           <View
-            className="absolute left-0 right-0 top-0 h-[520px]"
+            className="absolute left-0 right-0 top-0 h-[244px]"
             style={{
               backgroundGradient: {
                 angle: 180,
                 stops: [
                   { offset: 0, color: '#050a16ed' },
-                  { offset: 0.22, color: '#050a16c0' },
-                  { offset: 0.5, color: '#050a164c' },
-                  { offset: 0.84, color: '#050a162e' },
+                  { offset: 0.42, color: '#050a16ba' },
                   { offset: 1, color: '#050a1600' },
                 ],
               },
