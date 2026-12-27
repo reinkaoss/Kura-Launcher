@@ -143,7 +143,7 @@ export function TopBar({
         onPress={onProfile}
         className="h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:ring-[3px] focus:ring-ps-focus"
       >
-        <Avatar profile={profile} size={52} online />
+        <Avatar profile={profile} size={52} />
       </Pressable>
       {clock ? (
         <Text className="ml-3 text-xl font-light text-white">{formatClock(now)}</Text>

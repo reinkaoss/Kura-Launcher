@@ -17,7 +17,7 @@ import { Details } from '@/components/shelf/details'
 import { FlatShelf } from '@/components/shelf/flat-shelf'
 import { GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
-import { lastPlace, setLastPlace, useHistory } from '@/components/shelf/home'
+import { lastPlace, setLastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
 import { Idle, useInactivity } from '@/components/shelf/idle'
 import {
   cycleView,
@@ -35,7 +35,7 @@ import { StageView } from '@/components/shelf/stage-view'
 import { TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
-import { useHero, useLibrary, useSettings } from '@/lib/library'
+import { useHero, useSettings } from '@/lib/library'
 import { startIsOver, useSafeStart } from '@/lib/safe-start'
 import { stage, toShelf } from '@/lib/stage'
 import { isTile, type SystemId, system } from '@/lib/systems'
@@ -52,7 +52,7 @@ function ShelfPage() {
   const router = useRouter()
   const { platform, titleId } = useAppInfo()
   const { ready: settingsReady } = useSettings()
-  const { games, ready, from, settings, update, edit, preview } = useLibrary()
+  const { games, ready, from, settings, update, edit, preview } = useLocalLibrary()
   const [place, setPlace] = useState(lastPlace)
   const [mode, setMode] = useState<Mode>('shelf')
   const [asSystem, setAsSystem] = useState<SystemId | null>(null)
@@ -80,7 +80,7 @@ function ShelfPage() {
   const found = onShelf.findIndex((g) => g.id === wanted?.game)
   const index = found >= 0 ? found : Math.max(0, Math.min(at.current, onShelf.length - 1))
   const game = onShelf[index]
-  useHero(game, settings.steamGridDbKey)
+  useHero(platform === 'ps5' ? undefined : game, settings.steamGridDbKey)
   useEffect(() => {
     at.current = index
   }, [index])
@@ -173,9 +173,8 @@ function ShelfPage() {
   }
 
   const onConsole = platform === 'ps5'
-  // The preview has no console to ask, so no game there counts as missing. What
-  // comes with the console is the same in both.
-  const canPlay = (g: Game) => settings.launching && (g.installed || (!onConsole && !g.stock))
+  // The desktop preview has no console to check for installed games.
+  const canPlay = (g: Game) => settings.launching && (g.installed || !onConsole)
 
   const play = async (g: Game) => {
     if (mode === 'launching') return
@@ -184,11 +183,7 @@ function ShelfPage() {
       return
     }
     if (!canPlay(g)) {
-      toast(
-        g.stock
-          ? `${g.title} opens from the PlayStation home screen.`
-          : `${g.title} is not installed on this console.`,
-      )
+      toast(`${g.title} is not installed on this console.`)
       return
     }
     if (!onConsole) {
@@ -332,8 +327,7 @@ function ShelfPage() {
             description={look.description}
             game={game}
             details={[
-              game.stock ? 'PlayStation app' : '',
-              game.stock || game.installed || !onConsole ? '' : 'Not installed',
+              game.installed || !onConsole ? '' : 'Not installed',
               game.hidden ? 'Hidden' : '',
             ]
               .filter(Boolean)
@@ -457,7 +451,6 @@ function ShelfPage() {
             toast(pinned ? 'Unpinned from the front.' : 'Pinned to the front of your tabs.')
           }}
           canPlay={canPlay(game)}
-          coverKey={settings.steamGridDbKey}
           returnFocusTo={shelfRef}
           onClose={() => setMode('shelf')}
           onPlay={() => {

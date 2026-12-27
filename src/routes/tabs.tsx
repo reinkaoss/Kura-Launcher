@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, usePadButton, View } from '@prosperokit/re
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
-import { createCollection, lastPlace, useHistory } from '@/components/shelf/home'
+import { createCollection, lastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
 import {
   cycleSort,
   cycleView,
@@ -24,12 +24,11 @@ import { Cover } from '@/components/shelf/library-view'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'
-import { useLibrary } from '@/lib/library'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
 function TabsPage() {
-  const { games, settings, update } = useLibrary()
+  const { games, settings, update } = useLocalLibrary()
   const history = useHistory(games)
   const { preferences, save } = useLayout()
   const names = tabNames(settings.tabNames, preferences)

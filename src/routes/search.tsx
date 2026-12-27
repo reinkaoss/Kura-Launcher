@@ -14,12 +14,11 @@ import { colors } from '@prosperokit/ui/theme'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { X } from 'lucide'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { setLastPlace } from '@/components/shelf/home'
+import { setLastPlace, useLocalLibrary } from '@/components/shelf/home'
 import { cardHeight, type GridFocus, ResultCard } from '@/components/shelf/result-card'
 import { lens, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game, ShelfId } from '@/lib/games'
-import { useLibrary } from '@/lib/library'
 import { searchGames } from '@/lib/search'
 import { isTile, SYSTEM_IDS } from '@/lib/systems'
 import { cn } from '@/lib/utils'
@@ -102,7 +101,7 @@ function Notice({ title, advice }: { title: string; advice?: string }) {
 
 function SearchPage() {
   const router = useRouter()
-  const { games, ready, settings } = useLibrary()
+  const { games, ready, settings } = useLocalLibrary()
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<ShelfId>('all')
   const field = useRef<NativeHandle>(null)

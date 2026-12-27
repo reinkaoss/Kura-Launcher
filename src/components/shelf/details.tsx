@@ -61,13 +61,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const platform = useAppInfo().platform
   const facts = [
     system(game.system).name,
-    game.stock
-      ? 'System app'
-      : game.installed
-        ? 'Installed'
-        : platform === 'ps5'
-          ? 'Not installed'
-          : 'Preview',
+    game.installed ? 'Installed' : platform === 'ps5' ? 'Not installed' : 'Preview',
     sample ? 'Sample stats' : '',
   ].filter(Boolean)
   return (

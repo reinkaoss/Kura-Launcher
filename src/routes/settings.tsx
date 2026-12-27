@@ -7,7 +7,6 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
 import { Switch } from '@/components/ui/switch'
-import { toast } from '@/components/ui/toast'
 import { useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 
@@ -42,11 +41,6 @@ const TOGGLES: { key: NonNullable<Toggle>; title: string; description: string }[
     description: 'The rest of your collection, from games.json',
   },
   {
-    key: 'showApps',
-    title: 'Show PlayStation apps',
-    description: 'The Store, Game Library, Settings and the rest, after your games',
-  },
-  {
     key: 'showHidden',
     title: 'Show hidden games',
     description: 'To put one back, press Options on it',
@@ -63,22 +57,6 @@ function SettingsPage() {
     queryFn: () => native.custom.shelf.stats(),
     staleTime: 0,
   }).data
-
-  const askKey = async () => {
-    try {
-      const key = await native.ime.open({
-        title: 'SteamGridDB key (leave empty to remove it)',
-        maxLength: 100,
-      })
-      if (key !== null) update({ steamGridDbKey: key.trim() })
-    } catch (e) {
-      toast({
-        title: 'No keyboard',
-        description: e instanceof Error ? e.message : String(e),
-        variant: 'destructive',
-      })
-    }
-  }
 
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
@@ -110,17 +88,6 @@ function SettingsPage() {
             description:
               'Rename, reorder or hide tabs and choose how each one displays your games.',
             onPress: () => router.navigate({ to: '/tabs' }),
-          },
-          {
-            key: 'cover-key',
-            title: 'SteamGridDB key',
-            description: 'Your own key, to search for covers. It stays on this console.',
-            onPress: askKey,
-            trailing: ({ focused }) => (
-              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
-                {settings.steamGridDbKey ? 'Saved' : 'Not set'}
-              </Text>
-            ),
           },
         ]}
         footer={

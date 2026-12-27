@@ -17,18 +17,14 @@ interface AvatarProps {
   profile: Profile
   /** Across, in pixels. */
   size: number
-  /** Adds the green dot. */
-  online?: boolean
 }
 
 /** Someone's picture in a circle, or the first letter of their name. */
-export function Avatar({ profile, size, online }: AvatarProps) {
+export function Avatar({ profile, size }: AvatarProps) {
   const [, again] = useState(0)
   const picture = profile.avatar && !broken.has(profile.avatar) ? profile.avatar : undefined
   const [letter = ''] = profile.name.trim()
   const circle = { width: size, height: size, borderRadius: size / 2 }
-  const dot = Math.round(size * 0.24)
-  const ring = Math.max(2, Math.round(size * 0.05))
   return (
     <View testID="avatar" style={{ width: size, height: size }}>
       {picture ? (
@@ -57,16 +53,6 @@ export function Avatar({ profile, size, online }: AvatarProps) {
           </Text>
         </View>
       )}
-      {online ? (
-        // The ring is the colour of the screen, so the dot looks cut out of the picture.
-        <View
-          testID="avatar-online"
-          className="absolute items-center justify-center rounded-full bg-ps-bg"
-          style={{ right: -ring, bottom: -ring, width: dot + 2 * ring, height: dot + 2 * ring }}
-        >
-          <View className="rounded-full bg-ps-success" style={{ width: dot, height: dot }} />
-        </View>
-      ) : null}
     </View>
   )
 }

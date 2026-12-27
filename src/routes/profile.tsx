@@ -45,10 +45,10 @@ function ProfilePage() {
 
   return (
     <View className="flex-1 gap-8 px-[96px] py-[56px]">
-      <Text className="px-6 text-3xl font-light text-ps-text">Profile</Text>
+      <Text className="px-6 text-3xl font-light text-ps-text">Local profile</Text>
       <ScrollView className="flex-1" contentContainerStyle={{ gap: 40, paddingBottom: 24 }}>
         <View className="flex-row items-center gap-10 px-6 pt-2">
-          <Avatar profile={profile} size={192} online />
+          <Avatar profile={profile} size={192} />
           <View className="flex-1 gap-2">
             <Text
               testID="profile-name"

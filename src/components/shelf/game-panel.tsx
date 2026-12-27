@@ -1,7 +1,6 @@
 import * as native from '@prosperokit/native/client'
 import { FocusScope, type NativeHandle, ScrollView, Text, View } from '@prosperokit/react'
 import { Hint, Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import { useQuery } from '@tanstack/react-query'
 import {
   Eye,
   EyeOff,
@@ -20,8 +19,6 @@ import { MenuRow, MenuSeparator } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
-import { type CoverChoice, saveCover, searchCovers } from '@/server/covers'
-import { CoverGrid } from './cover-grid'
 import { createCollection } from './home'
 import { toggleMember } from './layout'
 import { useLayout } from './layout-store'
@@ -35,7 +32,6 @@ interface GamePanelProps {
   pinned: boolean
   onDetails: () => void
   onPin: () => void
-  coverKey: string
   returnFocusTo: RefObject<NativeHandle | null>
   onClose: () => void
   onPlay: () => void
@@ -79,9 +75,7 @@ export function GamePanel(props: GamePanelProps) {
                 ? 'Which system is this game from?'
                 : page === 'cover'
                   ? 'Choose a cover'
-                  : game.stock
-                    ? 'PlayStation app'
-                    : system(game.system).name}
+                  : system(game.system).name}
           </Text>
           <Text numberOfLines={1} className="text-2xl font-light text-ps-text">
             {game.title}
@@ -240,47 +234,7 @@ function Systems({ game, onEdit, onPreview, onDone }: GamePanelProps & { onDone:
   )
 }
 
-function Covers({ game, coverKey, onEdit, onDone }: GamePanelProps & { onDone: () => void }) {
-  const search = useQuery({
-    queryKey: ['covers', game.system, game.title, coverKey !== ''],
-    queryFn: () =>
-      searchCovers({ data: { system: game.system, title: game.title, key: coverKey } }),
-  })
-  const [saving, setSaving] = useState<string>()
-  // A cover that is still loading when the page is left is dropped: the shelf has moved on.
-  const here = useRef(true)
-  useEffect(() => {
-    here.current = true
-    return () => {
-      here.current = false
-    }
-  }, [])
-
-  const choose = async (choice: CoverChoice) => {
-    if (saving) return
-    setSaving(choice.url)
-    try {
-      const cover = await saveCover({ data: { id: game.id, url: choice.url } })
-      if (!here.current) return
-      onEdit({ cover })
-      onDone()
-    } catch (e) {
-      if (!here.current) return
-      setSaving(undefined)
-      toast({ title: 'Cover not saved', description: message(e), variant: 'destructive' })
-    }
-  }
-
-  const note = search.isPending
-    ? 'Looking for covers…'
-    : search.error
-      ? `Covers could not be loaded. ${message(search.error)}`
-      : coverKey
-        ? search.data.length
-          ? undefined
-          : 'No covers found. Renaming the game to its full title often helps.'
-        : 'Add your SteamGridDB key in Settings to see more covers.'
-
+function Covers({ onEdit, onDone }: GamePanelProps & { onDone: () => void }) {
   return (
     <ScrollView className="flex-1" contentContainerStyle={{ gap: 16, paddingBottom: 24 }}>
       <View>
@@ -292,7 +246,7 @@ function Covers({ game, coverKey, onEdit, onDone }: GamePanelProps & { onDone: (
             onDone()
           }}
         >
-          Automatic
+          Use library artwork
         </MenuRow>
         <MenuRow
           testID="cover-plain"
@@ -304,8 +258,6 @@ function Covers({ game, coverKey, onEdit, onDone }: GamePanelProps & { onDone: (
           Title only, no picture
         </MenuRow>
       </View>
-      {note ? <Text className="px-5 text-base text-ps-text-muted">{note}</Text> : null}
-      <CoverGrid choices={search.data ?? []} saving={saving} onChoose={choose} />
     </ScrollView>
   )
 }
