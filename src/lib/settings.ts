@@ -5,6 +5,11 @@ export const settingsSchema = z.object({
   cases3d: z.boolean().catch(true),
   /** Off: the shelf only shows games, and nothing is sent to the payload loader. */
   launching: z.boolean().catch(true),
+  /**
+   * Off: the console looks nothing up online. Artwork found before stays. The desktop
+   * preview always does, see `src/server/gate.ts`.
+   */
+  onlineArt: z.boolean().catch(false),
   reducedMotion: z.boolean().catch(false),
   /** Colours the controller's light bar after the game in focus. */
   lightBar: z.boolean().catch(true),

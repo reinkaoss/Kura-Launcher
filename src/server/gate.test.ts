@@ -3,12 +3,16 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let platform = 'ps5'
+let settings: string | undefined
 const done = vi.fn(async (_: unknown) => ({ status: 200 }))
 vi.mock('@prosperokit/native/server', () => ({
   fs: {
     exists: done,
     stat: done,
-    readFile: done,
+    readFile: async () => {
+      if (settings === undefined) throw new Error('no such file')
+      return settings
+    },
     writeFile: done,
     mkdir: done,
     remove: done,
@@ -23,6 +27,7 @@ const { fs, http } = await import('./gate')
 beforeEach(() => {
   done.mockClear()
   platform = 'ps5'
+  settings = '{"onlineArt":true}'
 })
 
 describe('files', () => {
@@ -79,6 +84,29 @@ describe('requests', () => {
   ] as const)('may not: %s %s', async (method, url) => {
     await expect(http.request({ method, url })).rejects.toThrow('gate')
     expect(done).not.toHaveBeenCalled()
+  })
+})
+
+describe('the internet', () => {
+  const url = 'https://store.steampowered.com/x'
+
+  it.each([undefined, '{}', '{"onlineArt":false}', '{"onlineArt":"yes"}', '{"onlineArt":tr'])(
+    'is not asked from a console with these settings: %s',
+    async (text) => {
+      settings = text
+      await expect(http.request({ url })).rejects.toThrow('gate')
+      expect(done).not.toHaveBeenCalled()
+      // The console itself still is.
+      await http.request({ url: 'http://127.0.0.1:8080/version' })
+      expect(done).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('is always asked by the desktop preview', async () => {
+    settings = undefined
+    platform = 'host'
+    await http.request({ url })
+    expect(done).toHaveBeenCalledTimes(1)
   })
 })
 

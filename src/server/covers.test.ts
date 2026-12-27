@@ -215,8 +215,28 @@ describe('covers', () => {
     ])
   })
 
+  it('asks nobody from a console until that is switched on, and then everybody', async () => {
+    platform = 'ps5'
+    files.set('data://covers.json', '{"#sources":"4","ps5-stray":"data://covers/ps5-stray.jpg"}')
+    web.set('term=Hades', '{"items":[{"id":7,"name":"Hades"}]}')
+    web.set('apps/7/', jpg)
+    const data = { system: 'ps5', title: 'Hades', key: '' } as const
+    for (const look of [fetchScan, fetchHero, searchCovers]) {
+      await expect(look({ data })).rejects.toThrow('off in Settings')
+    }
+    const chosen = { data: { id: 'PPSA01234', url: 'https://x.com/a.png' } }
+    await expect(saveCover(chosen)).rejects.toThrow('off in Settings')
+    expect(asked).toEqual([])
+    // What was found before is still there.
+    expect(await fetchScan({ data: { system: 'ps5', title: 'Stray' } })).toContain('stray')
+
+    files.set('data://settings.json', '{"onlineArt":true}')
+    expect(await fetchScan({ data })).toBe('data://covers/ps5-hades.jpg')
+  })
+
   it("asks nothing of PlayStation's own sites from a console", async () => {
     platform = 'ps5'
+    files.set('data://settings.json', '{"onlineArt":true}')
     playStation('Astro Bot', product('Astro Bot', 'PS5', 'astro'))
     web.set('term=Astro Bot', '{"items":[{"id":7,"name":"Astro Bot"}]}')
     web.set('apps/7/library_hero.jpg', jpg)

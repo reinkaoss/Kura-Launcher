@@ -27,7 +27,10 @@ system's box, and still starts with ✕. _Undo my changes_ puts back what was de
   newer (port 10101). Without it the shelf shows the list from last time, and `games.json`.
 - To start games: a payload loader (port 9021), or websrv (port 8080).
 
-**Artwork** is looked up once per game and kept on the console. Covers: scans of
+**Artwork** is looked up online only when you switch that on: Settings → _Look for artwork online_,
+off on a console until then (the desktop preview always looks). While it is off nothing on the
+internet is asked for anything, and artwork found before stays. While it is on, each game is looked
+up once and what is found is kept on the console. Covers: scans of
 the printed boxes (PS5, PS4, Switch and Switch 2), then libretro's box scans, then Steam (not for older systems, where it may be a remake), then the
 PlayStation Store or Nintendo's site. A digital cover found earlier is replaced when there is a scan
 of the box; one you chose yourself never is. Wide pictures and logos: SteamGridDB when there is a
@@ -43,6 +46,10 @@ three seconds, the shelf opens flat, because 3D may have been switched off for a
 
 **Play time, last played and trophies** come from the console's own files through websrv. PS5 games
 only for trophies. In the desktop window the figures are made up.
+
+**Descriptions** come with the app, in `src/lib/descriptions.json`: a line and a longer text for well
+known games, found by title, installed or not. To write your own, give a game in `games.json` an
+`"about"`. A game nobody has written about shows none.
 
 **Media** is the tab for what is not a game. Anything installed whose title ID is not a retail
 game's (`PPSA…`, `CUSA…` and the like) goes there as a square tile with its own icon: homebrew,

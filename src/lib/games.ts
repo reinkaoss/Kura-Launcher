@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { describeGame } from './descriptions'
 import type { Heroes } from './heroes'
 import { isTile, SYSTEM_IDS, type SystemId } from './systems'
 import { artName, compareTitles, displayTitle, titleKey } from './titles'
@@ -73,7 +74,10 @@ export interface Game {
   /** Title ID when installed, otherwise `system:title`. */
   id: string
   title: string
+  /** One line about it, empty when there is none. */
   about: string
+  /** Two or three sentences about it; the line above when there is no more to say. */
+  story: string
   system: SystemId
   cover?: string
   /** The wide picture behind the cases while this game is in focus. */
@@ -143,11 +147,15 @@ export function buildGames({
       : tile
         ? (icon ?? bundled)
         : (bundled ?? found[file] ?? icon)
+    // Also under its own name: a game that was renamed keeps its text.
+    const own = (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about
+    const known = tile ? undefined : (describeGame(title) ?? describeGame(name))
+    const about = own ?? known?.about ?? ''
     return {
       id,
       title,
-      // Also under its own name: a game that was renamed keeps its line.
-      about: (list.get(key(system, title)) ?? list.get(key(detected, name)))?.about ?? '',
+      about,
+      story: own ?? known?.story ?? about,
       system,
       cover: cover ?? auto,
       hero: art(`${file}-hero`) ?? heroes[file]?.file ?? undefined,

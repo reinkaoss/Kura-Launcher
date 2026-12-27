@@ -1,4 +1,5 @@
 import * as native from '@prosperokit/native/server'
+import { settingsSchema } from '../lib/settings'
 
 /**
  * The only way to files and the network. This app is a guest on a console that others
@@ -40,15 +41,32 @@ export async function mayAskSony(): Promise<boolean> {
   return (await native.system.info()).platform !== 'ps5'
 }
 
-function harmless({ url, method = 'GET' }: HttpRequest): boolean {
-  if (WEBSITE.test(url)) return method === 'GET'
+/**
+ * Whether anything on the internet may be asked. From a console only while that is
+ * switched on in Settings: the saved file decides, and without a good one the answer is no.
+ */
+export async function mayGoOnline(): Promise<boolean> {
+  if ((await native.system.info()).platform !== 'ps5') return true
+  try {
+    const text = await native.fs.readFile({ path: 'data://settings.json', encoding: 'utf8' })
+    return settingsSchema.parse(JSON.parse(text)).onlineArt
+  } catch {
+    return false
+  }
+}
+
+async function isAllowed({ url, method = 'GET' }: HttpRequest): Promise<boolean> {
+  if (WEBSITE.test(url)) {
+    if (method !== 'GET' || (SONY.test(url) && !(await mayAskSony()))) return false
+    return mayGoOnline()
+  }
   if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
   return QUESTIONS.some(([m, u]) => m === method && u.test(url))
 }
 
 export const http = {
   request: async (args: HttpRequest) => {
-    if (!harmless(args) || (SONY.test(args.url) && !(await mayAskSony())))
+    if (!(await isAllowed(args)))
       throw new Error(`gate: ${args.method ?? 'GET'} ${args.url} is not allowed`)
     return native.http.request(args)
   },

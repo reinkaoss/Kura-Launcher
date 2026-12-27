@@ -62,6 +62,13 @@ function notSaved(error: Error) {
   toast({ title: 'Not saved', description: error.message, variant: 'destructive' })
 }
 
+/** Whether artwork may be looked for: on a console only while it is switched on. */
+function useOnline(): boolean {
+  const { platform } = useAppInfo()
+  const { data } = useQuery(SHELF)
+  return platform !== 'ps5' || data?.settings.onlineArt === true
+}
+
 export function useSettings() {
   const client = useQueryClient()
   const { data, isFetched } = useQuery(SHELF)
@@ -80,6 +87,16 @@ export function useSettings() {
           (e: Error) => e,
         )
         if (error) return notSaved(error)
+      }
+      // The server goes by the file, so look-ups may start only once it says so.
+      if (patch.onlineArt) {
+        const { settings } = await saved(client)
+        const done = await mutateAsync({ ...settings, ...patch }).then(
+          () => true,
+          () => false,
+        )
+        if (done) change(client, (old) => ({ settings: { ...old.settings, ...patch } }))
+        return
       }
       change(client, ({ settings, heroes }) => ({
         settings: { ...settings, ...patch },
@@ -206,11 +223,12 @@ export function useLibrary() {
     [sources],
   )
 
+  const online = useOnline()
   const starting = useStarting()
   const { lookUps, ended } = useLookUps(client, 'covers')
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
-    if (!asked || starting || !found || !outdated) return
+    if (!online || !asked || starting || !found || !outdated) return
     const next = games.find(
       (g) =>
         g.scan && (found[g.art] === undefined || outdated.includes(g.art)) && lookUps.mayAsk(g.art),
@@ -224,7 +242,7 @@ export function useLibrary() {
         outdated: old.outdated.filter((n) => n !== name),
       }))
     })
-  }, [asked, starting, games, found, outdated, client, lookUps, ended])
+  }, [online, asked, starting, games, found, outdated, client, lookUps, ended])
 
   return { games, ready, from, settings, update, edit, preview }
 }
@@ -235,13 +253,15 @@ const SETTLE_MS = 250
 /** Looks for the wide picture of the game in focus, unless that was done before. */
 export function useHero(game: Game | undefined, key: string) {
   const client = useQueryClient()
+  const online = useOnline()
   const starting = useStarting()
   const { lookUps, ended } = useLookUps(client, 'heroes')
   const { art, system, title } = game ?? {}
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
   useEffect(() => {
     // Nobody has key art of a settings screen.
-    if (!art || !system || isTile(system) || !title || starting || !lookUps.mayAsk(art)) return
+    if (!art || !system || isTile(system) || !title) return
+    if (!online || starting || !lookUps.mayAsk(art)) return
     const known = client.getQueryData(SHELF.queryKey)?.heroes[art]
     if (known && isSettled(known, key)) return
     const timer = setTimeout(() => {
@@ -251,5 +271,5 @@ export function useHero(game: Game | undefined, key: string) {
       })
     }, SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [client, art, system, title, key, starting, lookUps, ended])
+  }, [client, art, system, title, key, online, starting, lookUps, ended])
 }

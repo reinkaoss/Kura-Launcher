@@ -5,7 +5,7 @@ import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
 import { archiveTitle, artName, gameKey, sameGame, withoutEdition } from '../lib/titles'
 import boxIndex from './box-scans.json?raw'
 import { inTurn, readCache, writeJson } from './files'
-import { fs, http, mayAskSony } from './gate'
+import { fs, http, mayAskSony, mayGoOnline } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 const FOLDER = 'data://covers'
@@ -95,6 +95,14 @@ async function firstOf<T>(looks: Look<T>[]) {
     if (found === undefined) unanswered++
   }
   return { found: null, unanswered }
+}
+
+/**
+ * Rejects when look-ups are switched off. Before any source is asked: a refusal would
+ * count as a source that is down, and it would stay so after they are switched on.
+ */
+async function mustBeOnline(): Promise<void> {
+  if (!(await mayGoOnline())) throw new Error('Looking for artwork online is off in Settings.')
 }
 
 const offline = () => new Error('No source of artwork can be reached: offline, or blocked.')
@@ -476,6 +484,9 @@ export const fetchScan = createServerFn({ method: 'POST' })
     const name = artName(id, title)
     const known = (await readIndex())[name]
     if (known !== undefined && !isOutdated(name, known)) return known
+    // A cover that could be better is still better than none.
+    if (known && !(await mayGoOnline())) return known
+    await mustBeOnline()
     const box = boxScanUrl(id, title)
     const looks: Look<Found>[] =
       known && box ? [['scan', () => firstPicture([box])]] : await allowed(coverLooks(id, title))
@@ -541,6 +552,7 @@ export const fetchHero = createServerFn({ method: 'POST' })
     const name = artName(data.system, title)
     const known = (await savedHeroes())[name]
     if (known && isSettled(known, key)) return known
+    await mustBeOnline()
 
     let refused = false
     const quiet = (e: unknown) => {
@@ -615,6 +627,7 @@ const grids = z.object({
 export const searchCovers = createServerFn({ method: 'POST' })
   .validator(query.extend({ key: z.string().max(100) }))
   .handler(async ({ data }): Promise<CoverChoice[]> => {
+    await mustBeOnline()
     startLookUp()
     const { system: id, title } = data
     const choices: CoverChoice[] = []
@@ -660,6 +673,7 @@ export const searchCovers = createServerFn({ method: 'POST' })
 export const saveCover = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string().regex(/^[\p{L}\p{M}\p{N}_:. -]+$/u), url: z.url() }))
   .handler(async ({ data }): Promise<string> => {
+    await mustBeOnline()
     startLookUp()
     const body = await download(data.url)
     if (!body) throw new Error('The picture could not be downloaded.')
