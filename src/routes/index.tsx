@@ -49,6 +49,7 @@ import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { Messages } from '@/components/shelf/messages'
 import { Notice } from '@/components/shelf/notice'
+import { useUnsafe } from '@/components/shelf/safety'
 import { opensAt } from '@/components/shelf/settings-row'
 import { SortButton, SortMenu } from '@/components/shelf/sort-menu'
 import { StageView } from '@/components/shelf/stage-view'
@@ -59,6 +60,7 @@ import type { Edit, Game } from '@/lib/games'
 import { leave, readyToLeave, stay } from '@/lib/leave'
 import { useHeroes, useLogos, useOnline, useSettings } from '@/lib/library'
 import { useSafeStart } from '@/lib/safe-start'
+import { cue, useMusic } from '@/lib/sounds'
 import { stage, toShelf } from '@/lib/stage'
 import { isTile, type SystemId } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
@@ -218,17 +220,7 @@ function ShelfPage() {
   const failed = useSyncExternalStore(stage.subscribe, () => stage.failed)
   // The other views only have it look at pictures, which is guarded just the same.
   const use = !settings.cases3d || failed ? null : browsing ? 'pictures' : 'shelf'
-  const { allowed, late } = useSafeStart(canStart ? use : undefined, (why) => {
-    update({ cases3d: false })
-    toast({
-      title: '3D cases are turned off',
-      description:
-        why === 'held'
-          ? 'You held L2 while this app opened. You can turn them on again in Settings.'
-          : 'This app closed while starting them last time. If you closed it yourself, turn them on again in Settings.',
-      duration: 10000,
-    })
-  })
+  const { allowed, late } = useSafeStart(canStart ? use : undefined, useUnsafe())
   const three = allowed && !browsing
   const plain = canStart && !browsing && !three && (use === null || late)
   const drawing = started && three
@@ -349,6 +341,9 @@ function ShelfPage() {
     [onShelf, shelf],
   )
 
+  // Also while something about that game is open, but no longer once anything is being started.
+  useMusic(game?.installed && !BUSY[mode] ? game.id : undefined)
+
   /** `start`: at its first game, wherever that tab was left. */
   const openTab = (next: TabId, start = false) => {
     if (game) spots[shelf] = game.id
@@ -367,6 +362,7 @@ function ShelfPage() {
   }
   const switchShelf = (step: number) => {
     const next = shelves[shelves.indexOf(shelf) + step]
+    cue(next ? 'tab' : 'edge')
     if (next) openTab(next)
   }
 
@@ -483,6 +479,7 @@ function ShelfPage() {
   /** Opens something about the game in focus, and holds on to that game. */
   const open = (next: 'panel' | 'details') => {
     if (!game) return
+    cue(next === 'panel' ? 'menu' : 'enter')
     about.current = game.id
     before.current = mode === 'panel' ? 'panel' : 'shelf'
     setPlace({ shelf, game: game.id })
@@ -500,7 +497,9 @@ function ShelfPage() {
   const idle = mode === 'shelf'
   const resetTimer = useInactivity(idle && game ? look.idle : 0, () => setMode('ambient'))
   usePadButton('r2', () => {
-    if (idle && game) setMode('ambient')
+    if (!idle || !game) return
+    cue('enter')
+    setMode('ambient')
   })
   usePadButton('l2', () => {
     if (idle) open('details')
@@ -509,18 +508,23 @@ function ShelfPage() {
   usePadButton('r1', () => idle && switchShelf(1))
   usePadButton('square', () => {
     if (idle) {
+      cue('enter')
       save(changeView(preferences, shelf))
       shelfRef.current?.focus()
     }
   })
   usePadButton('triangle', () => {
-    if (idle) void router.navigate({ to: '/tabs' })
+    if (!idle) return
+    cue('enter')
+    void router.navigate({ to: '/tabs' })
   })
   // What was played last is always in that order.
   const order = shelf === 'recent' ? undefined : sortFor(preferences, shelf)
   const sortable = onTab.length > 1 || isFiltered(filter)
   usePadButton('touchpad', () => {
-    if (idle && sortable) setMode('sort')
+    if (!idle || !sortable) return
+    cue('menu')
+    setMode('sort')
   })
   usePadButton('options', () => idle && open('panel'))
 
@@ -546,9 +550,14 @@ function ShelfPage() {
     const steps = !browsing && held.current.times > HELD ? STRIDE : 1
     let next = at.current
     for (let i = 0; i < steps; i++) next = navigate(layout, next, onShelf.length, button)
-    if (next !== at.current) goTo(next)
+    if (next !== at.current) {
+      cue('move')
+      goTo(next)
+    }
     // Whoever holds it wants the end of the list, not what is below it.
     else if (lastRow && button === 'down' && held.current.times === 0) dockRef.current?.focus()
+    else if (!browsing && (button === 'left' || button === 'right') && held.current.times === 0)
+      cue('edge')
   }
 
   // What Cross does to the game in focus, and how the button for it says so.

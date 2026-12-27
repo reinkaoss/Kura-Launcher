@@ -18,7 +18,7 @@
     "preview": "node scripts/host.mjs preview",
     "art": "node scripts/fetch-art.mjs",
     "test": "vitest run",
-    "test:native": "cargo test --release --manifest-path native/shelf/render/Cargo.toml && python3 native/shelf/launcher/test/run.py",
+    "test:native": "cargo test --release --manifest-path native/shelf/render/Cargo.toml && cargo test --manifest-path native/shelf/sound/Cargo.toml && python3 native/shelf/launcher/test/run.py",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit"

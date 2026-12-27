@@ -2,9 +2,11 @@
 //! render thread; `present` hands the finished picture to the UI engine once per frame.
 //! The types are in `src/native-modules.d.ts`.
 
+mod console_files;
 mod covers;
 mod launcher;
 mod parse;
+mod sound;
 mod theatre;
 mod user;
 
@@ -21,6 +23,7 @@ use theatre::{Command, Theatre, URI};
 
 pub fn register(reg: &mut ModuleRegistry) {
     launcher::register(reg);
+    sound::register(reg);
     user::register(reg);
     let theatre: Arc<OnceLock<Theatre>> = Arc::default();
 

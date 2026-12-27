@@ -2,6 +2,7 @@ import { pad } from '@prosperokit/native/client'
 import { useAppInfo } from '@prosperokit/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { beginStart, endStart } from '@/server/start'
+import { soundsRead } from './sounds'
 import { stage } from './stage'
 
 /** How long the native code must have gone on well after its first work, to count as working. */
@@ -20,10 +21,10 @@ const UNDECIDED_MS = 3000
 const OVERDUE_MS = 1000
 
 /**
- * What of the native code is started: the 3D shelf, or only what looks at pictures, for a
- * tab that opens as a grid or a list.
+ * What of the native code is started: the 3D shelf, only what looks at pictures, for a tab
+ * that opens as a grid or a list, or what reads and plays the sounds of the console.
  */
-export type NativeUse = 'shelf' | 'pictures'
+export type NativeUse = 'shelf' | 'pictures' | 'sound'
 /** Why it is not started, and is to be switched off: the last start never ended, or L2 is held. */
 export type Unsafe = 'crashed' | 'held'
 
@@ -49,8 +50,12 @@ let watched = 0
 const waiting = new Set<() => void>()
 
 /** The 3D shelf looks at pictures too. */
-const isClear = (use: NativeUse) => clear.has(use) || clear.has('shelf')
+const isClear = (use: NativeUse) => clear.has(use) || (use === 'pictures' && clear.has('shelf'))
 
+/** Sounds that went well say nothing about pictures. */
+const hasReadPictures = () => proved.has('shelf') || proved.has('pictures')
+
+const noop = () => {}
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 let hasRead = () => {}
@@ -64,6 +69,7 @@ export const pictureRead = () => hasRead()
 const work: Record<NativeUse, () => Promise<void>> = {
   shelf: () => Promise.race([stage.drawn, idle()]),
   pictures: () => Promise.race([firstRead, pause(IDLE_MS)]),
+  sound: () => Promise.race([soundsRead(), pause(IDLE_MS)]),
 }
 
 async function idle(): Promise<void> {
@@ -72,8 +78,8 @@ async function idle(): Promise<void> {
 }
 
 /**
- * Whether L2 is held while the app opens: the way in when 3D cases stop the app each time,
- * and the marker is lost with them.
+ * Whether L2 is held while the app opens: the way in when 3D cases or sounds stop the app
+ * each time, and the marker is lost with them.
  */
 async function isHeld(): Promise<boolean> {
   if (opened) return false
@@ -143,7 +149,7 @@ async function untilDecided(done: () => boolean): Promise<void> {
  * native code used.
  */
 export const startMarked = () =>
-  untilDecided(() => marker !== 'written' && (marker !== 'removed' || proved.size > 0))
+  untilDecided(() => marker !== 'written' && (marker !== 'removed' || hasReadPictures()))
 
 /** Resolves once the marker is gone again: when `useStarting` is false. */
 export const startProven = () => untilDecided(() => marker === 'none')
@@ -188,7 +194,7 @@ async function mark(onUnsafe: (why: Unsafe) => void): Promise<boolean> {
       setMarker('there')
       return true
     }
-    // It goes, so that turning 3D on again in Settings is a fresh try.
+    // It goes, so that turning anything on again in Settings is a fresh try.
     void unmark()
     onUnsafe(why)
   } catch {
@@ -250,8 +256,24 @@ async function begin(
  * `allowed`: it may be started now. `late`: that takes long, so show something else meanwhile.
  */
 export function useSafeStart(
+  use: Exclude<NativeUse, 'sound'> | null | undefined,
+  onUnsafe: (why: Unsafe) => void,
+) {
+  return useGuarded(use, onUnsafe, decide)
+}
+
+/** The same for sounds. What waits for the first page to decide does not wait for these. */
+export function useSafeSound(
+  wanted: boolean | undefined,
+  onUnsafe: (why: Unsafe) => void,
+): boolean {
+  return useGuarded(wanted === undefined ? wanted : wanted ? 'sound' : null, onUnsafe, noop).allowed
+}
+
+function useGuarded(
   use: NativeUse | null | undefined,
   onUnsafe: (why: Unsafe) => void,
+  decide: () => void,
 ): { allowed: boolean; late: boolean } {
   const guarded = useAppInfo().platform === 'ps5'
   const [, again] = useState(0)

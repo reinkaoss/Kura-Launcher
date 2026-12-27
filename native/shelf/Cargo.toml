@@ -9,13 +9,18 @@ description = "ProsperoKit native module: the 3D shelf of game cases"
 [dependencies]
 pk-engine = { path = "../../.prosperokit/rust/crates/pk-engine" }
 pk-js = { path = "../../.prosperokit/rust/crates/pk-js" }
+pk-modules = { path = "../../.prosperokit/rust/crates/pk-modules" }
 pk-platform = { path = "../../.prosperokit/rust/crates/pk-platform" }
 pk-protocol = { path = "../../.prosperokit/rust/crates/pk-protocol" }
 shelf-render = { path = "render" }
+shelf-sound = { path = "sound" }
+# The one that the framework has its mixer behind.
+parking_lot = "=0.13.0"
 
 [dev-dependencies]
 pk-js = { path = "../../.prosperokit/rust/crates/pk-js", features = ["testing"] }
+shelf-sound = { path = "sound", features = ["testing"] }
 
 # Its own workspace root, so it never joins a surrounding Cargo workspace.
 [workspace]
-exclude = ["render"]
+exclude = ["render", "sound"]

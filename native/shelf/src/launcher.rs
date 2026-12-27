@@ -32,7 +32,7 @@ pub fn register(reg: &mut ModuleRegistry) {
 }
 
 /// Four capitals and five digits, like every title this may start.
-fn is_title_id(s: &str) -> bool {
+pub fn is_title_id(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 9
         && b[..4].iter().all(u8::is_ascii_uppercase)
@@ -63,7 +63,12 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
 }
 
 fn connect(port: u16) -> Option<TcpStream> {
-    let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    reach(Ipv4Addr::LOCALHOST, port, Duration::from_secs(6)).ok()
+}
+
+/// A connection on which nothing takes longer than `limit`.
+pub fn reach(ip: Ipv4Addr, port: u16, limit: Duration) -> std::io::Result<TcpStream> {
+    let to = SocketAddr::from((ip, port));
     let s = match TcpStream::connect_timeout(&to, Duration::from_millis(700)) {
         Err(e) if !matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::TimedOut) => {
             // The console may refuse an app what a time limit needs. On the console itself a
@@ -71,12 +76,10 @@ fn connect(port: u16) -> Option<TcpStream> {
             TcpStream::connect(to)
         }
         done => done,
-    }
-    .ok()?;
-    let limit = Some(Duration::from_secs(6));
-    s.set_read_timeout(limit).ok()?;
-    s.set_write_timeout(limit).ok()?;
-    Some(s)
+    }?;
+    s.set_read_timeout(Some(limit))?;
+    s.set_write_timeout(Some(limit))?;
+    Ok(s)
 }
 
 fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpStream> {

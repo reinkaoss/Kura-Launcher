@@ -1586,6 +1586,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pk-modules"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "parking_lot",
+ "pk-js",
+ "pk-platform",
+ "pk-protocol",
+]
+
+[[package]]
 name = "pk-platform"
 version = "0.1.0"
 dependencies = [
@@ -2087,11 +2098,14 @@ dependencies = [
 name = "shelf"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
  "pk-engine",
  "pk-js",
+ "pk-modules",
  "pk-platform",
  "pk-protocol",
  "shelf-render",
+ "shelf-sound",
 ]
 
 [[package]]
@@ -2101,6 +2115,10 @@ dependencies = [
  "image",
  "swash",
 ]
+
+[[package]]
+name = "shelf-sound"
+version = "0.1.0"
 
 [[package]]
 name = "shlex"

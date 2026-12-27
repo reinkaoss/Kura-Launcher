@@ -11,7 +11,9 @@ const stage = { fail: vi.fn(), drawn: Promise.resolve(), hasGames: false }
 const L2 = 0x100
 const pad = { state: vi.fn<() => Promise<{ buttons: number }>>() }
 vi.mock('@/server/start', () => server)
+const soundsRead = vi.fn<() => Promise<void>>()
 vi.mock('./stage', () => ({ stage }))
+vi.mock('./sounds', () => ({ soundsRead }))
 vi.mock('@prosperokit/native/client', () => ({ pad }))
 
 const crashed = vi.fn()
@@ -22,12 +24,15 @@ let close = () => {}
 let hooks: typeof import('./safe-start')
 
 let use: 'shelf' | 'pictures' | null | undefined = 'shelf'
+let sound: boolean | undefined
+let audible: boolean
 let again = () => {}
 
 function Screen() {
   const [, draw] = useState(0)
   again = () => draw((n) => n + 1)
   ;({ allowed, late } = hooks.useSafeStart(use, crashed))
+  audible = hooks.useSafeSound(sound, crashed)
   starting = hooks.useStarting()
   return null
 }
@@ -47,6 +52,8 @@ describe('useSafeStart', () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     use = 'shelf'
+    sound = undefined
+    soundsRead.mockImplementation(async () => {})
     stage.drawn = Promise.resolve()
     stage.hasGames = false
     pad.state.mockImplementation(async () => ({ buttons: 0 }))
@@ -316,6 +323,53 @@ describe('useSafeStart', () => {
     answer({ crashed: false })
     await wait()
     expect([allowed, late]).toEqual([true, false])
+  })
+
+  it('starts sounds under the same marker, and keeps it until they were read', async () => {
+    sound = true
+    let read = () => {}
+    soundsRead.mockImplementation(() => new Promise((done) => (read = done)))
+    await open()
+    await wait()
+    expect([allowed, audible, server.beginStart.mock.calls.length]).toEqual([true, true, 1])
+    await wait(5000)
+    expect(server.endStart).not.toHaveBeenCalled()
+    read()
+    await wait(2100)
+    expect([server.endStart.mock.calls.length, starting]).toEqual([1, false])
+  })
+
+  it.each(['held', 'crashed'])('starts neither 3D nor sounds: %s', async (why) => {
+    if (why === 'held') pad.state.mockImplementation(async () => ({ buttons: L2 }))
+    else server.beginStart.mockImplementationOnce(async () => ({ crashed: true }))
+    // As the app does it: everything is switched off.
+    crashed.mockImplementationOnce(() => {
+      use = null
+      sound = false
+      again()
+    })
+    sound = true
+    await open()
+    await wait()
+    await wait(3000)
+    expect([allowed, audible, starting]).toEqual([false, false, false])
+    expect(crashed.mock.calls).toEqual([[why]])
+    expect(server.beginStart).toHaveBeenCalledTimes(why === 'held' ? 0 : 1)
+  })
+
+  it('has pictures wait for a marker of their own, whatever sounds have proved', async () => {
+    use = undefined
+    sound = true
+    server.endStart.mockImplementation(() => new Promise(() => {}))
+    await open()
+    await wait(2100)
+    expect(server.endStart, 'the sounds went well').toHaveBeenCalledTimes(1)
+    use = 'pictures'
+    act(again)
+    const marked = vi.fn()
+    void hooks.startMarked().then(marked)
+    await wait(1000)
+    expect([marked.mock.calls.length, allowed]).toEqual([0, false])
   })
 
   it('leaves no marker in the preview, which is closed all the time', async () => {

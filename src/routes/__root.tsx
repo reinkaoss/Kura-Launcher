@@ -2,6 +2,7 @@ import { View } from '@prosperokit/react'
 import { pageGradient } from '@prosperokit/ui/theme'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, Outlet } from '@tanstack/react-router'
+import { Sounds } from '@/components/shelf/sounds'
 import { Toaster } from '@/components/ui/toast'
 
 const queryClient = new QueryClient({
@@ -21,6 +22,7 @@ function RootLayout() {
         <Outlet />
       </View>
       <Toaster />
+      <Sounds />
     </QueryClientProvider>
   )
 }

@@ -144,9 +144,9 @@ describe('the way around the gate', () => {
   const app = sources('src', /\.tsx?$/)
   // The tests of a Rust file come last in it.
   const rust = new Map(
-    [...sources('native/shelf/src', /\.rs$/), ...sources('native/shelf/render/src', /\.rs$/)].map(
-      ([path, text]) => [path, text.split('#[cfg(test)]')[0] ?? ''],
-    ),
+    ['src', 'render/src', 'sound/src']
+      .flatMap((dir) => [...sources(`native/shelf/${dir}`, /\.rs$/)])
+      .map(([path, text]) => [path, text.split('#[cfg(test)]')[0] ?? '']),
   )
 
   it('is taken by nothing in the app', () => {
@@ -163,9 +163,26 @@ describe('the way around the gate', () => {
   it('is taken by the launcher alone, and only when a game is started', () => {
     expect(having(app, /custom\.launcher/)).toEqual(['src/routes/index.tsx'])
     expect(app.get('src/routes/index.tsx')?.match(/custom\.launcher/g)).toHaveLength(1)
-    expect(having(rust, /TcpStream|UdpSocket|launch\.elf/)).toEqual([
+    expect(having(rust, /launch\.elf|9021/)).toEqual(['native/shelf/src/launcher.rs'])
+  })
+
+  it('is taken for sounds too, which only reads two kinds of file', () => {
+    const files = 'native/shelf/src/console_files.rs'
+    expect(having(rust, /TcpStream|UdpSocket|std::net/)).toEqual([
+      files,
       'native/shelf/src/launcher.rs',
     ])
+    expect(having(rust, /console_files::/)).toEqual(['native/shelf/src/sound.rs'])
+    const text = rust.get(files) ?? ''
+    expect(text.match(/"(GET|POST|PUT|DELETE) [^{ ]*/g)).toEqual(['"GET /fs'])
+    expect(text.match(/\d{4,5}(?=;)/g), 'websrv and the length of a line').toEqual(['8080', '4096'])
+    expect(text.match(/"[^"]*(?:\/user|\/system|\/data|\/mnt|\.at9|\.rco)[^"]*"/g)).toEqual([
+      '"/system_ex/vsh_asset/Sce.PlayStation.PUI_UI3.rco"',
+      '"/user/appmeta/{title}/snd0.at9"',
+      '"/user/appmeta/external/{title}/snd0.at9"',
+      '"/user/app/{title}/sce_sys/snd0.at9"',
+    ])
+    expect(having(app, /custom\.sound/)).toEqual(['src/lib/sounds.ts'])
   })
 
   it('is not open to native code either', () => {

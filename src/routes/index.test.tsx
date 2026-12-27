@@ -49,6 +49,9 @@ vi.mock('@/server/start', () => server)
 
 const launch = vi.fn()
 const exit = vi.fn()
+const cue = vi.fn()
+const useMusic = vi.fn()
+vi.mock('@/lib/sounds', () => ({ cue, useMusic, soundsRead: nothing }))
 vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
   pad: { state: async () => ({ buttons: 0 }), setLightBar: nothing },
@@ -75,6 +78,11 @@ const at = (id: string) => {
 const send = (id: string, event: string, payload?: object) =>
   act(async () => view.fireEvent(at(id), event, payload))
 const key = (button: string, phase: 'down' | 'up') => send('shelf', 'key', { button, phase })
+/** A button that the page listens for wherever the focus is. Every test has its own copy of that. */
+const pad = async (button: string) => {
+  const { dispatchNativeEvent } = await import('@prosperokit/react/host')
+  await act(async () => dispatchNativeEvent(0, 'key', { button, phase: 'down' }))
+}
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
 
@@ -101,6 +109,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   launch.mockReset()
   exit.mockReset()
+  cue.mockReset()
+  useMusic.mockReset()
 })
 afterEach(() => {
   view.unmount()
@@ -155,4 +165,46 @@ it('works as before after a game that did not start', async () => {
   await send('shelf', 'press')
   await wait(1000)
   expect(launch).toHaveBeenCalledTimes(2)
+})
+
+it('sounds like the console when the shelf moves, and only then', async () => {
+  await open('Shelf')
+  const heard = async () => {
+    await wait(400)
+    return cue.mock.calls.splice(0).flat()
+  }
+  const press = async (button: string) => {
+    await key(button, 'down')
+    await key(button, 'up')
+    return heard()
+  }
+  expect(await press('left'), 'the first game').toEqual(['edge'])
+  expect(await press('right')).toEqual(['move'])
+  expect(await press('right')).toEqual(['move'])
+  await pad('l1')
+  expect(await heard(), 'the first tab').toEqual(['edge'])
+  await pad('r1')
+  expect(await heard()).toEqual(['tab'])
+  await pad('options')
+  expect(await heard(), 'there is no game on that tab').toEqual([])
+  await pad('l1')
+  await heard()
+  await pad('options')
+  expect(await heard()).toEqual(['menu'])
+})
+
+it('has the music of the game in focus, until it is being started', async () => {
+  await open('Shelf')
+  const music = () => useMusic.mock.lastCall?.[0]
+  const first = music()
+  expect(first).toMatch(/^PPSA000/)
+  await key('right', 'down')
+  await key('right', 'up')
+  await wait(400)
+  expect(music()).toMatch(/^PPSA000/)
+  expect(music()).not.toBe(first)
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await send('shelf', 'press')
+  await wait(50)
+  expect(music()).toBeUndefined()
 })

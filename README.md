@@ -54,6 +54,7 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 | Listing your games     | ShadowMountPlus **1.7 or newer** (port 10101)                                                                                  |
 | Starting games         | A payload loader (port 9021), or websrv (port 8080)                                                                            |
 | Play time and trophies | websrv (port 8080)                                                                                                             |
+| Sounds and game music  | websrv (port 8080), best 0.35 or newer                                                                                         |
 
 Starting games through the payload loader works on firmware **up to 13.60**. On newer firmware the app says that
 the game did not start, and you can still start it from the home screen.
@@ -87,11 +88,12 @@ To check your setup first, run `pnpm exec prosperokit doctor --ps5 192.168.1.50`
 ### The first time on your console
 
 Try one new thing at a time:
-1. **Hold L2 while the app opens.** It starts with a flat shelf, without any of its own 3D code.
+1. **Hold L2 while the app opens.** It starts with a flat shelf and no sound, without any of its own 3D or sound code.
 2. Leave _Look for artwork online_ off for now.
 3. When your games are listed, press ✕ on one and see that it starts.
 4. Open the app again and switch on _3D cases_ in Settings.
-5. Switch on _Look for artwork online_ if you want covers to be found.
+5. Then _Sounds_, first _Effects only_.
+6. Switch on _Look for artwork online_ if you want covers to be found.
 
 ## Controls
 
@@ -162,6 +164,16 @@ artwork, controller light, profile, and close this app. The PS button still open
 List them in `games.json`, by console, before you build. Settings can show or hide them. Give a game an `"about"` to
 write its description yourself.
 
+### Sounds and music
+
+Moving, selecting and going back sound as they do on your console, and a game that has music on the home screen plays it
+here too, a moment after you select it. Both are read from your own console through websrv each time the app opens. They
+are kept in memory only, and none of them are in this repository. Without websrv the app is silent. _Sounds_ in Settings
+switches either of them off, or both.
+
+The desktop preview is silent too, unless you give it the address of a console on your own network on which websrv is
+running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`.
+
 ### Extra details and screenshots
 
 Optional: `game-details.json` in the app's own folder can give a game a `genre`, a `release` date and up to three
@@ -173,20 +185,19 @@ No homebrew is free of risk, but this app is built to stay out of the way:
 - **It is an ordinary app.** It does not replace the home screen, start with the console, or patch or install
   anything in the system. Close it and your console is as it was.
 - **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and play times and trophies
-  through websrv. It changes nothing there.
+  and sounds through websrv. It changes nothing there.
 - **It is offline** until you switch artwork look-ups on.
-- **It makes no sounds** of its own.
 
 **The one payload.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
 has closed, starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Like
 every payload it is started with the loader's kernel access, so it carries the same small risk as any other. Switch off
 _Start games from this app_ in Settings and nothing is ever sent.
 
-**If the 3D cases cause trouble**, four things guard against it:
-- _3D cases_ in Settings switches them off for good.
-- Holding **L2 while the app opens** switches them off before any of their code runs.
-- If the app closed before it drew its first shelf, 3D is off the next time and the app says so. Closing it by hand that
-  early looks the same.
+**If the 3D cases or the sounds cause trouble**, four things guard against it:
+- _3D cases_ and _Sounds_ in Settings switch them off for good.
+- Holding **L2 while the app opens** switches both off before any of their code runs.
+- If the app closed before it drew its first shelf, both are off the next time and the app says so. Closing it by hand
+  that early looks the same.
 - If the shelf stops drawing for a few seconds, the flat shelf takes over.
 
 ## Turn it off or remove it
@@ -208,7 +219,8 @@ Nothing keeps running.
 | "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer, then open the app again. Until then it shows the games from last time.              |
 | A game does not start                    | Check that your payload loader or websrv is running. If ShadowMountPlus mounted the game, check that it is running too. |
 | "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                            |
-| "3D cases are turned off"                | The app closed too early last time, or you held L2. Switch them on again in Settings.                                   |
+| "3D cases and sounds are turned off"     | The app closed too early last time, or you held L2. Switch them on again in Settings.                                   |
+| No sounds                                | Start websrv, then open the app again. Not every game has music.                                                        |
 | No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                      |
 | No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                    |
 | The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                               |
@@ -252,12 +264,14 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 | `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed. A test fails when code goes around it |
 | `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository                                               |
 | `native/shelf/render/`      | draws each case in 3D; `cargo run --release --example shots` to look                                           |
-| `native/shelf/src/`         | the render thread, and starting games                                                                          |
+| `native/shelf/sound/`       | reads the console's sound files                                                                                |
+| `native/shelf/src/`         | the render thread, sounds, and starting games                                                                  |
 | `native/shelf/launcher/`    | the helper that starts a game; `build.sh` rebuilds it with the PS5 SDK, for example for newer firmware         |
 | `prosperokit.config.ts`     | app name, title ID, icon, FTP port                                                                             |
 
-Two things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), and the small pictures to choose a
-cover from, which the engine fetches itself. There are none of those while online look-ups are off.
+Three things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), reading the console's sounds
+(`native/shelf/src/console_files.rs`), and the small pictures to choose a cover from, which the engine fetches itself.
+There are none of those while online look-ups are off.
 
 ## Support
 
@@ -286,3 +300,7 @@ happened.
 
 [GPL-3.0-or-later](LICENSE), as a derivative of ProsperoKit and the PS5 native app kit. Sections 15 and 16 of the licence
 contain the full disclaimer of warranty and limitation of liability.
+
+The code that reads the console's sound files is based on two other projects. Their notices stay with it:
+- [vgmstream](https://github.com/vgmstream/vgmstream) (ISC), at the top of `native/shelf/sound/src/hevag.rs`
+- [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (MIT), in `native/shelf/sound/LICENSE-LibAtrac9.txt`

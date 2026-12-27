@@ -1,4 +1,5 @@
 import '@prosperokit/native'
+import type { Cue } from './lib/sounds'
 import type { CaseShape } from './lib/systems'
 
 /** One case on the shelf. Pictures are bundled files, `data://` files or URLs. */
@@ -62,6 +63,16 @@ declare module '@prosperokit/native' {
       part(args: { uri: string; shape?: number }): Promise<Part>
       /** Whoever is signed in, by the console's own number; `null` when it does not say. */
       user(): Promise<{ id: number | null }>
+    }
+    /** The console's own sounds. All of it returns at once, and none of it fails for want of them. */
+    sound: {
+      /** What may be heard. Reads the interface sounds the first time. */
+      set(args: { effects: boolean; music: boolean }): Promise<void>
+      play(args: { name: Cue }): Promise<void>
+      /** Fades to the music of this title, or to silence. */
+      music(args: { titleId: string | null }): Promise<void>
+      /** `missing`: the interface sounds could not be read. */
+      state(): Promise<{ effects: 'off' | 'loading' | 'ready' | 'missing' }>
     }
     launcher: {
       /** Asks the console to start a title. `exit`: it starts once this app has closed. */

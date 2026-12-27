@@ -35,10 +35,10 @@ const SHELF = queryOptions({
 const PATIENCE_MS = 3000
 
 /**
- * Until the saved settings are known, no 3D code may run: it may be switched
- * off because it kept stopping the app.
+ * Until the saved settings are known, neither 3D cases nor sounds may be started: they may be
+ * switched off because they kept stopping the app.
  */
-const UNKNOWN: Settings = { ...defaultSettings, cases3d: false }
+const UNKNOWN: Settings = { ...defaultSettings, cases3d: false, effects: false, music: false }
 
 function change(client: QueryClient, next: (shelf: Shelf) => Partial<Shelf>) {
   client.setQueryData(SHELF.queryKey, (old) => old && { ...old, ...next(old) })
