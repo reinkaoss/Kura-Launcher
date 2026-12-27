@@ -3,7 +3,16 @@ import { type Game, shelvesOf } from '@/lib/games'
 import { isTile, SYSTEM_IDS } from '@/lib/systems'
 import { compareTitles } from '@/lib/titles'
 
-const sorts = ['Default', 'A–Z', 'Z–A', 'System'] as const
+export const sorts = ['Default', 'A–Z', 'Z–A', 'System', 'Recent', 'Rating'] as const
+export type Sort = (typeof sorts)[number]
+export const sortLabels: Record<Sort, string> = {
+  Default: 'Default',
+  'A–Z': 'Title A–Z',
+  'Z–A': 'Title Z–A',
+  System: 'Console',
+  Recent: 'Last played',
+  Rating: 'My rating',
+}
 export const layouts = ['Shelf', 'Gallery', 'Compact', 'List'] as const
 export type Layout = (typeof layouts)[number]
 export const dimensions = {
@@ -147,6 +156,11 @@ export function gamesForTab(
   return [...items].sort((a, b) => {
     const priority = Number(pinned.has(b.id)) - Number(pinned.has(a.id))
     if (priority || sort === 'Default') return priority
+    if (sort === 'Recent' || sort === 'Rating') {
+      const values = sort === 'Recent' ? history : prefs.ratings
+      const diff = (values[b.id] ?? 0) - (values[a.id] ?? 0)
+      if (diff) return diff
+    }
     if (sort === 'System' && a.system !== b.system)
       return SYSTEM_IDS.indexOf(a.system) - SYSTEM_IDS.indexOf(b.system)
     return compareTitles(a.title, b.title) * (sort === 'Z–A' ? -1 : 1)

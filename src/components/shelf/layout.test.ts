@@ -100,3 +100,29 @@ it('preserves older preferences and gives explicit tab views priority over prese
   expect(viewFor(prefs, 'all')).toBe('Gallery')
   expect(viewFor(prefs, 'ps5')).toBe('Compact')
 })
+
+it('groups by console, sorts titles within groups and remembers the choice per tab', () => {
+  const games = [
+    { id: 'a', title: 'Alpha', system: 'ps4' },
+    { id: 'z', title: 'Zulu', system: 'ps5' },
+    { id: 'b', title: 'Bravo', system: 'ps5' },
+  ] as Game[]
+  const prefs = layoutSchema.parse({ sorting: { all: 'System', ps5: 'Z–A' } })
+  expect(gamesForTab(games, 'all', prefs).map((g) => g.id)).toEqual(['b', 'z', 'a'])
+  expect(gamesForTab(games, 'ps5', prefs).map((g) => g.id)).toEqual(['z', 'b'])
+})
+it('orders ratings and play dates highest first and keeps unrated or unplayed games', () => {
+  const games = ['Alpha', 'Bravo', 'Charlie'].map(
+    (title) => ({ id: title, title, system: 'ps5' }) as Game,
+  )
+  const prefs = layoutSchema.parse({
+    sorting: { all: 'Recent', ps5: 'Rating' },
+    ratings: { Bravo: 2, Charlie: 5 },
+  })
+  expect(gamesForTab(games, 'all', prefs, { Bravo: 10, Charlie: 5 }).map((g) => g.id)).toEqual([
+    'Bravo',
+    'Charlie',
+    'Alpha',
+  ])
+  expect(gamesForTab(games, 'ps5', prefs).map((g) => g.id)).toEqual(['Charlie', 'Bravo', 'Alpha'])
+})

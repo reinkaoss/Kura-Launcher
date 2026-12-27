@@ -16,6 +16,7 @@ import {
   orderedTabs,
   removeCollection,
   type TabId as ShelfId,
+  sortLabels,
   tabNames,
   viewFor,
 } from '@/components/shelf/layout'
@@ -200,7 +201,7 @@ function TabsPage() {
             {layout} ·{' '}
             {selected === 'recent'
               ? 'Most recent first'
-              : `${preferences.sorting[selected] ?? 'Default'} order`}
+              : sortLabels[preferences.sorting[selected] ?? 'Default']}
           </Text>
           <Text className="text-base text-ps-text-muted">{descriptions[layout]}</Text>
           <Text className="text-sm text-ps-text-muted">

@@ -26,13 +26,15 @@ import {
   homeTabs,
   navigate,
   orderedTabs,
+  sortLabels,
   tabNames,
   viewFor,
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
+import { SortMenu } from '@/components/shelf/sort-menu'
 import { StageView } from '@/components/shelf/stage-view'
-import { TopBar } from '@/components/shelf/top-bar'
+import { shelfName, TopBar } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { useHero, useSettings } from '@/lib/library'
@@ -43,7 +45,7 @@ import { isTile, type SystemId, system } from '@/lib/systems'
 export const Route = createFileRoute('/')({ component: ShelfPage })
 
 /** `panel`: the case in focus is held beside the Options panel. */
-type Mode = 'details' | 'ambient' | 'shelf' | 'panel' | 'launching'
+type Mode = 'sort' | 'details' | 'ambient' | 'shelf' | 'panel' | 'launching'
 
 // Said once each time the app is started.
 let failureTold = false
@@ -261,6 +263,10 @@ function ShelfPage() {
   usePadButton('triangle', () => {
     if (idle) void router.navigate({ to: '/tabs' })
   })
+  const order = preferences.sorting[shelf] ?? 'Default'
+  usePadButton('touchpad', () => {
+    if (idle && shelf !== 'recent' && game) setMode('sort')
+  })
   usePadButton('options', () => idle && game && setMode('panel'))
 
   const onKey = (e: NativeEvent<KeyPayload>) => {
@@ -291,6 +297,11 @@ function ShelfPage() {
       { button: browsing ? 'l2' : 'down', label: 'Details' },
       { button: 'r2', label: 'Cinema' },
     )
+  if (game && shelf !== 'recent')
+    hints.unshift({
+      button: 'touchpad',
+      label: order === 'Default' ? 'Sort' : `Sort · ${sortLabels[order]}`,
+    })
   hints.unshift(
     { button: 'square', label: 'Change view' },
     { button: 'triangle', label: 'Customise tabs' },
@@ -406,6 +417,21 @@ function ShelfPage() {
         ) : null}
         {look.hints && idle ? <Controls items={hints} /> : null}
       </View>
+      {mode === 'sort' ? (
+        <SortMenu
+          anchor={shelfRef}
+          name={shelfName(shelf, tabNames(settings.tabNames, preferences))}
+          current={order}
+          sample={!onConsole}
+          select={(next) => {
+            if (game) setPlace({ shelf, game: game.id })
+            if (order !== next)
+              save({ ...preferences, sorting: { ...preferences.sorting, [shelf]: next } })
+            setMode('shelf')
+          }}
+          close={() => setMode('shelf')}
+        />
+      ) : null}
       {mode === 'ambient' && game ? (
         <Idle
           reduced={settings.reducedMotion}
