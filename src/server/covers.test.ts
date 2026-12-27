@@ -5,6 +5,7 @@ const files = new Map<string, string | Uint8Array>()
 const web = new Map<string, Uint8Array | string>()
 const asked: string[] = []
 let online = true
+let platform = 'host'
 /** Hosts that do not answer, as on a console that blocks them. */
 const blocked: string[] = []
 /** Hosts that never answer: each question takes as long as it is given. */
@@ -13,6 +14,7 @@ const waits: number[] = []
 let now = 0
 
 vi.mock('@prosperokit/native/server', () => ({
+  system: { info: async () => ({ platform }) },
   fs: {
     exists: async ({ path }: { path: string }) => files.has(path),
     readFile: async ({ path }: { path: string }) => files.get(path),
@@ -70,6 +72,7 @@ beforeEach(() => {
   web.clear()
   asked.length = 0
   online = true
+  platform = 'host'
   blocked.length = 0
   silent.length = 0
   waits.length = 0
@@ -210,6 +213,26 @@ describe('covers', () => {
         source: 'PlayStation Store',
       },
     ])
+  })
+
+  it("asks nothing of PlayStation's own sites from a console", async () => {
+    platform = 'ps5'
+    playStation('Astro Bot', product('Astro Bot', 'PS5', 'astro'))
+    web.set('term=Astro Bot', '{"items":[{"id":7,"name":"Astro Bot"}]}')
+    web.set('apps/7/library_hero.jpg', jpg)
+    const data = { system: 'ps5', title: 'Astro Bot', key: '' } as const
+    await fetchScan({ data })
+    await searchCovers({ data })
+    // What the others say is all there is to know, so it is not asked again.
+    expect(await fetchHero({ data })).toMatchObject({ logo: null, sources: ART_SOURCES })
+    expect(saved('data://heroes.json')).toMatchObject({
+      'ps5-astro-bot': { file: 'data://covers/ps5-astro-bot-hero.jpg', sources: ART_SOURCES },
+    })
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.filter((url) => /playstation\.(com|net)/.test(url))).toEqual([])
+    await expect(
+      saveCover({ data: { id: 'PPSA01234', url: 'https://image.api.playstation.com/a.png' } }),
+    ).rejects.toThrow('gate')
   })
 
   it("takes the store's own picture when there is no smaller copy, and narrower art", async () => {

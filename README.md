@@ -34,8 +34,8 @@ of the box; one you chose yourself never is. Wide pictures and logos: SteamGridD
 key in Settings, then the PlayStation Store or Nintendo's site (wide pictures only), then Steam. A
 game without a wide picture gets a background made from its cover; one without a cover gets a
 printed title. One look-up aims to take ten seconds at most; a very slow connection can stretch it. Game titles are sent to those sites to search for them. A site that
-cannot be reached (many consoles block Sony's addresses) is left alone until the app is started
-again, and what it might have had is asked for then.
+cannot be reached is left alone until the app is started again, and what it might have had is asked
+for then. On the console PlayStation's own sites are never asked; only the desktop preview does that.
 
 **Starting up** needs nothing but the app's own files: the shelf opens with the games from last time,
 and the console is asked what is installed after that. If the saved settings cannot be read within
@@ -59,7 +59,7 @@ started again. Settings → _Start games from the shelf_ switches off the one th
 outside the app: the helper sent to your payload loader when you press ✕.
 
 **What it may touch.** The app writes to its own folder only. It asks ShadowMountPlus for the list of
-games and reads files through websrv, and changes nothing there. `src/server/gate.ts` refuses
+games and reads files through websrv, and changes nothing there. It never talks to PlayStation's servers. `src/server/gate.ts` refuses
 anything else, and its test fails when code goes around it.
 
 **PlayStation apps** (the Store, Explore, PlayStation Plus, Game Library, Media Gallery, Music,
