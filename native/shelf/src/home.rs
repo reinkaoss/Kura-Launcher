@@ -10,7 +10,7 @@ use std::time::Duration;
 use pk_js::{ModuleRegistry, NativeError};
 use pk_protocol::Value;
 
-use crate::launcher::{LOADER, is_title_id, reach};
+use crate::launcher::{LOADER, answer, is_title_id, reach};
 
 static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 
@@ -18,14 +18,14 @@ static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 const HOME: u16 = 9167;
 
 pub fn register(reg: &mut ModuleRegistry) {
-    let answer = |on| Ok(Value::obj([("on", Value::Bool(on))]));
-    reg.add_async("home", "state", Arc::new(move |_| answer(is_on(HOME)?)));
+    let state = |on| Ok(Value::obj([("on", Value::Bool(on))]));
+    reg.add_async("home", "state", Arc::new(move |_| state(is_on(HOME)?)));
     reg.add_async(
         "home",
         "set",
         Arc::new(move |args| {
             let own = args.get_str("ownTitleId").unwrap_or_default();
-            answer(set(
+            state(set(
                 args.get_bool("on").unwrap_or(false),
                 own,
                 LOADER,
@@ -73,16 +73,13 @@ fn set(on: bool, own: &str, loader: u16, home: u16) -> Result<bool, NativeError>
         };
     }
     // It may have to wait for an older one to end.
-    let mut s = reach(Ipv4Addr::LOCALHOST, loader, Duration::from_secs(12))
+    let longest = Duration::from_secs(12);
+    let mut s = reach(Ipv4Addr::LOCALHOST, loader, longest)
         .map_err(|_| NativeError::new("ENOLOADER", "no payload loader is running (port 9021)"))?;
-    let mut said = [0u8; 3];
     s.write_all(PROGRAM)
         .and_then(|()| s.write_all(format!("HOME1 on {own}\n").as_bytes()))
-        .and_then(|()| s.read_exact(&mut said))
+        .and_then(|()| answer(&mut s, &["on"], longest))
         .map_err(failed)?;
-    if &said != b"on\n" {
-        return Err(unexpected(&String::from_utf8_lossy(&said)));
-    }
     Ok(true)
 }
 
@@ -146,6 +143,15 @@ mod tests {
         let got = t.join().unwrap().remove(0);
         assert!(got.starts_with(PROGRAM) && got.ends_with(line));
         assert!(PROGRAM.starts_with(b"\x7fELF"));
+    }
+
+    #[test]
+    fn what_the_system_writes_before_the_program_is_passed_over() {
+        let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "[elfldr] pid 95\non\n")]);
+        assert!(set(true, OWN, loader, closed()).unwrap());
+        let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "no memory\n")]);
+        let why = set(true, OWN, loader, closed()).unwrap_err();
+        assert!(why.message.contains("no memory"), "{}", why.message);
     }
 
     #[test]
