@@ -57,6 +57,30 @@ describe('stage', () => {
     expect(drawn).toHaveBeenCalledTimes(1)
   })
 
+  it('does not take a picture for proof that was asked for before the games were there', async () => {
+    // The light flows over an empty shelf, so there is always one on its way.
+    const asked: (() => void)[] = []
+    const stage = new Stage({
+      present: () =>
+        new Promise((done) => {
+          asked.push(() => done({ moving: false, flowing: true } as never))
+        }),
+      behind: async () => {},
+      show: async () => {},
+    } as unknown as Shelf)
+    const drawn = vi.fn()
+    void stage.drawn.then(drawn)
+    const wait = () => new Promise((done) => setTimeout(done, 5))
+    stage.do('behind', { pictures: false, flow: true })
+    stage.do('show', { games: [{ id: 'a' }] as never, focus: 0 })
+    asked.shift()?.()
+    await wait()
+    expect(drawn, 'that one still showed the empty shelf').not.toHaveBeenCalled()
+    asked.shift()?.()
+    await wait()
+    expect(drawn).toHaveBeenCalledTimes(1)
+  })
+
   it('goes on for as long as the light flows, which is no reason to wait', async () => {
     let [frames, flowing] = [0, true]
     const stage = new Stage({

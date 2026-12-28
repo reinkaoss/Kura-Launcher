@@ -124,14 +124,15 @@ export class Stage {
     this.#running = true
     try {
       while (this.#again && !this.failed) {
-        this.#again = false
         for (;;) {
+          this.#again = false
           const picture = this.shelf.present({ light: this.light })
           this.last = picture.catch(() => {})
           const { moving, flowing, stalled } = await within(picture, this.patience)
           if (stalled) this.fail('stopped drawing')
           if (this.failed) break
-          if (!moving && this.hasGames) this.#proved()
+          // What was sent since this one was asked for is not on it yet.
+          if (!moving && this.hasGames && !this.#again) this.#proved()
           // Each call is one frame.
           if (!moving && !flowing) break
         }

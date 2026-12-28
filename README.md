@@ -15,8 +15,8 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 
 > [!NOTE]
 > This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
-> **Rest mode** and _Show files_ have not been tested on a console yet. Please read
-> [the first time on your console](#the-first-time-on-your-console) before you start.
+> The **new 3D views** (Showcase and Bookshelf, with the moving light), **rest mode** and _Show files_ have not been
+> tested on a console yet. Please read [the first time on your console](#the-first-time-on-your-console) before you start.
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
 
@@ -172,8 +172,8 @@ Game titles are sent to those sites to search for them. PlayStation's own sites 
 - **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
   console or status. A filter lasts until you close the app.
 - **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases (moving
-  light, still light, or the picture of the game), the game's logo in the place of its title, the size of the covers in
-  Gallery and Compact, and when Cinema starts by itself.
+  light, still light, or the picture of the game), the game's logo in the place of its title, the size of the 3D cases,
+  the space between the covers in Gallery and Compact, and when Cinema starts by itself.
 
 **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
 title in or out of it.

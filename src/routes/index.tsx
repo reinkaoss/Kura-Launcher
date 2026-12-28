@@ -583,7 +583,7 @@ function ShelfPage() {
     ...(game
       ? [{ id: 'cinema' as const, label: 'Cinema', onPress: () => setMode('ambient') }]
       : []),
-    { id: 'tabs', label: 'Edit tabs', onPress: () => void router.navigate({ to: '/tabs' }) },
+    { id: 'tabs', label: 'Customise tabs', onPress: () => void router.navigate({ to: '/tabs' }) },
     {
       id: 'online',
       label: `Online artwork: ${online ? 'on' : 'off'}`,
