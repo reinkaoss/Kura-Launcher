@@ -1,21 +1,13 @@
-import { Pressable, Text, View } from '@prosperokit/react'
+import { Text, View } from '@prosperokit/react'
 import { formatClock, useClock } from '@prosperokit/ui'
 import { UiIcon } from '@prosperokit/ui/primitives'
-import { colors } from '@prosperokit/ui/theme'
-import { ChevronLeft, ChevronRight, type IconNode, Settings } from 'lucide'
+import { ChevronLeft, ChevronRight, type IconNode } from 'lucide'
 import { SYSTEM_IDS, system } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
-import { useProfile } from '@/lib/use-profile'
 import { cn } from '@/lib/utils'
-import { Avatar } from './avatar'
-import { Key } from './controls'
-import type { TabId as ShelfId } from './layout'
+import { Hint, Key } from './controls'
+import { type Layout, type TabId as ShelfId, UNSORTED } from './layout'
 import { BOLD } from './lines'
-
-export const lens: IconNode = [
-  ['circle', { cx: '10', cy: '10', r: '7.25' }],
-  ['path', { d: 'M15.2 15.2 21.5 21.5' }],
-]
 
 /** More tabs than ever fit beside the clock. */
 const ROOM = 14
@@ -23,13 +15,13 @@ const ROOM = 14
 /** The longest name a tab can be given, as the settings allow. */
 export const NAME_LENGTH = 18
 
-/** The widest a tab is drawn, and the size of its letters, with room for them to be bold. */
-const TAB_WIDTH = 330
-const LETTERS = 32 * BOLD
-/** What is around the name of each. The same for all, so that none moves with the ring. */
-const ROUND = 40
-/** What the tabs can take between L1 and R1, on a screen 1920 wide. */
-const TABS_WIDTH = 1210
+/** The widest a name is drawn, and the size of its letters, which are half bold. */
+const TAB_WIDTH = 270
+const LETTERS = 26 * BOLD
+/** What is around the name of each: the pill, whether it is seen or not. */
+const ROUND = 56
+/** What the tabs can take between L1 and R1, in the middle of a screen 1920 wide. */
+const TABS_WIDTH = 900
 
 export function defaultShelfName(id: ShelfId): string {
   if (id === 'all') return 'All games'
@@ -84,108 +76,103 @@ interface TopBarProps {
   current: ShelfId
   /** Your own names for the tabs, from the settings. */
   names: Record<string, string>
+  /** How the tab shows its games. */
+  view: Layout
   clock?: boolean
-  /** One of the buttons on the right has the focus. */
-  onFocus: () => void
-  onSearch: () => void
-  onProfile: () => void
-  onSettings: () => void
+  /** Says which buttons lead where. */
+  hints: boolean
+  /** Something was said that has not been looked at yet. */
+  unread: boolean
+  /** What the button for sorting says, on a tab where there is something to sort. */
+  sort?: string
 }
 
 /** Says that there are more tabs on this side. */
 function More({ icon, on }: { icon: IconNode; on: boolean }) {
   return (
-    <View className="w-[24px]">
-      {on ? <UiIcon icon={icon} size={24} color="#ffffffb3" /> : null}
+    <View className="w-[20px]">
+      {on ? <UiIcon icon={icon} size={20} color="#ffffffb3" /> : null}
     </View>
   )
 }
 
-const ROUND_BUTTON =
-  'h-[64px] w-[64px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[5px] focus:ring-ps-accent-strong focus:ring-offset-4'
+/** One of the buttons beside the tabs. It is gone at the end of them, but its place stays. */
+function Shoulder({ button, on }: { button: 'l1' | 'r1'; on: boolean }) {
+  return (
+    <View className={cn('w-[48px] items-center', !on && 'opacity-0')}>
+      <Key button={button} bare />
+    </View>
+  )
+}
 
+/** Nothing in it takes the focus: each part of it has a button of its own. */
 export function TopBar({
   shelves,
   current,
   names,
+  view,
   clock = true,
-  onFocus,
-  onSearch,
-  onProfile,
-  onSettings,
+  hints,
+  unread,
+  sort,
 }: TopBarProps) {
   const now = useClock()
-  const profile = useProfile()
   const tabs = tabsFor(shelves, current, names)
-  const several = shelves.length > 1
   return (
-    <View className="h-[120px] flex-row items-center gap-6 px-[96px]">
-      <View className="flex-1 flex-row items-center overflow-hidden">
-        {several ? (
-          <View className={current === shelves[0] ? 'opacity-35' : ''}>
-            <Key button="l1" />
-          </View>
-        ) : null}
+    <View testID="top-bar" className="h-[120px]">
+      <View className="absolute left-0 right-0 top-[45px] h-[72px] flex-row items-center justify-center">
+        <Shoulder button="l1" on={current !== shelves[0] && shelves.length > 1} />
         <More icon={ChevronLeft} on={tabs[0] !== shelves[0]} />
         {tabs.map((id) => (
           <View
             key={id}
             className={cn(
-              'rounded-full border-2 px-[18px] py-2',
-              id === current ? 'border-white/85 bg-white/15' : 'border-transparent',
+              'h-[60px] justify-center rounded-full px-[28px]',
+              id === current && 'bg-white/20',
             )}
           >
-            {/* Never seen. It keeps the room for the bold name, so that no tab moves with it. */}
-            <Text numberOfLines={1} className="max-w-[330px] text-xl font-bold opacity-0">
+            <Text
+              testID={`tab-${id}`}
+              numberOfLines={1}
+              className={cn(
+                'max-w-[270px] text-[26px] font-semibold',
+                id === current ? 'text-white' : 'text-white/95',
+              )}
+            >
               {shelfName(id, names)}
             </Text>
-            <View className="absolute bottom-0 left-0 right-0 top-0 items-center justify-center">
-              <Text
-                testID={`tab-${id}`}
-                numberOfLines={1}
-                className={cn(
-                  'max-w-[330px] text-xl',
-                  id === current ? 'font-bold text-white' : 'font-normal text-white/95',
-                )}
-              >
-                {shelfName(id, names)}
-              </Text>
-            </View>
           </View>
         ))}
         <More icon={ChevronRight} on={tabs.at(-1) !== shelves.at(-1)} />
-        {several ? (
-          <View className={current === shelves.at(-1) ? 'opacity-35' : ''}>
-            <Key button="r1" />
+        <Shoulder button="r1" on={current !== shelves.at(-1) && shelves.length > 1} />
+      </View>
+      <View className="absolute left-[96px] top-[45px] h-[72px] flex-row items-center gap-9">
+        {hints || unread ? (
+          <View testID="menu-hint" className="h-[36px] min-w-[14px] justify-center">
+            {hints ? <Hint button="circle" label="Menu" /> : null}
+            {unread ? (
+              <View
+                testID="unread"
+                className={cn(
+                  'absolute h-[14px] w-[14px] rounded-full bg-[#ff5a52]',
+                  hints ? 'left-[26px] top-[-4px]' : 'left-0 top-[11px]',
+                )}
+              />
+            ) : null}
           </View>
         ) : null}
+        {/* That games are left out is said in any case. */}
+        {hints && sort ? <Hint button="touchpad" label={sort} /> : null}
+        {!hints && sort && sort !== UNSORTED ? (
+          <Text className="text-[26px] font-semibold text-white">{sort}</Text>
+        ) : null}
       </View>
-      <Pressable testID="open-search" onFocus={onFocus} onPress={onSearch} className={ROUND_BUTTON}>
-        {({ focused }) => (
-          <UiIcon icon={lens} size={36} color={focused ? colors.onSelection : colors.text} />
-        )}
-      </Pressable>
-      <Pressable
-        testID="open-settings"
-        onFocus={onFocus}
-        onPress={onSettings}
-        className={ROUND_BUTTON}
-      >
-        {({ focused }) => (
-          <UiIcon icon={Settings} size={34} color={focused ? colors.onSelection : colors.text} />
-        )}
-      </Pressable>
-      <Pressable
-        testID="open-profile"
-        onFocus={onFocus}
-        onPress={onProfile}
-        className={ROUND_BUTTON}
-      >
-        <Avatar profile={profile} size={52} />
-      </Pressable>
-      {clock ? (
-        <Text className="ml-3 text-xl font-light text-white">{formatClock(now)}</Text>
-      ) : null}
+      <View className="absolute right-[94px] top-[45px] h-[72px] flex-row items-center gap-10">
+        {hints ? <Hint button="square" label={view} /> : null}
+        {clock ? (
+          <Text className="text-[28px] font-bold text-white">{formatClock(now)}</Text>
+        ) : null}
+      </View>
     </View>
   )
 }

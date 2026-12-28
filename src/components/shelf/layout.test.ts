@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import type { Game, ShelfId } from '@/lib/games'
 import {
   adopt,
-  changeView,
   countOf,
   cycleSort,
   cycleView,
@@ -11,10 +10,13 @@ import {
   filterGames,
   gamesForTab,
   layoutSchema,
+  looks,
   moveTab,
   navigate,
   orderedTabs,
   removeCollection,
+  setEveryView,
+  setView,
   sortSummary,
   toggleMember,
   viewFor,
@@ -33,7 +35,7 @@ it('keeps a way back to all games and restores hidden systems in the editor', ()
 })
 it('cycles each view independently, including after a save and reload', () => {
   let prefs = defaults
-  for (const layout of ['Gallery', 'Compact', 'List', 'Shelf']) {
+  for (const layout of ['Bookshelf', 'Gallery', 'Compact', 'List', 'Showcase']) {
     prefs = layoutSchema.parse(JSON.parse(JSON.stringify(cycleView(prefs, 'ps4'))))
     expect(prefs.views.ps4).toBe(layout)
     expect(prefs.views.ps5).toBeUndefined()
@@ -50,13 +52,13 @@ it('keeps the cursor in a short final row and prevents horizontal wrapping', () 
   expect(navigate('List', 20, 22, 'right')).toBe(21)
   expect(navigate('List', 3, 22, 'left')).toBe(0)
 })
-it('moves along the shelf with left and right only', () => {
-  expect(navigate('Shelf', 2, 5, 'up')).toBe(2)
-  expect(navigate('Shelf', 2, 5, 'down')).toBe(2)
-  expect(navigate('Shelf', 2, 5, 'left')).toBe(1)
-  expect(navigate('Shelf', 2, 5, 'right')).toBe(3)
-  expect(navigate('Shelf', 0, 5, 'left')).toBe(0)
-  expect(navigate('Shelf', 4, 5, 'right')).toBe(4)
+it.each(['Showcase', 'Bookshelf'] as const)('moves along %s with left and right only', (view) => {
+  expect(navigate(view, 2, 5, 'up')).toBe(2)
+  expect(navigate(view, 2, 5, 'down')).toBe(2)
+  expect(navigate(view, 2, 5, 'left')).toBe(1)
+  expect(navigate(view, 2, 5, 'right')).toBe(3)
+  expect(navigate(view, 0, 5, 'left')).toBe(0)
+  expect(navigate(view, 4, 5, 'right')).toBe(4)
 })
 it('always renders the selection inside a bounded window of rows', () => {
   for (const layout of ['Gallery', 'Compact', 'List'] as const) {
@@ -226,19 +228,35 @@ it('narrows a tab down by console and by status, and keeps the game that is open
   expect(ids({ status: 'Completed' })).toEqual([])
   expect(ids({ status: 'Completed' }, 'b')).toEqual(['b'])
 })
-it('says on the button only what is not as usual', () => {
-  expect(sortSummary('Default', {})).toBe('')
-  expect(sortSummary('Recent', { system: 'ps4', status: 'None' })).toBe(
-    'Last played  ·  PS4  ·  No status',
-  )
+it('says on the button when it is not as usual, and first of all that games are left out', () => {
+  expect(sortSummary('Default', {})).toBe('Sort')
+  expect(sortSummary('Recent', {})).toBe('Last played')
+  expect(sortSummary('Recent', { system: 'ps4' })).toBe('PS4')
+  expect(sortSummary('Default', { status: 'None' })).toBe('No status')
+  expect(sortSummary('Recent', { system: 'ps4', status: 'None' })).toBe('Filtered')
 })
 
-it('carries the home view between platforms without overriding customised tabs', () => {
-  const saved = layoutSchema.parse({ views: { n64: 'List', all: 'Shelf' } })
-  const gallery = layoutSchema.parse(JSON.parse(JSON.stringify(changeView(saved, 'all'))))
-  expect(viewFor(gallery, 'ps2')).toBe('Gallery')
-  expect(viewFor(gallery, 'n64')).toBe('List')
-  const compact = changeView(gallery, 'ps2')
-  expect(viewFor(compact, 'psp')).toBe('Compact')
-  expect(viewFor(compact, 'n64')).toBe('List')
+it('gives one tab a view of its own, or all of them the same one', () => {
+  const again = (prefs: object) => layoutSchema.parse(JSON.parse(JSON.stringify(prefs)))
+  const one = again(setView(layoutSchema.parse({ views: { n64: 'List' } }), 'all', 'Bookshelf'))
+  expect(viewFor(one, 'all')).toBe('Bookshelf')
+  expect(viewFor(one, 'n64')).toBe('List')
+  expect(viewFor(one, 'ps5')).toBe('Showcase')
+  const every = again(setEveryView(one, 'Compact'))
+  for (const id of ['all', 'n64', 'ps5', 'collection-1'] as const) {
+    expect(viewFor(every, id)).toBe('Compact')
+  }
+})
+it('reads files of an earlier version', () => {
+  const { stats, clock, hints, description } = looks.Classic
+  const old = layoutSchema.parse({
+    views: { all: 'Shelf', ps5: 'Gallery' },
+    browseView: 'Shelf',
+    dimming: 'Strong',
+    appearance: { preset: 'Classic', stats, clock, hints, description, label: true, idle: 30 },
+  })
+  expect(old.views).toEqual({ all: 'Showcase', ps5: 'Gallery' })
+  expect(old.browseView).toBe('Showcase')
+  expect(old.backdrop).toBe('Moving light')
+  expect(old.appearance).toMatchObject({ idle: 30, logo: false })
 })

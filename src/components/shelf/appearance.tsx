@@ -5,7 +5,7 @@ import { pageGradient } from '@prosperokit/ui/theme'
 import type { RefObject } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { BASIC, Controls } from './controls'
-import { densities, dimmings, spacings } from './density'
+import { backdrops, densities, spacings } from './density'
 import { type Look, looks, presets } from './layout'
 import { useLayout } from './layout-store'
 
@@ -13,35 +13,31 @@ const adjustments = [
   [
     'density',
     '3D case size',
-    'Small fits more cases. Large brings shorter boxes up to DVD height.',
+    'Small fits more cases. Large makes low boxes bigger; those of a PS5 or PS4 hardly change.',
     densities,
   ],
   [
-    'dimming',
-    'Shelf dimming',
-    'Darken the picture and neighbouring games to keep the selection clear.',
-    dimmings,
+    'backdrop',
+    'Behind the cases',
+    'Light in the colours of the game, which can move or stand still, or its picture.',
+    backdrops,
   ],
   ['spacing', 'Grid spacing', 'Adjust the space between covers in Gallery and Compact.', spacings],
 ] as const
 
 const switches = [
   ['clock', 'Clock', 'Show the time on the home screen and in Cinema.'],
-  ['label', 'Case label', 'Show the console and the title above the selected case.'],
-  ['description', 'Description', 'Show a line about the game below its logo.'],
-  [
-    'stats',
-    'Game stats',
-    'Show play time, last played and trophies. On the console this needs websrv.',
-  ],
-  ['hints', 'Button hints', 'At the bottom of the home screen, show what each button does.'],
+  ['logo', 'Game logo', 'Show the logo of the game, where it has one, instead of its title.'],
+  ['description', 'Description', 'In Bookshelf and List, show a line about the game.'],
+  ['stats', 'Game stats', 'Show play time and trophies. On the console this needs websrv.'],
+  ['hints', 'Button hints', 'On the home screen, show what each button does.'],
 ] as const
 const delays = [0, 15, 30, 60, 120, 300]
 const captions = {
-  Classic: 'Everything about the game beside the cases.',
+  Classic: 'Everything about the game with its case.',
   Collector: 'Tabs open as a gallery, and Cinema does not start by itself.',
-  Minimal: 'Only the logo, the clock and the Play button.',
-  Cinematic: 'The artwork first, with Cinema after 30 seconds.',
+  Minimal: 'Only the title, the console, the clock and the Play button.',
+  Cinematic: 'Only the title, the console and the Play button, with Cinema after 30 seconds.',
 }
 const waits = (seconds: number) =>
   seconds === 0
@@ -75,7 +71,7 @@ export function Appearance({
         className="absolute bottom-0 left-0 right-0 top-0 gap-5 px-[96px] pb-[30px] pt-[48px]"
         style={{ backgroundGradient: pageGradient }}
       >
-        <Text className="px-6 text-3xl font-light text-white">Appearance</Text>
+        <Text className="px-6 text-3xl font-bold text-white">Appearance</Text>
         <SettingsList
           items={[
             {

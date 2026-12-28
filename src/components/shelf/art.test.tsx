@@ -7,6 +7,7 @@ import type { Part } from '@/native-modules'
 
 const settings = { cases3d: true }
 const logos: Record<string, string> = {}
+vi.mock('@/lib/use-stats', () => ({ useStats: () => ({ sample: true }) }))
 vi.mock('@/lib/library', () => ({
   useSettings: () => ({ settings }),
   useSystemLogo: (id: string) => logos[id],
@@ -62,17 +63,15 @@ async function show(element: ReactElement) {
 
 const info = (logo: string) => (
   <GameInfo
-    changing={false}
+    game={game({ logo })}
+    view="Showcase"
+    shown
+    aside={false}
+    reduced
+    logo
     showStats={false}
     description={false}
-    game={game({ logo })}
-    details=""
-    missing={false}
-    area="cases"
-    first={{ current: null }}
-    onArea={() => {}}
-    onPlay={() => {}}
-    onMore={() => {}}
+    notes={[]}
   />
 )
 const cover = (more: Partial<Game>) => <Cover game={game(more)} width={200} height={252} />
@@ -90,12 +89,12 @@ it('shows a logo that loaded after it was passed by', async () => {
   expect(style(first.findAll('Image')[0]).opacity, 'not before its shape is known').toBe(0)
   first.unmount()
   const again = await show(info('data://a.png'))
-  expect(style(again.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 480, height: 96 })
+  expect(style(again.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 480, height: 80 })
   again.unmount()
 
   settings.cases3d = true
   const looked = await show(info('data://a.png'))
-  expect(style(looked.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 192, height: 96 })
+  expect(style(looked.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 160, height: 80 })
 })
 
 it('shows the title when a logo turned out unreadable after it was passed by', async () => {
@@ -127,7 +126,7 @@ it('shows a cover that loaded while one view took the place of another', async (
   expect(style(view.findAll('Image')[0]).opacity).toBe(1)
 })
 
-it('resizes a logo within a fixed slot above the controls', async () => {
+it('resizes a logo within a fixed slot', async () => {
   let answer = (_: Part) => {}
   shelf.part.mockImplementation(
     () =>
@@ -137,12 +136,11 @@ it('resizes a logo within a fixed slot above the controls', async () => {
   )
   const view = await show(info('data://a.png'))
   load(view, 800, 100)
-  expect(style(view.find('logo') ?? undefined).height).toBe(96)
-  answer(part({ ratio: 8, width: 0.75 }))
-  await act(async () => {})
   expect(style(view.find('logo') ?? undefined).height).toBe(80)
-  expect(view.find('logo-slot')).not.toBeNull()
-  expect(view.find('actions')).not.toBeNull()
+  answer(part({ ratio: 10, width: 0.75 }))
+  await act(async () => {})
+  expect(style(view.find('logo') ?? undefined).height).toBe(64)
+  expect(view.find('title-slot')).not.toBeNull()
 })
 
 it('has the title behind a cover that nobody can tell anything about', async () => {
@@ -184,7 +182,7 @@ it('waits until it is known whether the native code closed the app last time', a
   await act(async () => {})
   expect(shelf.part).not.toHaveBeenCalled()
   load(view, 300, 100)
-  expect(style(view.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 288, height: 96 })
+  expect(style(view.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 240, height: 80 })
 })
 
 it('draws black lettering in the colour of the text, exactly over it', async () => {
@@ -193,7 +191,7 @@ it('draws black lettering in the colour of the text, exactly over it', async () 
   const view = await show(info('data://a.png'))
   const box = style(view.find('lettering') ?? undefined)
   const [whole, over] = view.findAll('Image').map(style)
-  expect(box).toMatchObject({ left: 77, top: 77, width: 48, height: 9 })
+  expect(box).toMatchObject({ left: 64, top: 64, width: 40, height: 8 })
   expect(over?.tintColor).toBe('#ffffff')
   expect(whole?.tintColor).toBeUndefined()
   expect(over?.width).toBe(whole?.width)
@@ -203,10 +201,13 @@ it('draws black lettering in the colour of the text, exactly over it', async () 
 
 it('asks once for the part of a cover, in focus and beside it', async () => {
   const games = ['a', 'b'].map((id) => game({ id, system: 'psp', cover: `data://${id}.jpg` }))
-  const view = await show(<FlatShelf games={games} index={0} lifted={false} />)
+  const shown = (index: number) => (
+    <FlatShelf games={games} index={index} view="Showcase" aside={false} pictures={false} />
+  )
+  const view = await show(shown(0))
   load(view, 600, 900)
   await act(async () => {})
-  view.rerender(<FlatShelf games={games} index={1} lifted={false} />)
+  view.rerender(shown(1))
   await act(async () => {})
   expect(shelf.part).toHaveBeenCalledTimes(2)
 })

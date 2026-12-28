@@ -1,13 +1,14 @@
 //! Draws the shelf to PNG files and prints how long each step takes.
-//! `cargo run --release --example shots -- <covers dir> <out dir> [threads] [background]`
+//! `cargo run --release --example shots -- <covers dir> <out dir> [threads] [console logos dir]`
 //!
 //! The first word of a file's name says which box it goes in (`ps5`, `ps4`,
 //! `switch2`, `switch`, `n64`, anything else is an app). `<name>-hero.jpg` is the
 //! wide picture of that game, and an empty file is a game without a cover.
 //!
-//! `still-NN.png` is the shelf at rest on each game with its own backdrop (or
-//! `background` for all of them), `move-N.png` are frames of one step to the
-//! right, `panel.png` has the case in focus held beside the Options panel.
+//! For each of the two views, `<view>-NN.png` is the shelf at rest on a game, `<view>-move-N.png`
+//! are frames of one step to the right and `<view>-panel.png` has it moved over for a panel.
+//! `change-N.png` are frames from one view to the other, and `picture-N.png` a game's own
+//! picture behind instead of the waves.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -19,8 +20,9 @@ use shelf_render::print::{Inputs, compose};
 use shelf_render::raster::{Behind, Renderer};
 use shelf_render::shade::Art;
 use shelf_render::sprite::draw;
-use shelf_render::stage::{Sprites, Stage};
+use shelf_render::stage::{Case, Stage, View};
 use shelf_render::texture::{Bitmap, Texture, encode, parse_hex};
+use shelf_render::waves::Waves;
 
 const SIZE: (usize, usize) = (1920, 1080);
 
@@ -98,29 +100,38 @@ fn main() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "png" || e == "jpg"))
-        .filter(|p| !p.to_string_lossy().contains("-hero"))
+        .filter(|p| !["-hero", "-logo"].iter().any(|s| p.to_string_lossy().contains(s)))
         .collect();
     files.sort();
-    let (small, large) = Stage::scales(SIZE.1);
     let one = Renderer::new(1);
-    let mut specs = Vec::new();
-    let mut made = Vec::new();
+    let (mut specs, mut made) = (Vec::new(), Vec::new());
     let (mut printing, mut drawing) = (0.0, 0.0);
-    let mut backdrops = Vec::new();
-    let mut painting: Vec<f32> = Vec::new();
+    let mut pictures = Vec::new();
     let read = |file: &Path| {
         let bytes = std::fs::read(file).ok().filter(|b| !b.is_empty())?;
         Some(Bitmap::decode(&bytes).unwrap())
     };
-    let given = args.get(4).map(|file| read(Path::new(file)).unwrap());
     for file in &files {
         let name = file.file_stem().unwrap().to_string_lossy();
         let spec = spec(&name);
         let cover = read(file);
-        let title = name.replace(['-', '_'], " ");
+        let title = name.split_once(['-', '_']).map_or(name.to_string(), |(_, t)| t.replace(['-', '_'], " "));
+        let logo = args.get(4).and_then(|d| {
+            read(&Path::new(d).join(format!("{}.png", name.split(['-', '_']).next().unwrap())))
+        });
+        let wordmark = read(&file.with_file_name(format!("{name}-logo.png")));
         let t = Instant::now();
-        let p = compose(&spec, &Inputs { title: &title, cover: cover.as_ref(), art: false, logo: None });
-        let [r, g, b] = encode(p.accent * 0.3);
+        let p = compose(
+            &spec,
+            &Inputs {
+                title: &title,
+                cover: cover.as_ref(),
+                art: false,
+                logo: logo.as_ref(),
+                wordmark: wordmark.as_ref(),
+            },
+        );
+        let [r, g, b] = encode(p.colours[0] * 0.3);
         let art = Art {
             front: Arc::new(Texture::new(p.front)),
             spine: Arc::new(Texture::new(p.spine)),
@@ -128,23 +139,13 @@ fn main() {
         };
         printing += t.elapsed().as_secs_f32();
         let t = Instant::now();
-        let sprites = Sprites {
-            small: draw(&one, &spec, &art, small, 0.0),
-            large: draw(&one, &spec, &art, large, 1.0),
-            accent: p.accent,
-        };
+        let faces = draw(&one, &spec, &art, Stage::scale(SIZE.1));
         drawing += t.elapsed().as_secs_f32();
-        let hero = read(&file.with_file_name(format!("{name}-hero.jpg")));
-        let t = Instant::now();
-        let backdrop = match (given.as_ref().or(hero.as_ref()), &cover) {
-            (Some(wide), _) => Backdrop::picture(SIZE.0, SIZE.1, wide, false),
-            (None, Some(cover)) if !spec.label.is_empty() => Backdrop::blurred(SIZE.0, SIZE.1, cover),
-            _ => Backdrop::tinted(SIZE.0, SIZE.1, p.accent),
-        };
-        painting.push(t.elapsed().as_secs_f32() * 1000.0);
-        backdrops.push(backdrop);
+        if let Some(wide) = read(&file.with_file_name(format!("{name}-hero.jpg"))) {
+            pictures.push((specs.len(), Backdrop::picture(SIZE.0, SIZE.1, &wide, false)));
+        }
         specs.push(Arc::new(spec));
-        made.push(Arc::new(sprites));
+        made.push(Arc::new(Case { faces, colours: p.colours }));
     }
     let n = files.len().max(1) as f32;
     let bytes: usize = made.iter().map(|m| m.bytes()).sum();
@@ -156,18 +157,20 @@ fn main() {
         bytes as f32 / n / (1 << 20) as f32,
     );
 
-    painting.sort_by(f32::total_cmp);
-    println!("backdrops: {:.1} ms in the middle, {:.1} ms at most", painting[painting.len() / 2], painting[painting.len() - 1]);
     let renderer = Renderer::new(threads);
     let mut stage = Stage::new(SIZE.0, SIZE.1);
     stage.set(specs, 0);
     for (i, m) in made.iter().enumerate() {
         stage.put(i, Some(m.clone()));
     }
-    let settle = |stage: &mut Stage| while stage.step(1.0 / 60.0) {};
-    let shot = |stage: &Stage, name: &str, game: usize| -> f32 {
-        let backdrop = &backdrops[game.min(backdrops.len() - 1)];
-        let behind = Behind { old: backdrop, new: backdrop, fade: 1.0, dim: stage.dim() };
+    let mut waves = Waves::new(SIZE.0, SIZE.1);
+    let settle = |stage: &mut Stage, waves: &mut Waves| {
+        while stage.step(1.0 / 60.0) {}
+        waves.tint(stage.colours().unwrap());
+        waves.settle();
+        waves.step(7.0, true);
+    };
+    let shot = |stage: &Stage, behind: Behind, name: &str| -> f32 {
         let mut px = Vec::new();
         let mut times: Vec<f32> = (0..9)
             .map(|_| {
@@ -180,27 +183,49 @@ fn main() {
         save(&out.join(name), &px);
         times[4]
     };
-    for i in 0..files.len() {
-        stage.focus(i);
-        settle(&mut stage);
-        let ms = shot(&stage, &format!("still-{i:02}.png"), i);
-        println!("still-{i:02}.png: {ms:.2} ms a frame on {threads} threads");
+    let t = Instant::now();
+    for _ in 0..100 {
+        waves.step(1.0 / 60.0, true);
     }
-    stage.focus(0);
-    settle(&mut stage);
-    stage.focus(1);
-    let mut slowest = 0.0f32;
+    println!("waves: {:.2} ms to move them", t.elapsed().as_secs_f32() * 10.0);
+    for (view, name) in [(View::Showcase, "showcase"), (View::Bookshelf, "bookshelf")] {
+        stage.view(view, true);
+        for i in 0..files.len() {
+            stage.focus(i);
+            settle(&mut stage, &mut waves);
+            let ms = shot(&stage, Behind::Waves(&waves), &format!("{name}-{i:02}.png"));
+            println!("{name}-{i:02}.png: {ms:.2} ms a frame on {threads} threads");
+        }
+        let from = files.len() / 3;
+        stage.focus(from);
+        settle(&mut stage, &mut waves);
+        stage.focus(from + 1);
+        let mut slowest = 0.0f32;
+        for i in 0..6 {
+            for _ in 0..3 {
+                stage.step(1.0 / 60.0);
+            }
+            slowest = slowest.max(shot(&stage, Behind::Waves(&waves), &format!("{name}-move-{i}.png")));
+        }
+        println!("{name}-move-N.png: up to {slowest:.2} ms a frame while moving");
+        settle(&mut stage, &mut waves);
+        stage.aside(true);
+        settle(&mut stage, &mut waves);
+        shot(&stage, Behind::Waves(&waves), &format!("{name}-panel.png"));
+        stage.aside(false);
+        settle(&mut stage, &mut waves);
+    }
+    stage.view(View::Showcase, false);
     for i in 0..6 {
-        for _ in 0..3 {
+        for _ in 0..5 {
             stage.step(1.0 / 60.0);
         }
-        slowest = slowest.max(shot(&stage, &format!("move-{i}.png"), 1));
+        shot(&stage, Behind::Waves(&waves), &format!("change-{i}.png"));
     }
-    println!("move-N.png: up to {slowest:.2} ms a frame while moving");
-    settle(&mut stage);
-    stage.focus(3);
-    settle(&mut stage);
-    stage.lift(true);
-    settle(&mut stage);
-    shot(&stage, "panel.png", 3);
+    for (n, (game, picture)) in pictures.iter().enumerate() {
+        stage.focus(*game);
+        settle(&mut stage, &mut waves);
+        let behind = Behind::Pictures { old: picture, new: picture, fade: 1.0 };
+        shot(&stage, behind, &format!("picture-{n}.png"));
+    }
 }

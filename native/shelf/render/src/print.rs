@@ -25,9 +25,14 @@ const SCAN: f32 = 0.05;
 /// art keeps 0.61 on the narrowest case.
 const KEPT: f32 = 0.5;
 /// Spines narrower than this, in millimetres, carry no text.
-const SPINE_TEXT: f32 = 9.0;
+const SPINE_TEXT: f32 = 5.0;
 /// From this width on there is room for two lines of it.
 const SPINE_TWO: f32 = 20.0;
+/// A game's logo stands on a spine when it is at least this many times as wide as high:
+/// the lettering of others would be too small to read.
+const WORDMARK: f32 = 3.6;
+/// How light the ground of a spine may be, so that white letters stand out on it.
+const GROUND: (f32, f32) = (0.014, 0.062);
 
 pub struct Inputs<'a> {
     pub title: &'a str,
@@ -35,30 +40,33 @@ pub struct Inputs<'a> {
     pub cover: Option<&'a Bitmap>,
     /// It is known to be no scan, whatever its shape.
     pub art: bool,
-    /// The console's logo on a clear background, for the header strip. Its name in
-    /// plain letters stands there without one.
+    /// The console's logo on a clear background, for the header strip and the top of the
+    /// spine. Its name in plain letters stands there without one.
     pub logo: Option<&'a Bitmap>,
+    /// The game's own logo, for the spine.
+    pub wordmark: Option<&'a Bitmap>,
 }
 
 pub struct Printed {
     pub front: Bitmap,
     pub spine: Bitmap,
-    /// Dominant colour, for the picture behind and the controller's light.
-    pub accent: V3,
+    /// What the cover is known by, for the light behind and the controller's.
+    pub colours: [V3; 2],
 }
 
 pub fn compose(spec: &CaseSpec, i: &Inputs) -> Printed {
-    let accent = accent(spec, i.cover);
+    let colours = colours(spec, i.cover);
     Printed {
-        front: front(spec, i, accent),
-        spine: spine(spec, i, accent),
-        accent,
+        front: front(spec, i, colours[0]),
+        spine: spine(spec, i, colours[0]),
+        colours,
     }
 }
 
-/// The colour a case is known by: from its cover, or else its system's.
-pub fn accent(spec: &CaseSpec, cover: Option<&Bitmap>) -> V3 {
-    cover.map_or_else(|| house_colour(spec), vivid)
+/// The two colours a case is known by: from its cover, or else its system's. The second
+/// one is another when the cover has another, and close to the first when it has not.
+pub fn colours(spec: &CaseSpec, cover: Option<&Bitmap>) -> [V3; 2] {
+    cover.map_or_else(|| [house_colour(spec); 2], vivid)
 }
 
 /// What a cover without a picture is printed on: the more colourful of the band
@@ -171,15 +179,19 @@ fn plain(out: &mut Bitmap, body: (i32, i32, u32, u32), title: &str, accent: V3) 
 }
 
 /// Fits a logo into the middle of `(x, y, w, h)`, or to its left when not `centred`.
-/// One that is only a shape takes the colour of the lettering; one on a field of its
-/// own is drawn as it is.
-fn emblem(out: &mut Bitmap, logo: &Bitmap, area: (f32, f32, f32, f32), centred: bool, ink: V3) {
+/// All of it takes the colour `ink`, or keeps its own without one.
+fn emblem(
+    out: &mut Bitmap,
+    logo: &Bitmap,
+    area: (f32, f32, f32, f32),
+    centred: bool,
+    ink: Option<V3>,
+) {
     let (x, y, w, h) = area;
     let k = (w / logo.w as f32).min(h / logo.h as f32);
     let (lw, lh) = (((logo.w as f32 * k) as u32).max(1), ((logo.h as f32 * k) as u32).max(1));
     let left = x + if centred { (w - lw as f32) * 0.5 } else { 0.0 };
     let (left, top) = (left.round() as i32, (y + (h - lh as f32) * 0.5).round() as i32);
-    let solid = is_solid(logo);
     let lut = to_linear();
     // Averages what falls on each pixel, so that thin lines stay smooth.
     let n = (1.0 / k).ceil().clamp(2.0, 8.0) as u32;
@@ -204,13 +216,18 @@ fn emblem(out: &mut Bitmap, logo: &Bitmap, area: (f32, f32, f32, f32), centred: 
             if px < 0 || py < 0 || px as u32 >= out.w || py as u32 >= out.h {
                 continue;
             }
-            let own = if solid { c * (1.0 / a) } else { ink };
+            let own = ink.unwrap_or(c * (1.0 / a));
             let p = out.get(px as u32, py as u32);
             let under = v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]);
             let e = encode(under.lerp(own, a / (n * n) as f32));
             put(out, px, py, [e[0], e[1], e[2], 255]);
         }
     }
+}
+
+/// The colour for a logo that is only a shape. One on a field of its own keeps its colours.
+fn shape_ink(logo: &Bitmap, ink: V3) -> Option<V3> {
+    (!is_solid(logo)).then_some(ink)
 }
 
 /// Whether a logo brings its own background: then its corners are not clear.
@@ -231,7 +248,7 @@ fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32, logo: Option<&Bitmap>)
                 let (b, side) = ((band - rule.min(band)) as f32, band as f32 * 0.42);
                 let tall = b * if is_solid(logo) { 1.0 } else { 0.54 };
                 let room = (side, (b - tall) * 0.5, w as f32 - 2.0 * side, tall);
-                return emblem(out, logo, room, spec.centred, spec.ink);
+                return emblem(out, logo, room, spec.centred, shape_ink(logo, spec.ink));
             }
             let px = label(w as f32 * 0.8, band as f32 * 0.52);
             let x = if spec.centred {
@@ -256,7 +273,7 @@ fn branding(out: &mut Bitmap, spec: &CaseSpec, band: u32, logo: Option<&Bitmap>)
             if let Some(logo) = logo {
                 let edge = band as f32 * if is_solid(logo) { 0.0 } else { 0.14 };
                 let side = band as f32 - 2.0 * edge;
-                return emblem(out, logo, (edge, edge, side, side), true, spec.ink);
+                return emblem(out, logo, (edge, edge, side, side), true, shape_ink(logo, spec.ink));
             }
             let px = label(band as f32 * 0.8, band as f32 * 0.3);
             let x = (band as f32 - width(BOLD, &spec.label, px)) * 0.5;
@@ -273,64 +290,176 @@ fn across(out: &mut Bitmap, (x, y, w, h): (i32, i32, u32, u32), from: V3, to: V3
     }
 }
 
+/// Reads top to bottom, like every spine sold in the UK and US.
 fn spine(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
     let (w, h) = size(spec.spine_size(), SPINE_DPMM);
     let base = match spec.kind {
-        Kind::Keep => accent.lerp(v3(0.012, 0.012, 0.016), 0.82),
+        Kind::Keep => {
+            let light = luma(accent).max(1e-3);
+            accent * (light.clamp(GROUND.0, GROUND.1) / light)
+        }
         Kind::Carton => i.cover.map_or(accent, edge_colour),
     };
     let mut out = Bitmap::new(w, h, [0, 0, 0, 255]);
-    gradient(&mut out, (0, 0, w, h), base * 1.15, base * 0.8);
+    gradient(&mut out, (0, 0, w, h), base * 1.12, base * 0.82);
     if spec.spine_size().0 < SPINE_TEXT {
         return out;
     }
-    let head = (h as f32 * 0.20) as u32;
-    if spec.band > 0.0 {
-        fill(&mut out, (0, 0, w, head), spec.band_color);
+    let ink = if luma(base) < 0.18 { v3(0.92, 0.92, 0.92) } else { v3(0.01, 0.01, 0.012) };
+    let head = spine_head(&mut out, spec, i.logo, ink);
+    let (wide, start) = (w as f32, head + h as f32 * 0.03);
+    let room = h as f32 * 0.97 - start;
+    if let Some((logo, ink)) = i.wordmark.and_then(|logo| lettering(logo, base)) {
+        let (tall, long) = (wide * 0.74, room * 0.72);
+        return {
+            emblem(&mut out, &logo, ((wide - tall) * 0.5, start, tall, long.max(room)), true, ink);
+            out
+        };
     }
-    let light = luma(base) < 0.35;
-    let ink = if light {
-        v3(1.0, 1.0, 1.0)
-    } else {
-        v3(0.01, 0.01, 0.012)
-    };
-    // Reads top to bottom, like every spine sold in the UK and US.
-    let cap = w as f32 * 0.50;
-    let label_px = cap.min(head as f32 * 0.8 / width(BOLD, &spec.label, 1.0).max(0.1));
-    let label_w = width(BOLD, &spec.label, label_px);
-    let baseline = |px: f32| w as f32 * 0.5 - px * 0.36;
-    text(
-        &mut out,
-        BOLD,
-        &spec.label,
-        baseline(label_px),
-        (head as f32 - label_w) * 0.5,
-        label_px,
-        if spec.band > 0.0 { spec.ink } else { ink },
-        Turn::Down,
-    );
-    let start = head as f32 + h as f32 * 0.03;
-    let room = h as f32 * 0.96 - start;
-    let px = (w as f32 * 0.60).min(room / width(SEMI, i.title, 1.0).max(0.1));
-    if px >= w as f32 * 0.42 || spec.spine_size().0 < SPINE_TWO {
-        let px = px.max(w as f32 * 0.30);
+    let baseline = |px: f32| wide * 0.5 - px * 0.36;
+    let middle = |s: &str, px: f32| start + (room - width(SEMI, s, px)).max(0.0) * 0.5;
+    let px = (wide * 0.54).min(room / width(SEMI, i.title, 1.0).max(0.1));
+    if px >= wide * 0.40 || spec.spine_size().0 < SPINE_TWO {
+        let px = px.max(wide * 0.36);
         let title = ellipsis(SEMI, i.title, px, room);
-        text(&mut out, SEMI, &title, baseline(px), start, px, ink, Turn::Down);
+        let y = middle(&title, px);
+        text(&mut out, SEMI, &title, baseline(px), y, px, ink, Turn::Down);
         return out;
     }
     // On a thick side a long title has two lines, the first one to the right.
-    let px = w as f32 * 0.32;
+    let mut px = wide * 0.32;
+    while px > wide * 0.24 && wrap(SEMI, i.title, px, room).len() > 2 {
+        px -= wide * 0.01;
+    }
     let mut lines = wrap(SEMI, i.title, px, room);
     if lines.len() > 2 {
         let rest = lines.split_off(1).join(" ");
         lines.push(ellipsis(SEMI, &rest, px, room));
     }
-    let middle = (lines.len() - 1) as f32 * 0.5;
+    let half = (lines.len() - 1) as f32 * 0.5;
     for (n, line) in lines.iter().enumerate() {
-        let x = baseline(px) + (middle - n as f32) * px * 1.2;
-        text(&mut out, SEMI, line, x, start, px, ink, Turn::Down);
+        let x = baseline(px) + (half - n as f32) * px * 1.2;
+        text(&mut out, SEMI, line, x, middle(line, px), px, ink, Turn::Down);
     }
     out
+}
+
+/// What names the system at the top of a spine: its symbol or short name in a square, or
+/// else all of its logo or its name, turned like the title. Tells how far down that goes.
+fn spine_head(out: &mut Bitmap, spec: &CaseSpec, logo: Option<&Bitmap>, ink: V3) -> f32 {
+    let (w, square, long) = (out.w as f32, out.w as f32 * 1.02, out.h as f32 * 0.20);
+    let printed = spec.band > 0.0;
+    let ink = if printed { spec.ink } else { ink };
+    let field = |out: &mut Bitmap, tall: f32| {
+        if printed {
+            fill(out, (0, 0, out.w, tall as u32), spec.band_color);
+        }
+        tall
+    };
+    let own = logo.is_some_and(is_solid);
+    let logo_ink = (!own).then_some(ink);
+    let fits = |s: &Bitmap| (0.55..=1.7).contains(&(s.w as f32 / s.h as f32));
+    match logo.map(|l| symbol(l).unwrap_or_else(|| trimmed(l))) {
+        Some(logo) if fits(&logo) => {
+            let tall = field(out, square);
+            let edge = w * if own { 0.0 } else { 0.15 };
+            emblem(out, &logo, (edge, edge, w - 2.0 * edge, tall - 2.0 * edge), true, logo_ink);
+            tall
+        }
+        Some(logo) => {
+            let (tall, side) = (field(out, long), w * 0.56);
+            let area = ((w - side) * 0.5, tall * 0.08, side, tall * 0.84);
+            emblem(out, &turned(&logo), area, true, logo_ink);
+            tall
+        }
+        None if spec.label.is_empty() => 0.0,
+        None => {
+            let wide = width(BOLD, &spec.label, 1.0).max(0.1);
+            let px = w * 0.84 / wide;
+            if px >= w * 0.26 {
+                let (tall, px) = (field(out, square), px.min(w * 0.40));
+                let x = (w - wide * px) * 0.5;
+                text(out, BOLD, &spec.label, x, tall * 0.5 + px * 0.36, px, ink, Turn::None);
+                return tall;
+            }
+            let (tall, px) = (field(out, long), (w * 0.50).min(long * 0.84 / wide));
+            let y = (tall - wide * px) * 0.5;
+            text(out, BOLD, &spec.label, w * 0.5 - px * 0.36, y, px, ink, Turn::Down);
+            tall
+        }
+    }
+}
+
+fn cut(b: &Bitmap, (x, y, w, h): (u32, u32, u32, u32)) -> Bitmap {
+    let mut out = Bitmap::new(w.max(1), h.max(1), [0; 4]);
+    for j in 0..out.h {
+        for i in 0..out.w {
+            put(&mut out, i as i32, j as i32, b.get((x + i).min(b.w - 1), (y + j).min(b.h - 1)));
+        }
+    }
+    out
+}
+
+/// Without the clear space around it.
+fn trimmed(b: &Bitmap) -> Bitmap {
+    let [x, y, w, h] = b.drawn();
+    let of = |part: f32, all: u32| (part * all as f32).round() as u32;
+    cut(b, (of(x, b.w), of(y, b.h), of(w, b.w), of(h, b.h)))
+}
+
+/// A quarter clockwise: what read from left to right then reads from top to bottom.
+fn turned(b: &Bitmap) -> Bitmap {
+    let mut out = Bitmap::new(b.h, b.w, [0; 4]);
+    for y in 0..b.h {
+        for x in 0..b.w {
+            put(&mut out, (b.h - 1 - y) as i32, x as i32, b.get(x, y));
+        }
+    }
+    out
+}
+
+/// The symbol that stands at the left of a wide logo, higher than the name beside it and
+/// further from it than letters are from each other.
+fn symbol(logo: &Bitmap) -> Option<Bitmap> {
+    let logo = trimmed(logo);
+    if (logo.w as f32) < logo.h as f32 * 1.7 {
+        return None;
+    }
+    let clear = |x: &u32| (0..logo.h).all(|y| logo.get(*x, y)[3] < 40);
+    let (mut end, mut next) = (0, 0);
+    while next - end < logo.h.div_ceil(5) {
+        end = (next..logo.w).find(clear)?;
+        next = (end..logo.w).find(|x| !clear(x))?;
+    }
+    let (first, rest) = (trimmed(&cut(&logo, (0, 0, end, logo.h))), trimmed(&cut(&logo, (next, 0, logo.w - next, logo.h))));
+    let shape = first.w as f32 / first.h as f32;
+    ((0.6..1.6).contains(&shape) && first.h as f32 >= rest.h as f32 * 1.12).then_some(first)
+}
+
+/// A game's logo turned for a spine of the colour `base`, if it can be read there: in its
+/// own colours, or in white when it is nothing but dark letters.
+fn lettering(logo: &Bitmap, base: V3) -> Option<(Bitmap, Option<V3>)> {
+    if is_solid(logo) {
+        return None;
+    }
+    let logo = trimmed(logo);
+    if (logo.w as f32) < logo.h as f32 * WORDMARK {
+        return None;
+    }
+    let lut = to_linear();
+    let (mut sum, mut colour, mut weight) = (0.0, 0.0, 0.0f32);
+    for p in logo.px.iter().filter(|p| p[3] > 127) {
+        sum += luma(v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]));
+        colour += f32::from(p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])) / 255.0;
+        weight += 1.0;
+    }
+    let (light, colour) = (sum / weight.max(1.0), colour / weight.max(1.0));
+    let contrast = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    if contrast(light, luma(base)) >= 3.0 {
+        return Some((turned(&logo), None));
+    }
+    let plain = light < 0.05 && colour < 0.08 && luma(base) < 0.18;
+    plain.then(|| (turned(&logo), Some(v3(0.92, 0.92, 0.92))))
 }
 
 /// Draws `art` into `area`, edge to edge. Only a shape far from it, such as a wide
@@ -501,26 +630,54 @@ pub fn luma(c: V3) -> f32 {
     c.dot(v3(0.2126, 0.7152, 0.0722))
 }
 
-/// The average of the most colourful pixels: a stronger tint than the plain mean.
-fn vivid(b: &Bitmap) -> V3 {
+/// The two hues that say most, each the average of its most colourful pixels: a stronger
+/// tint than the plain mean, and one that opposite colours do not turn to mud.
+fn vivid(b: &Bitmap) -> [V3; 2] {
+    const HUES: usize = 12;
     let lut = to_linear();
     let step = (b.px.len() / 6000).max(1);
-    let (mut sum, mut weight) = (b.mean() * 0.02, 0.02);
+    let mut hues = [(V3::ZERO, 0.0f32); HUES];
     for p in b.px.iter().step_by(step) {
-        let (hi, lo) = (
-            p[0].max(p[1]).max(p[2]) as f32 / 255.0,
-            p[0].min(p[1]).min(p[2]) as f32 / 255.0,
-        );
-        let k = (hi - lo).powi(2) * hi;
-        sum = sum
-            + v3(
-                lut[p[0] as usize],
-                lut[p[1] as usize],
-                lut[p[2] as usize],
-            ) * k;
-        weight += k;
+        let [r, g, bl] = [p[0], p[1], p[2]].map(|c| f32::from(c) / 255.0);
+        let (hi, lo) = (r.max(g).max(bl), r.min(g).min(bl));
+        let d = hi - lo;
+        if d <= 0.0 {
+            continue;
+        }
+        let hue = if hi == r {
+            (g - bl) / d
+        } else if hi == g {
+            2.0 + (bl - r) / d
+        } else {
+            4.0 + (r - g) / d
+        };
+        let k = d * d * hi;
+        let at = &mut hues[((hue / 6.0).rem_euclid(1.0) * HUES as f32) as usize % HUES];
+        at.0 = at.0 + v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]) * k;
+        at.1 += k;
     }
-    sum * (1.0 / weight)
+    // Neighbours belong together: a colour is rarely all in one of them.
+    let around = |i: usize| {
+        [HUES - 1, 0, 1].iter().fold((V3::ZERO, 0.0), |sum, by| {
+            let one = hues[(i + by) % HUES];
+            (sum.0 + one.0, sum.1 + one.1)
+        })
+    };
+    let most = |far: &dyn Fn(usize) -> bool| {
+        (0..HUES).filter(|i| far(*i)).max_by(|a, b| around(*a).1.total_cmp(&around(*b).1)).unwrap_or(0)
+    };
+    let samples = b.px.len().div_ceil(step) as f32;
+    let (mean, faint) = (b.mean(), samples * 6e-4);
+    let colour = |i: usize| {
+        let (sum, weight) = around(i);
+        (sum + mean * faint) * (1.0 / (weight + faint))
+    };
+    let first = most(&|_| true);
+    let apart = |i: usize| (i + HUES - first) % HUES;
+    let second = most(&|i| (3..=HUES - 3).contains(&apart(i)));
+    let one = colour(first);
+    let enough = around(second).1 > (around(first).1 * 0.10).max(faint * 2.0);
+    [one, if enough { colour(second) } else { one.lerp(mean, 0.35) }]
 }
 
 /// The colour along the left edge, which a carton's side panel continues.
@@ -670,7 +827,7 @@ mod tests {
     use crate::testing::keep;
 
     fn inputs<'a>(title: &'a str, cover: Option<&'a Bitmap>) -> Inputs<'a> {
-        Inputs { title, cover, art: false, logo: None }
+        Inputs { title, cover, art: false, logo: None, wordmark: None }
     }
 
     #[test]
@@ -870,6 +1027,84 @@ mod tests {
         assert!(low.iter().all(|c| c[0] < 150));
     }
 
+    /// White bars on a clear ground, each from `x` to `x + w` and `tall` high.
+    fn bars(size: (u32, u32), bars: &[(u32, u32, u32)], ink: [u8; 4]) -> Bitmap {
+        let mut b = Bitmap::new(size.0, size.1, [0; 4]);
+        for &(x, w, tall) in bars {
+            for (j, i) in (0..tall).flat_map(|j| (x..x + w).map(move |i| (j, i))) {
+                put(&mut b, i as i32, ((size.1 - tall) / 2 + j) as i32, ink);
+            }
+        }
+        b
+    }
+
+    #[test]
+    fn the_symbol_of_a_console_is_told_from_the_name_beside_it() {
+        // Like that of a PlayStation: a symbol in two parts, and the name in smaller letters.
+        let found = symbol(&bars((300, 60), &[(10, 28, 50), (40, 30, 50), (90, 40, 30), (134, 40, 30)], [255; 4])).unwrap();
+        assert_eq!((found.w, found.h), (60, 50));
+        // A name alone, and a logo that is a square already.
+        assert!(symbol(&bars((300, 60), &[(10, 40, 50), (55, 40, 50), (100, 40, 50)], [255; 4])).is_none());
+        assert!(symbol(&bars((60, 60), &[(5, 50, 50)], [255; 4])).is_none());
+    }
+
+    #[test]
+    fn a_spine_has_the_symbol_in_a_square_at_the_top() {
+        let spec = keep();
+        let logo = bars((300, 60), &[(10, 60, 50), (90, 40, 30)], [9, 9, 9, 255]);
+        let s = compose(&spec, &Inputs { logo: Some(&logo), ..inputs("Game", None) }).spine;
+        let (band, ink) = (encode(spec.band_color), encode(spec.ink));
+        assert_eq!(s.get(2, 2)[..3], band);
+        assert!(s.get(s.w / 2, s.w / 2)[0].abs_diff(ink[0]) < 12, "{:?}", s.get(s.w / 2, s.w / 2));
+        assert_ne!(s.get(2, s.w + 4)[..3], band, "a square and no more");
+    }
+
+    #[test]
+    fn a_title_stands_in_the_middle_of_the_rest_of_the_spine() {
+        let s = compose(&keep(), &inputs("Stray", None)).spine;
+        let lit: Vec<u32> = (s.w + 9..s.h).filter(|&y| (0..s.w).any(|x| s.get(x, y)[0] > 220)).collect();
+        let (first, last) = (lit[0], lit[lit.len() - 1]);
+        let middle = (first + last) as f32 / 2.0;
+        assert!((middle - (s.w + s.h) as f32 / 2.0).abs() < s.h as f32 * 0.03, "{first} to {last} of {}", s.h);
+    }
+
+    #[test]
+    fn a_wide_logo_of_the_game_replaces_the_title_when_it_can_be_read() {
+        let dark = v3(0.03, 0.01, 0.01);
+        let wide = |ink| bars((400, 60), &[(5, 390, 50)], ink);
+        let (gold, ink) = lettering(&wide([230, 190, 90, 255]), dark).unwrap();
+        assert!(ink.is_none() && gold.h > gold.w, "turned, and in its own colours");
+        assert!(lettering(&wide([4, 4, 4, 255]), dark).unwrap().1.is_some(), "black letters turn white");
+        assert!(lettering(&wide([120, 10, 10, 255]), v3(0.10, 0.01, 0.01)).is_none(), "red on red");
+        assert!(lettering(&bars((100, 60), &[(5, 90, 50)], [255; 4]), dark).is_none(), "too high for a spine");
+        assert!(lettering(&Bitmap::new(400, 60, [255; 4]), dark).is_none(), "a picture and no lettering");
+    }
+
+    #[test]
+    fn white_letters_can_be_read_on_a_spine_of_any_colour() {
+        for c in [[255, 230, 0, 255], [0, 255, 60, 255], [200, 10, 10, 255], [250, 250, 250, 255], [0, 0, 0, 255]] {
+            let s = compose(&keep(), &inputs("", Some(&Bitmap::new(600, 900, c)))).spine;
+            let lut = to_linear();
+            let p = s.get(s.w / 2, s.h / 2);
+            let light = luma(v3(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize]));
+            assert!((0.92 + 0.05) / (light + 0.05) >= 4.5, "{c:?} gives {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_cover_of_two_colours_is_known_by_both() {
+        let mut b = Bitmap::new(100, 100, [20, 60, 200, 255]);
+        b.px[..3000].fill([210, 40, 20, 255]);
+        let [one, two] = colours(&keep(), Some(&b));
+        assert!(one.z > one.x * 4.0, "mostly blue: {one:?}");
+        assert!(two.x > two.z * 4.0, "and red: {two:?}");
+        // One colour, or none.
+        let [one, two] = colours(&keep(), Some(&Bitmap::new(100, 100, [20, 60, 200, 255])));
+        assert!(one.z > one.x * 4.0 && two.z > two.x * 3.0);
+        let grey = colours(&keep(), Some(&Bitmap::new(100, 100, [90, 90, 90, 255])));
+        assert!(grey.iter().all(|c| (c.x - c.z).abs() < 1e-3 && c.x > 0.0));
+    }
+
     #[test]
     fn a_thin_edge_carries_no_text() {
         let tile = CaseSpec { d: 6.0, band: 0.0, ..keep() };
@@ -881,6 +1116,24 @@ mod tests {
             assert!((0..p.spine.w).all(|x| p.spine.get(x, y) == row));
         }
         assert_eq!(first[3], 255);
+    }
+
+    #[test]
+    fn the_thinnest_boxes_still_name_their_game() {
+        // A Switch case and the tile of an app, at the smallest size there is of them.
+        for (d, bevel) in [(10.0 * 0.79, 0.9 * 0.79), (7.0 * 0.79, 0.0)] {
+            let thin = CaseSpec { d, bevel, ..keep() }.sanitised();
+            let [with, without] = ["Stray", ""].map(|title| compose(&thin, &inputs(title, None)).spine);
+            assert_ne!(with.px, without.px, "{d} mm");
+        }
+    }
+
+    #[test]
+    fn a_thick_box_has_the_whole_title_on_two_lines() {
+        let box_ = CaseSpec { w: 190.0, h: 135.0, d: 32.0, band: 0.0, ..keep() }.sanitised();
+        let whole = compose(&box_, &inputs("The Legend of Zelda: Ocarina of Time", None)).spine;
+        let longer = compose(&box_, &inputs("The Legend of Zelda: Ocarina of Time Tim", None)).spine;
+        assert_ne!(whole.px, longer.px, "the last word is there");
     }
 
     #[test]

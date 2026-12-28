@@ -142,7 +142,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                   {facts.join('    ·    ')}
                 </Text>
               </View>
-              <Lines width={1280} size={56} className="font-light text-white">
+              <Lines width={1280} size={52} bold className="text-white">
                 {game.title}
               </Lines>
               {game.story ? (
@@ -204,7 +204,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
                     onFocus={onButton}
                     onPress={play}
                   >
-                    {isTile(game.system) ? 'Open' : 'Play Game'}
+                    {isTile(game.system) ? 'Open' : 'Play'}
                   </Button>
                 ) : null}
                 <Button
@@ -278,7 +278,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
           <View className="flex-row" style={{ gap: ROW.gap }}>
             {screenshots.length ? (
               <View className="gap-5">
-                <Text className="text-xl font-light text-white">Screenshots</Text>
+                <Text className="text-xl font-bold text-white">Screenshots</Text>
                 <View className="flex-row" style={{ gap: ROW.gap }}>
                   {screenshots.map((uri) => (
                     <Image
@@ -293,7 +293,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
             ) : null}
             {others.length ? (
               <View className="gap-5">
-                <Text className="text-xl font-light text-white">
+                <Text className="text-xl font-bold text-white">
                   More on {system(game.system).name}
                 </Text>
                 <View className="flex-row" style={{ gap: ROW.gap }}>

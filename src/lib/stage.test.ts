@@ -57,6 +57,51 @@ describe('stage', () => {
     expect(drawn).toHaveBeenCalledTimes(1)
   })
 
+  it('does not take a picture for proof that was asked for before the games were there', async () => {
+    // The light flows over an empty shelf, so there is always one on its way.
+    const asked: (() => void)[] = []
+    const stage = new Stage({
+      present: () =>
+        new Promise((done) => {
+          asked.push(() => done({ moving: false, flowing: true } as never))
+        }),
+      behind: async () => {},
+      show: async () => {},
+    } as unknown as Shelf)
+    const drawn = vi.fn()
+    void stage.drawn.then(drawn)
+    const wait = () => new Promise((done) => setTimeout(done, 5))
+    stage.do('behind', { pictures: false, flow: true })
+    stage.do('show', { games: [{ id: 'a' }] as never, focus: 0 })
+    asked.shift()?.()
+    await wait()
+    expect(drawn, 'that one still showed the empty shelf').not.toHaveBeenCalled()
+    asked.shift()?.()
+    await wait()
+    expect(drawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes on for as long as the light flows, which is no reason to wait', async () => {
+    let [frames, flowing] = [0, true]
+    const stage = new Stage({
+      present: async () => {
+        await new Promise((done) => setTimeout(done, 1))
+        return { moving: ++frames < 4, flowing }
+      },
+      show: async () => {},
+      behind: async () => {},
+    } as unknown as Shelf)
+    stage.do('show', { games: [{ id: 'a' }] as never, focus: 0 })
+    await stage.drawn
+    const before = frames
+    await vi.waitFor(() => expect(frames).toBeGreaterThan(before + 5))
+    flowing = false
+    await new Promise((done) => setTimeout(done, 10))
+    const after = frames
+    await new Promise((done) => setTimeout(done, 10))
+    expect(frames, 'at rest').toBe(after)
+  })
+
   it('gives the shelf up when it stops drawing, stops answering or throws', async () => {
     const focus = vi.fn(async () => {})
 
@@ -94,10 +139,14 @@ describe('toShelf', () => {
   const game = { id: 'a', title: 'A', system: 'ps5', cover: 'data://covers/ps5-a.jpg' } as Game
   const logos = { ps5: 'data://logos/ps5.png', ps4: null }
 
-  it('has the logo printed on a case, unless the scan of the box has it already', () => {
+  it('has the logos of the console and of the game, also for the spine of a scanned box', () => {
     expect(toShelf(game, logos).logo).toBe('data://logos/ps5.png')
     expect(toShelf({ ...game, cover: undefined }, logos).logo).toBe('data://logos/ps5.png')
-    expect(toShelf({ ...game, cover: 'data://covers/ps5-a--box.jpg' }, logos).logo).toBeUndefined()
+    const scan = { ...game, cover: 'data://covers/ps5-a--box.jpg', logo: 'data://logos/a.png' }
+    expect(toShelf(scan, logos)).toMatchObject({
+      logo: 'data://logos/ps5.png',
+      wordmark: 'data://logos/a.png',
+    })
     expect(toShelf({ ...game, system: 'ps4' }, logos).logo).toBeUndefined()
   })
 
