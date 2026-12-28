@@ -1,80 +1,103 @@
-//! A case drawn once in 3D and kept as a flat picture. Moving a case about the
-//! screen is then a copy, which is what keeps the shelf quick on the console.
+//! The faces of a case, each drawn once in 3D, straight on, and kept as a flat picture. A
+//! case at any angle is then two or three of them put side by side (see `raster.rs`), which
+//! costs no more than copying them. That is what keeps the shelf quick on the console.
+
+use std::f32::consts::FRAC_PI_2;
 
 use crate::format::CaseSpec;
 use crate::math::{V3, Xf, v3};
 use crate::mesh::{Mesh, Slab, slab};
-use crate::raster::{Camera, Frame, Part, Renderer, SHADOW_REACH, Shadow};
+use crate::raster::{Camera, Frame, Part, Renderer};
 use crate::shade::{Art, Light, Surface};
+use crate::texture::encode;
 
-/// How far every case is turned away from the viewer, so its spine shows.
-pub const YAW: f32 = 0.30;
-/// The camera, in millimetres from the case: far enough for calm perspective.
+/// The camera, in millimetres from the face: far enough for a calm play of light on it.
 const DISTANCE: f32 = 980.0;
-const EYE_HEIGHT: f32 = 90.0;
 /// The light of the room the cases stand in.
 const ROOM: V3 = v3(0.05, 0.07, 0.11);
-const SHADOW: f32 = 0.78;
+/// The tallest and the widest a case is shown, in millimetres. A higher one, such as that of
+/// a DVD, is made smaller as a whole, or it would stand in front of the bar at the top.
+const TALLEST: f32 = 176.0;
+const WIDEST: f32 = 190.0;
+/// A face turned away is only a few pixels wide. Reading it as it is would flicker, so there
+/// are copies this many times narrower, as high as the face itself.
+const NARROWER: [usize; 2] = [4, 16];
 
-/// A rectangle of pixels and where it goes: `dx`, `dy` is its top-left corner,
-/// measured from the point on the floor under the middle of the case.
+/// Premultiplied RGBA, one `u32` a pixel (red lowest), from the top left.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Layer {
+pub struct Level {
     pub w: usize,
-    pub h: usize,
-    pub dx: i32,
-    pub dy: i32,
-    pub px: Vec<u8>,
+    pub px: Vec<u32>,
 }
 
-impl Layer {
-    /// Cuts a premultiplied RGBA canvas down to the pixels that show. `alpha_only`
-    /// keeps one byte a pixel.
-    fn cropped(canvas: &[u8], (w, h): (usize, usize), anchor: (i32, i32), alpha_only: bool) -> Layer {
-        let shows = |x: usize, y: usize| canvas[(y * w + x) * 4 + 3] != 0;
-        let rows: Vec<usize> = (0..h).filter(|y| (0..w).any(|x| shows(x, *y))).collect();
-        let (Some(&y0), Some(&y1)) = (rows.first(), rows.last()) else {
-            return Layer::default();
-        };
-        let cols = |x: &usize| (y0..=y1).any(|y| shows(*x, y));
-        let x0 = (0..w).find(cols).unwrap_or(0);
-        let x1 = (0..w).rfind(cols).unwrap_or(0);
-        let (lw, lh) = (x1 - x0 + 1, y1 - y0 + 1);
-        let mut px = Vec::with_capacity(lw * lh * if alpha_only { 1 } else { 4 });
-        for y in y0..=y1 {
-            let row = &canvas[(y * w + x0) * 4..(y * w + x1 + 1) * 4];
-            if alpha_only {
-                px.extend(row.as_chunks::<4>().0.iter().map(|p| p[3]));
-            } else {
-                px.extend_from_slice(row);
+/// One side of a case.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Face {
+    pub h: usize,
+    /// The widest first. Never empty.
+    pub levels: Vec<Level>,
+}
+
+impl Face {
+    fn new(rgba: &[u8], w: usize) -> Face {
+        let px: Vec<u32> = rgba.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
+        let mut face = Face { h: px.len() / w.max(1), levels: vec![Level { w, px }] };
+        for by in NARROWER {
+            if w / by >= 2 {
+                let narrow = narrower(&face.levels[0], by);
+                face.levels.push(narrow);
             }
         }
-        Layer {
-            w: lw,
-            h: lh,
-            dx: x0 as i32 - anchor.0,
-            dy: y0 as i32 - anchor.1,
-            px,
+        face
+    }
+
+    /// The same colour all over.
+    pub fn plain([r, g, b]: [u8; 3]) -> Face {
+        Face { h: 1, levels: vec![Level { w: 1, px: vec![u32::from_le_bytes([r, g, b, 255])] }] }
+    }
+
+    /// The copy to read when the face is `wide` pixels wide on the screen.
+    pub fn level(&self, wide: f32) -> &Level {
+        let fits = |l: &&Level| l.w as f32 <= wide.max(1.0) * 2.2;
+        self.levels.iter().find(fits).unwrap_or(&self.levels[self.levels.len() - 1])
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.levels.iter().map(|l| l.px.len() * 4).sum()
+    }
+}
+
+fn narrower(from: &Level, by: usize) -> Level {
+    let w = from.w.div_ceil(by);
+    let mut px = Vec::with_capacity(w * from.px.len() / from.w.max(1));
+    for row in from.px.chunks_exact(from.w) {
+        for part in row.chunks(by) {
+            let mut sum = [0u32; 4];
+            for p in part {
+                for (s, c) in sum.iter_mut().zip(p.to_le_bytes()) {
+                    *s += u32::from(c);
+                }
+            }
+            let n = part.len() as u32;
+            px.push(u32::from_le_bytes(sum.map(|s| ((s + n / 2) / n) as u8)));
         }
     }
-
-    pub fn bytes(&self) -> usize {
-        self.px.len()
-    }
+    Level { w, px }
 }
 
-/// One case at one size.
+/// Everything there is to see of one case.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Sprite {
-    /// Premultiplied RGBA.
-    pub case: Layer,
-    /// One byte a pixel: how dark the floor is around the case.
-    pub shadow: Layer,
+pub struct Faces {
+    pub front: Face,
+    pub spine: Face,
+    /// The side it opens at, and the back. Nobody gets to see more of them than their colour.
+    pub edge: Face,
+    pub back: Face,
 }
 
-impl Sprite {
+impl Faces {
     pub fn bytes(&self) -> usize {
-        self.case.bytes() + self.shadow.bytes()
+        [&self.front, &self.spine, &self.edge, &self.back].map(Face::bytes).iter().sum()
     }
 }
 
@@ -90,63 +113,47 @@ pub fn mesh(spec: &CaseSpec) -> Mesh {
     })
 }
 
-/// The room a turned case takes on the shelf, in millimetres: width and height.
-pub fn room(spec: &CaseSpec) -> (f32, f32) {
-    (spec.w * YAW.cos() + spec.d * YAW.sin(), spec.h)
+/// Width, height and depth as it is shown, in millimetres.
+pub fn size(spec: &CaseSpec) -> (f32, f32, f32) {
+    let k = (TALLEST / spec.h).min(WIDEST / spec.w).min(1.0);
+    (spec.w * k, spec.h * k, spec.d * k)
 }
 
-/// Draws `spec` at `scale` pixels a millimetre. `glow`: the rim light of the case in focus.
-pub fn draw(renderer: &Renderer, spec: &CaseSpec, art: &Art, scale: f32, glow: f32) -> Sprite {
-    let scale = scale.clamp(0.05, 16.0);
+/// Draws the faces of `spec` for a case shown at `scale` pixels a millimetre.
+pub fn draw(renderer: &Renderer, spec: &CaseSpec, art: &Art, scale: f32) -> Faces {
+    let k = size(spec).1 / spec.h;
+    let scale = scale.clamp(0.05, 16.0) * k;
     let mesh = mesh(spec);
-    // A canvas with room for the shadow on every side.
-    let half = (room(spec).0 / 2.0 * 1.08 + SHADOW_REACH + 2.0) * scale;
-    let (ax, ay) = (half.ceil() as i32, ((spec.h * 1.08 + 4.0) * scale).ceil() as i32);
-    let (w, h) = (2 * ax as usize, ay as usize + (16.0 * scale).ceil() as usize);
-    let xf = Xf::translate(v3(0.0, spec.h / 2.0, 0.0)).then(Xf::rot_y(YAW));
-    let frame = |parts: bool| Frame {
-        width: w,
-        height: h,
-        camera: Camera {
-            eye: v3(0.0, EYE_HEIGHT, DISTANCE),
-            tilt: 0.0,
-            focal: scale * DISTANCE,
-            centre: (ax as f32, ay as f32 - scale * EYE_HEIGHT),
-        },
-        light: Light::new(ROOM),
-        parts: if parts {
-            vec![Part {
+    let face = |wide: f32, deep: f32, turn: f32| {
+        let px = |mm: f32| ((mm * scale).round() as usize).max(1);
+        let (w, h) = (px(wide), px(spec.h));
+        let frame = Frame {
+            width: w,
+            height: h,
+            // Straight in front of it: a flat face has no perspective then, only its light has.
+            camera: Camera {
+                eye: v3(0.0, 0.0, DISTANCE + deep / 2.0),
+                tilt: 0.0,
+                focal: scale * DISTANCE,
+                centre: (w as f32 / 2.0, h as f32 / 2.0),
+            },
+            light: Light::new(ROOM),
+            parts: vec![Part {
                 mesh: &mesh,
-                surface: Surface {
-                    spec,
-                    art,
-                    xf,
-                    level: 1.0,
-                    glow,
-                },
+                surface: Surface { spec, art, xf: Xf::rot_y(turn), level: 1.0, glow: 0.0 },
                 opacity: 1.0,
-            }]
-        } else {
-            Vec::new()
-        },
-        shadows: if parts {
-            Vec::new()
-        } else {
-            let (sin, cos) = YAW.sin_cos();
-            vec![Shadow {
-                at: v3(0.0, 0.0, 0.0),
-                turn: (sin, cos),
-                half: (spec.w / 2.0, spec.d / 2.0),
-                strength: SHADOW,
-            }]
-        },
+            }],
+        };
+        let mut canvas = Vec::new();
+        renderer.render(&frame, &mut canvas);
+        Face::new(&canvas, w)
     };
-    let mut canvas = Vec::new();
-    renderer.render(&frame(true), &mut canvas);
-    let case = Layer::cropped(&canvas, (w, h), (ax, ay), false);
-    renderer.render(&frame(false), &mut canvas);
-    let shadow = Layer::cropped(&canvas, (w, h), (ax, ay), true);
-    Sprite { case, shadow }
+    Faces {
+        front: face(spec.w, spec.d, 0.0),
+        spine: face(spec.d, spec.w, FRAC_PI_2),
+        edge: Face::plain(encode(spec.plastic * 0.45)),
+        back: Face::plain(encode(spec.plastic * 0.13)),
+    }
 }
 
 #[cfg(test)]
@@ -155,34 +162,61 @@ mod tests {
     use crate::testing::item;
 
     #[test]
-    fn a_case_stands_on_its_point_and_fills_its_room() {
+    fn a_face_fills_its_picture_to_the_edges() {
         let (spec, art) = item();
-        for scale in [1.0, 2.35, 3.07] {
-            let s = draw(&Renderer::new(1), &spec, &art, scale, 0.0);
-            let (rw, rh) = room(&spec);
-            let (rw, rh) = (rw * scale, rh * scale);
-            // As wide and as tall as its room, give or take the perspective.
-            assert!((s.case.w as f32 - rw).abs() < rw * 0.05 + 2.0, "{} for {rw}", s.case.w);
-            assert!((s.case.h as f32 - rh).abs() < rh * 0.05 + 2.0, "{} for {rh}", s.case.h);
-            // Centred on its point, standing on it.
-            assert!((s.case.dx as f32 + s.case.w as f32 / 2.0).abs() < rw * 0.03 + 2.0);
-            assert!(((s.case.dy + s.case.h as i32) as f32).abs() < rh * 0.03 + 2.0);
-            assert_eq!(s.case.px.len(), s.case.w * s.case.h * 4);
-            // Opaque in the middle, premultiplied everywhere.
-            let mid = &s.case.px[(s.case.h / 2 * s.case.w + s.case.w / 2) * 4..][..4];
-            assert_eq!(mid[3], 255);
-            assert!(s.case.px.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
+        for scale in [1.0, 2.35, 3.58] {
+            let f = draw(&Renderer::new(1), &spec, &art, scale);
+            for (face, wide) in [(&f.front, spec.w), (&f.spine, spec.d)] {
+                let l = &face.levels[0];
+                assert!((l.w as f32 - wide * scale).abs() <= 1.0, "{} for {wide}", l.w);
+                assert!((face.h as f32 - spec.h * scale).abs() <= 1.0);
+                assert_eq!(l.px.len(), l.w * face.h);
+                let alpha = |x: usize, y: usize| l.px[y * l.w + x] >> 24;
+                // Whole in the middle and at the middle of each side; premultiplied everywhere.
+                for (x, y) in [(l.w / 2, face.h / 2), (0, face.h / 2), (l.w - 1, face.h / 2), (l.w / 2, 1)] {
+                    assert!(alpha(x, y) > 120, "see-through at {x},{y} of {}x{}", l.w, face.h);
+                }
+                assert!(l.px.iter().map(|p| p.to_le_bytes()).all(|p| p[..3].iter().all(|c| *c <= p[3])));
+            }
         }
     }
 
     #[test]
-    fn the_shadow_lies_around_the_foot_of_the_case() {
-        let (spec, art) = item();
-        let s = draw(&Renderer::new(1), &spec, &art, 2.0, 0.0);
-        assert_eq!(s.shadow.px.len(), s.shadow.w * s.shadow.h);
-        assert!(s.shadow.w > s.case.w, "wider than the case");
-        assert!(s.shadow.h < s.case.h / 3, "a strip, not a box");
-        assert!(s.shadow.dy < 0 && s.shadow.dy + s.shadow.h as i32 > 0, "across the floor line");
-        assert!(s.shadow.px.iter().any(|a| *a > 60));
+    fn the_spine_is_on_the_spine_and_not_mirrored() {
+        use crate::texture::{Bitmap, Texture};
+        use std::sync::Arc;
+        let (spec, mut art) = item();
+        // Dark at the left and light at the right.
+        let mut print = Bitmap::new(8, 8, [10, 10, 10, 255]);
+        for (i, p) in print.px.iter_mut().enumerate() {
+            if i % 8 >= 4 {
+                *p = [240, 240, 240, 255];
+            }
+        }
+        art.spine = Arc::new(Texture::new(print));
+        let f = draw(&Renderer::new(1), &spec, &art, 3.0);
+        let l = &f.spine.levels[0];
+        let red = |x: usize| l.px[f.spine.h / 2 * l.w + x] & 0xff;
+        assert!(red(l.w * 3 / 4) > red(l.w / 4) + 60, "{} {}", red(l.w / 4), red(l.w * 3 / 4));
+    }
+
+    #[test]
+    fn a_tall_or_a_wide_case_is_made_smaller_as_a_whole() {
+        let dvd = CaseSpec { h: 190.0, ..item().0 };
+        let (w, h, d) = size(&dvd);
+        assert_eq!(h, TALLEST);
+        assert!((w / d - dvd.w / dvd.d).abs() < 1e-3 && w < dvd.w);
+        assert_eq!(size(&CaseSpec { w: 250.0, ..item().0 }).0, WIDEST);
+        assert_eq!(size(&item().0), (135.0, 171.0, 14.0));
+    }
+
+    #[test]
+    fn a_narrow_copy_is_the_average_and_is_read_when_the_face_is_turned_away() {
+        let rgba: Vec<u8> = (0..32 * 2).flat_map(|i| if i % 2 == 0 { [200, 0, 0, 255] } else { [0, 0, 0, 255] }).collect();
+        let f = Face::new(&rgba, 32);
+        assert_eq!(f.levels.iter().map(|l| l.w).collect::<Vec<_>>(), [32, 8, 2]);
+        assert!(f.levels[2].px.iter().all(|p| *p & 0xff == 100 && p >> 24 == 255));
+        assert_eq!([40.0, 20.0, 8.0, 1.0, 0.0].map(|w| f.level(w).w), [32, 32, 8, 2, 2]);
+        assert_eq!(Face::plain([1, 2, 3]).level(500.0).px, [0xff03_0201]);
     }
 }

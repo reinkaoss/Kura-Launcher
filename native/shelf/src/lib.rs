@@ -43,7 +43,7 @@ pub fn register(reg: &mut ModuleRegistry) {
         "shelf",
         "start",
         Arc::new(move |host, args| {
-            let (width, height) = parse::view(&args)?;
+            let (width, height) = parse::screen(&args)?;
             let services = host.services().clone();
             t.get_or_init(|| Theatre::open(services, width as usize, height as usize));
             // The picture must exist before an <Image> asks for it: the engine
@@ -86,6 +86,7 @@ pub fn register(reg: &mut ModuleRegistry) {
             }
             Ok(Value::obj([
                 ("moving", Value::Bool(taken.moving)),
+                ("flowing", Value::Bool(taken.flowing)),
                 ("stalled", Value::Bool(taken.stalled)),
             ]))
         }),
@@ -109,8 +110,11 @@ pub fn register(reg: &mut ModuleRegistry) {
         Ok(Command::Show(parse::games(a)?, parse::index(a, "focus")))
     });
     command("focus", |a| Ok(Command::Focus(parse::index(a, "index"))));
-    command("lift", |a| {
-        Ok(Command::Lift(a.get_bool("on").unwrap_or(false)))
+    command("view", |a| Ok(Command::View(parse::view(a))));
+    command("aside", |a| Ok(Command::Aside(a.get_bool("on").unwrap_or(false))));
+    command("behind", |a| {
+        let on = |k: &str| a.get_bool(k).unwrap_or(false);
+        Ok(Command::Behind { pictures: on("pictures"), flow: on("flow") })
     });
     command("motion", |a| {
         Ok(Command::ReducedMotion(

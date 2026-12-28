@@ -1,32 +1,44 @@
-//! The render thread. It works one frame ahead of the UI and sleeps when
-//! nothing on the shelf moves. A frame only moves finished pictures about:
-//! the cases are drawn once, by the threads in `covers.rs`.
+//! The render thread. It works one frame ahead of the UI and sleeps when nothing on the
+//! shelf moves. While only the light behind the cases flows, the UI takes its pictures at
+//! half the pace. A frame puts finished pictures together: the cases are drawn once, by the
+//! threads in `covers.rs`.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{Builder, available_parallelism};
 use std::time::{Duration, Instant};
 
-use pk_platform::Services;
+use pk_platform::{LogLevel, Services};
 use shelf_render::backdrop::Backdrop;
 use shelf_render::math::smoothstep;
 use shelf_render::raster::{Behind, Renderer};
-use shelf_render::stage::Stage;
+use shelf_render::stage::{Stage, View};
+use shelf_render::waves::Waves;
 
 use crate::covers::{Covers, Done, Game, Orders, RETRY};
 
 pub const URI: &str = "shelf://view";
-/// Cases on each side of the focus that are kept drawn.
-const REACH: usize = 12;
+/// How far past the cases that are wanted others may keep their pictures.
+const SPARE: usize = 12;
 /// How long one game's picture takes to turn into the next one's.
 const FADE_SECONDS: f32 = 0.45;
 /// A picture takes milliseconds. One that is owed this long is not coming.
 const STALL: Duration = Duration::from_secs(3);
+/// The time between two pictures while only the light flows: every other frame of the screen.
+const FLOW: Duration = Duration::from_millis(30);
+/// Of so many of them, the time each may take. A console that is slower than that has
+/// better things to do.
+const PACE: (u32, Duration) = (90, Duration::from_millis(45));
+/// After so many moving frames the log says how long they took.
+const MEASURED: usize = 120;
 
 pub enum Command {
     Show(Vec<Game>, usize),
     Focus(usize),
-    /// Holds the case in focus beside a panel, or puts it back.
-    Lift(bool),
+    View(View),
+    /// Moves all of it over for a panel at the right, or back.
+    Aside(bool),
+    /// What is behind the cases: the picture of each game, or light, which may flow.
+    Behind { pictures: bool, flow: bool },
     ReducedMotion(bool),
     Done(Done),
 }
@@ -50,6 +62,9 @@ struct State {
     commands: Vec<Command>,
     ready: Option<Picture>,
     resting: bool,
+    /// Nothing moves but the light behind the cases.
+    flowing: bool,
+    pace: Pace,
     stats: Stats,
     /// Since when the render thread has owed a picture: there is work for it,
     /// and no finished picture is waiting to be taken.
@@ -58,11 +73,39 @@ struct State {
     asked: Option<Instant>,
 }
 
+/// Whether the flowing light keeps up.
+#[derive(Default)]
+struct Pace {
+    /// When a picture was last handed over, and since when and how many were in a row.
+    last: Option<Instant>,
+    since: Option<Instant>,
+    count: u32,
+    tired: bool,
+}
+
+impl Pace {
+    fn count(&mut self, now: Instant, flowing: bool) {
+        let gap = self.last.replace(now).map(|t| now - t);
+        // Something else was going on, or the whole app was paused.
+        if !flowing || gap.is_none_or(|g| g > PACE.1 * 10) {
+            (self.since, self.count) = (Some(now), 0);
+            return;
+        }
+        self.count += 1;
+        if self.count >= PACE.0 {
+            self.tired |= self.since.is_some_and(|t| now - t > PACE.1 * PACE.0);
+            (self.since, self.count) = (Some(now), 0);
+        }
+    }
+}
+
 /// What `Theatre::take` hands over.
 pub struct Taken {
     pub picture: Option<Picture>,
     /// More pictures are coming.
     pub moving: bool,
+    /// They go on coming, but only the light behind the cases changes.
+    pub flowing: bool,
     /// The render thread has stopped answering; the app should draw its own shelf.
     pub stalled: bool,
 }
@@ -100,6 +143,8 @@ impl Theatre {
                 commands: Vec::new(),
                 ready: None,
                 resting: true,
+                flowing: false,
+                pace: Pace::default(),
                 stats: Stats::default(),
                 owed: None,
                 asked: None,
@@ -112,8 +157,8 @@ impl Theatre {
         let _ = Builder::new().stack_size(4 << 20).spawn(move || {
             let post = inner.clone();
             let deliver = Arc::new(move |done| post.send(Command::Done(done)));
-            let covers = Covers::new(queue, services, deliver, width, height);
-            Show::new(width, height, covers).run(&inner);
+            let covers = Covers::new(queue, services.clone(), deliver, width, height);
+            Show::new(width, height, covers).run(&inner, &|line| services.log.log(LogLevel::Info, line));
         });
         Theatre { shared, orders }
     }
@@ -133,11 +178,16 @@ impl Theatre {
         if paused && s.owed.is_some() {
             s.owed = Some(Instant::now());
         }
+        let flowing = s.flowing && s.commands.is_empty();
+        if flowing && s.pace.last.is_some_and(|t| t.elapsed() < FLOW) {
+            return Taken { picture: None, moving: printing, flowing, stalled: false };
+        }
         let picture = s.ready.take();
         let busy = !s.resting || !s.commands.is_empty();
         if picture.is_some() {
             // The render thread was waiting for this; now the next one is owed.
             s.owed = busy.then(Instant::now);
+            s.pace.count(Instant::now(), flowing);
         }
         let stalled = s.owed.is_some_and(|since| since.elapsed() > STALL);
         drop(s);
@@ -146,7 +196,8 @@ impl Theatre {
         }
         Taken {
             picture,
-            moving: printing || busy,
+            moving: printing || (busy && !flowing),
+            flowing,
             stalled,
         }
     }
@@ -200,6 +251,11 @@ struct Show {
     width: usize,
     height: usize,
     stage: Stage,
+    waves: Waves,
+    /// The light flows.
+    flow: bool,
+    /// The picture of each game is behind the cases, instead of the light.
+    pictures: bool,
     scenery: Scenery,
     covers: Covers,
     games: Vec<Game>,
@@ -216,6 +272,9 @@ impl Show {
             width,
             height,
             stage: Stage::new(width, height),
+            waves: Waves::new(width, height),
+            flow: false,
+            pictures: false,
             scenery: Scenery {
                 old: plain.clone(),
                 new: plain,
@@ -231,7 +290,7 @@ impl Show {
         }
     }
 
-    fn run(mut self, shared: &Shared) {
+    fn run(mut self, shared: &Shared, log: &dyn Fn(&str)) {
         let (width, height) = (self.width, self.height);
         // Copying is cheap; the UI engine and JavaScript keep the other cores.
         let cores = available_parallelism().map_or(8, |n| n.get());
@@ -239,6 +298,7 @@ impl Show {
         let renderer = Renderer::new(threads);
         let mut last = Instant::now();
         let mut resting = true;
+        let (mut frames, mut tired) = (Vec::with_capacity(MEASURED), false);
         loop {
             let commands = {
                 let mut s = shared.lock();
@@ -246,6 +306,10 @@ impl Show {
                     s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
                 }
                 s.resting = false;
+                if s.pace.tired && !tired {
+                    tired = true;
+                    log("shelf: too slow for flowing light, which stands still from now on");
+                }
                 std::mem::take(&mut s.commands)
             };
             let now = Instant::now();
@@ -259,17 +323,20 @@ impl Show {
                 self.apply(c);
             }
             let dt = dt.as_secs_f32();
-            let moving = self.scenery.step(dt, self.stage.reduced_motion) | self.stage.step(dt);
-            let behind = Behind {
-                old: &self.scenery.old,
-                new: &self.scenery.new,
-                fade: self.scenery.blend(),
-                dim: self.stage.dim(),
-            };
+            let flowing = self.flow && !self.pictures && !self.stage.reduced_motion && !tired;
+            let moving = self.step(dt, flowing);
             let mut rgba = Vec::new();
-            renderer.compose(&self.stage.scene(behind), &mut rgba);
+            renderer.compose(&self.stage.scene(self.behind()), &mut rgba);
             let ms = now.elapsed().as_secs_f32() * 1000.0;
-            resting = !moving;
+            resting = !moving && !flowing;
+            if moving && frames.len() < MEASURED {
+                frames.push(ms);
+                if frames.len() == MEASURED {
+                    frames.sort_by(f32::total_cmp);
+                    let (usual, most) = (frames[MEASURED / 2], frames[MEASURED - 1]);
+                    log(&format!("shelf: {usual:.1} ms a frame on {threads} threads, {most:.1} at most"));
+                }
+            }
             let mut s = shared.lock();
             s.ready = Some(Picture {
                 width,
@@ -279,10 +346,34 @@ impl Show {
             });
             s.owed = None;
             s.resting = resting;
+            s.flowing = flowing && !moving;
             if moving {
                 s.stats = Stats { ms, threads };
             }
         }
+    }
+
+    /// Goes on by `dt` seconds. False once nothing but the light may still move.
+    fn step(&mut self, dt: f32, flowing: bool) -> bool {
+        let moving = self.stage.step(dt);
+        if self.pictures {
+            return self.scenery.step(dt, self.stage.reduced_motion) | moving;
+        }
+        if let Some(colours) = self.stage.colours() {
+            self.waves.tint(colours);
+        }
+        if self.stage.reduced_motion {
+            self.waves.settle();
+        }
+        self.waves.step(dt, flowing);
+        self.waves.turning() | moving
+    }
+
+    fn behind(&self) -> Behind<'_> {
+        if !self.pictures {
+            return Behind::Waves(&self.waves);
+        }
+        Behind::Pictures { old: &self.scenery.old, new: &self.scenery.new, fade: self.scenery.blend() }
     }
 
     fn apply(&mut self, c: Command) {
@@ -293,7 +384,22 @@ impl Show {
                 self.focus = i.min(self.games.len().saturating_sub(1));
                 self.fetch();
             }
-            Command::Lift(on) => self.stage.lift(on),
+            Command::View(view) => {
+                self.stage.view(view, self.games.is_empty());
+                self.fetch();
+            }
+            Command::Aside(on) => self.stage.aside(on),
+            Command::Behind { pictures, flow } => {
+                self.flow = flow;
+                if self.pictures && !pictures {
+                    // Two pictures as large as the screen, for nothing.
+                    let none = Arc::new(Backdrop::plain(self.width, self.height));
+                    self.scenery = Scenery { old: none.clone(), new: none, fade: 1.0, key: None, poor: None };
+                    self.covers.paint(None);
+                }
+                self.pictures = pictures;
+                self.scene();
+            }
             Command::ReducedMotion(on) => self.stage.reduced_motion = on,
             Command::Done(Done::Backdrop { key, made, whole }) => {
                 // Too late when the focus has moved on.
@@ -341,6 +447,9 @@ impl Show {
 
     /// Asks for the picture of the game in focus.
     fn scene(&mut self) {
+        if !self.pictures {
+            return;
+        }
         let game = self.games.get(self.focus);
         let key = game.map(Game::backdrop_key);
         if key == self.scenery.key {
@@ -363,8 +472,10 @@ impl Show {
     fn fetch(&mut self) {
         let focus = self.focus;
         self.scene();
-        let near = |i: usize| i.abs_diff(focus) <= REACH;
-        let mut order: Vec<usize> = (0..self.games.len()).filter(|i| near(*i)).collect();
+        let wanted = self.stage.wanted();
+        let near = |i: usize| wanted.contains(&i);
+        let far = |i: usize| i + SPARE < wanted.start || i >= wanted.end + SPARE;
+        let mut order: Vec<usize> = wanted.clone().collect();
         order.sort_by_key(|i| i.abs_diff(focus));
         let held = (0..self.games.len()).filter(|i| near(*i) || self.stage.has(*i));
         self.covers.hold(held.map(|i| self.keys[i]).collect());
@@ -376,7 +487,7 @@ impl Show {
                     self.stage.put(i, Some(made));
                     self.shown[i] = Some(key);
                 }
-            } else if self.stage.has(i) && i.abs_diff(focus) > REACH * 2 {
+            } else if self.stage.has(i) && far(i) {
                 self.stage.put(i, None);
                 self.shown[i] = None;
             }
@@ -453,11 +564,55 @@ mod tests {
         t.send(Command::Focus(4));
         let b = settle(&t);
         assert!(a.rgba != b.rgba);
-        t.send(Command::Lift(true));
+        t.send(Command::Aside(true));
         let c = settle(&t);
         assert!(b.rgba != c.rgba);
+        t.send(Command::View(View::Bookshelf));
+        assert!(settle(&t).rgba != c.rgba);
         assert!(t.take().picture.is_none());
         assert!(t.shared.lock().owed.is_none(), "nothing is owed at rest");
+    }
+
+    #[test]
+    fn the_light_flows_on_at_half_the_pace_and_the_cases_count_as_still() {
+        let t = Theatre::open(test_services().services, 480, 270);
+        t.send(Command::Show(games(3), 0));
+        settle(&t);
+        t.send(Command::Behind { pictures: false, flow: true });
+        // Until nothing but the light moves.
+        while !{ t.take().flowing } {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (start, mut pictures) = (Instant::now(), 0);
+        while pictures < 10 {
+            let taken = t.take();
+            assert!(taken.flowing && !taken.moving && !taken.stalled);
+            pictures += usize::from(taken.picture.is_some());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(start.elapsed() >= FLOW * 8, "10 pictures in {:?}", start.elapsed());
+        // Whoever presses a button does not wait for it.
+        t.send(Command::Focus(1));
+        assert!(t.take().moving);
+        t.send(Command::Behind { pictures: false, flow: false });
+        settle(&t);
+        assert!(!t.take().flowing);
+    }
+
+    #[test]
+    fn light_that_does_not_keep_up_is_noticed_and_a_pause_is_not() {
+        let begin = Instant::now();
+        let run = |each: Duration, flowing: bool, pause: Duration| {
+            let mut p = Pace::default();
+            for i in 0..PACE.0 * 2 {
+                p.count(begin + each * i + if i > 40 { pause } else { Duration::ZERO }, flowing);
+            }
+            p.tired
+        };
+        let (fine, slow, none) = (Duration::from_millis(33), Duration::from_millis(60), Duration::ZERO);
+        assert!(run(slow, true, none));
+        assert!(!run(fine, true, none) && !run(slow, false, none));
+        assert!(!run(fine, true, Duration::from_secs(3600)), "back from rest mode");
     }
 
     #[test]
@@ -468,6 +623,8 @@ mod tests {
                 commands: Vec::new(),
                 ready: None,
                 resting: true,
+                flowing: false,
+                pace: Pace::default(),
                 stats: Stats::default(),
                 owed: None,
                 asked: None,
@@ -541,6 +698,7 @@ mod tests {
         let mut list = games(2);
         list[0].hero = Some("data://a.jpg".into());
         list[1].cover = Some("data://b.jpg".into());
+        show.apply(Command::Behind { pictures: true, flow: false });
         let keys: Vec<_> = list.iter().map(Game::backdrop_key).collect();
         show.show(list, 0);
         show.apply(Command::Focus(1));
@@ -558,6 +716,7 @@ mod tests {
     #[test]
     fn a_picture_that_could_not_be_read_is_asked_for_again() {
         let mut show = show(32, 18);
+        show.apply(Command::Behind { pictures: true, flow: false });
         let list = games(1);
         let key = list[0].backdrop_key();
         let made = |c: u8| Backdrop { w: 32, h: 18, px: [c, 0, 0, 255].repeat(32 * 18) };

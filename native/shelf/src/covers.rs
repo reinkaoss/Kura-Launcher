@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 use pk_platform::{HttpRequest, LogLevel, Services};
 use shelf_render::backdrop::Backdrop;
 use shelf_render::format::{CaseSpec, Kind};
-use shelf_render::print::{Inputs, accent, best_part, compose};
+use shelf_render::print::{Inputs, best_part, colours, compose};
 use shelf_render::raster::Renderer;
 use shelf_render::shade::Art;
 use shelf_render::sprite::draw;
-use shelf_render::stage::{Sprites, Stage};
+use shelf_render::stage::{Case, Stage};
 use shelf_render::texture::{Bitmap, Black, Texture, encode};
 
 /// Where the UI bundle lives; matches how the engine resolves `<Image source>`.
 const BUNDLE: &str = "app0://www/";
-/// Finished cases kept ready, about 1.2 MB each.
+/// Finished cases kept ready, about 1.6 MB each.
 const CACHE_BYTES: usize = 96 << 20;
 /// Pictures come from the app's own files or from services on the console itself.
 const TIMEOUT_MS: u32 = 2500;
@@ -38,8 +38,10 @@ pub struct Game {
     pub cover: Option<String>,
     /// That is a picture and no scan of a box, even where it has the shape of one.
     pub art: bool,
-    /// The console's logo, for the strip above a cover that is no scan of a box.
+    /// The console's logo, for the top of the spine and of a cover that is no scan of a box.
     pub logo: Option<String>,
+    /// The game's own logo, for the spine.
+    pub wordmark: Option<String>,
     /// The wide picture behind the cases while this game is in focus.
     pub hero: Option<String>,
     /// The game's logo is part of that picture.
@@ -51,7 +53,7 @@ impl Game {
     pub fn key(&self) -> u64 {
         let mut h = DefaultHasher::new();
         format!("{:?}", self.spec).hash(&mut h);
-        (&self.title, &self.cover, self.art, &self.logo).hash(&mut h);
+        (&self.title, &self.cover, self.art, &self.logo, &self.wordmark).hash(&mut h);
         h.finish()
     }
 
@@ -77,7 +79,7 @@ fn boxed(spec: &CaseSpec) -> bool {
 pub enum Done {
     /// `whole`: false when a service on the console did not hand over the cover. Then
     /// there is no picture either when it was only another try.
-    Case { key: u64, made: Option<Sprites>, whole: bool },
+    Case { key: u64, made: Option<Case>, whole: bool },
     /// `whole`: false when the picture it should have could not be read.
     Backdrop { key: u64, made: Backdrop, whole: bool },
 }
@@ -139,7 +141,7 @@ impl Orders {
 
 pub struct Covers {
     orders: Arc<Orders>,
-    made: HashMap<u64, (Arc<Sprites>, u64)>,
+    made: HashMap<u64, (Arc<Case>, u64)>,
     /// Cases without the cover they should have, and when that was last tried.
     poor: HashMap<u64, Instant>,
     /// On the shelf right now: letting go of these would free nothing.
@@ -166,7 +168,7 @@ impl Covers {
         }
     }
 
-    pub fn get(&mut self, key: u64) -> Option<Arc<Sprites>> {
+    pub fn get(&mut self, key: u64) -> Option<Arc<Case>> {
         self.clock += 1;
         let (made, used) = self.made.get_mut(&key)?;
         *used = self.clock;
@@ -206,7 +208,7 @@ impl Covers {
 
     /// Keeps a finished case, letting go of the ones used longest ago. False when it
     /// is no better than the one that is there.
-    pub fn store(&mut self, key: u64, made: Option<Sprites>, whole: bool) -> bool {
+    pub fn store(&mut self, key: u64, made: Option<Case>, whole: bool) -> bool {
         if whole {
             self.poor.remove(&key);
         } else if self.poor.insert(key, Instant::now()).is_some() && self.made.contains_key(&key) {
@@ -283,12 +285,12 @@ pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> 
     let whole = g.hero.is_none() && (cover.is_some() || !g.cover.as_deref().is_some_and(is_service));
     let made = match cover {
         Some(cover) if boxed(&g.spec) => Backdrop::blurred(w, h, &cover),
-        cover => Backdrop::tinted(w, h, accent(&g.spec, cover.as_ref())),
+        cover => Backdrop::tinted(w, h, colours(&g.spec, cover.as_ref())[0]),
     };
     (made, whole)
 }
 
-/// Prints one case and draws it at the two sizes of a screen `height` high. Also
+/// Prints one case and draws its faces for a screen `height` high. Also
 /// tells whether that is final: a service may hand over the cover another time.
 /// With `again`, nothing is drawn unless it does so now.
 pub fn make(
@@ -298,13 +300,14 @@ pub fn make(
     hush: &Hush,
     renderer: &Renderer,
     height: usize,
-) -> (Option<Sprites>, bool) {
+) -> (Option<Case>, bool) {
     let cover = load(g, &g.cover, services, hush);
     let whole = cover.is_some() || !g.cover.as_deref().is_some_and(is_service);
     if again && !whole {
         return (None, false);
     }
     let logo = load(g, &g.logo, services, hush);
+    let wordmark = load(g, &g.wordmark, services, hush);
     let p = compose(
         &g.spec,
         &Inputs {
@@ -312,22 +315,18 @@ pub fn make(
             cover: cover.as_ref(),
             art: g.art,
             logo: logo.as_ref(),
+            wordmark: wordmark.as_ref(),
         },
     );
     // The back is never turned to the viewer; its colour only shows at the folds of a box.
-    let [r, gr, b] = encode(p.accent * 0.25);
+    let [r, gr, b] = encode(p.colours[0] * 0.25);
     let art = Art {
         front: Arc::new(Texture::new(p.front)),
         spine: Arc::new(Texture::new(p.spine)),
         back: Arc::new(Texture::new(Bitmap::new(4, 4, [r, gr, b, 255]))),
     };
-    let (small, large) = Stage::scales(height);
-    let made = Sprites {
-        small: draw(renderer, &g.spec, &art, small, 0.0),
-        large: draw(renderer, &g.spec, &art, large, 1.0),
-        accent: p.accent,
-    };
-    (Some(made), whole)
+    let faces = draw(renderer, &g.spec, &art, Stage::scale(height));
+    (Some(Case { faces, colours: p.colours }), whole)
 }
 
 fn is_service(uri: &str) -> bool {
@@ -415,14 +414,15 @@ fn read(uri: &str, services: &Services, hush: &Hush) -> Result<Vec<u8>, String> 
 mod tests {
     use super::*;
     use pk_js::testing::test_services;
+    use shelf_render::sprite::Level;
 
     fn covers() -> Covers {
         Covers::new(Arc::default(), test_services().services, Arc::new(|_| {}), 192, 108)
     }
 
-    fn big() -> Sprites {
-        let mut made = Sprites::default();
-        made.large.case.px = vec![0; CACHE_BYTES / 4];
+    fn big() -> Case {
+        let mut made = Case::default();
+        made.faces.front.levels = vec![Level { w: 1, px: vec![0; CACHE_BYTES / 4] }];
         made
     }
 
@@ -458,6 +458,7 @@ mod tests {
             title: "A".into(),
             cover: cover.map(String::from),
             logo: None,
+            wordmark: None,
             hero: hero.map(String::from),
             titled: false,
             art: false,
@@ -506,7 +507,7 @@ mod tests {
     #[test]
     fn a_cover_that_could_not_be_fetched_is_tried_again_later() {
         let mut c = covers();
-        assert!(c.store(1, Some(Sprites::default()), false));
+        assert!(c.store(1, Some(Case::default()), false));
         assert!(!c.store(1, None, false), "nothing better came of it");
         assert!(c.poor.contains_key(&1));
         assert!(c.store(1, Some(big()), true));
