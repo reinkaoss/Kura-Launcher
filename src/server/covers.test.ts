@@ -591,6 +591,17 @@ describe('covers', () => {
     expect(choices.map((choice) => choice.source)).toEqual(['Box scan', 'Steam'])
   })
 
+  it('marks a scan from libretro too, and no other picture', async () => {
+    web.set('Named_Boxarts/Some Game (USA).png', png)
+    const data = { system: 'ps4', title: 'Some Game' } as const
+    expect(await fetchScan({ data })).toBe('data://covers/ps4-some-game--box.png')
+    web.set('term=Another Game', '{"items":[{"id":3,"name":"Another Game"}]}')
+    web.set('apps/3/library_600x900', jpg)
+    expect(await fetchScan({ data: { system: 'ps4', title: 'Another Game' } })).toBe(
+      'data://covers/ps4-another-game.jpg',
+    )
+  })
+
   it('never takes the box of another game, or of another system', async () => {
     const boxes = async (system: 'ps5' | 'ps4' | 'switch2', title: string) =>
       (await searchCovers({ data: { system, title, key: '' } })).map((c) => c.url.split('/').at(-2))

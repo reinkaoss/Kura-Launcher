@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { MARKED } from '../lib/box-scans'
 import { Busy, Offline } from '../lib/busy'
 import { ART_SOURCES, type Heroes, heroesSchema, INK, isSettled } from '../lib/heroes'
 import { SYSTEM_IDS, type SystemId, system } from '../lib/systems'
@@ -405,8 +406,13 @@ function boxScanUrl(id: string, title: string): string | undefined {
 /** Whether the game was sold in a box for this system, as far as the list goes. */
 export const hasBoxScan = (id: SystemId, title: string) => boxScanUrl(id, title) !== undefined
 
-/** Set apart by name, so that a scan never takes the file of the cover it replaces. */
+/**
+ * Set apart by name, so that a scan never takes the file of the cover it replaces, and the
+ * shelf knows that the console's strip is printed on it.
+ */
 const boxScanName = (name: string) => `${name}--box`
+
+const LIBRETRO = 'https://raw.githubusercontent.com/libretro-thumbnails/'
 
 /** Whether a scan of the printed box could take the place of this saved cover. */
 function isOutdated(name: string, file: string | null): boolean {
@@ -454,7 +460,7 @@ async function fromLibretro(id: SystemId, title: string, kind: Kind): Promise<Fo
   const odd = namesIn(id, kind)
   // Where not a single logo has a name of its own there are none, as for the PS4.
   if (kind === 'Named_Logos' && odd.size === 0) return null
-  const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/${kind}`
+  const base = `${LIBRETRO}${folder.replace(/ /g, '_')}/master/${kind}`
   const known = odd.get(gameKey(title))
   const names = known ? [known] : REGIONS.map((region) => archiveTitle(title) + region)
   for (const file of names) {
@@ -816,9 +822,9 @@ export const fetchScan = createServerFn({ method: 'POST' })
     if (!found && known) return known
     if (!found && unanswered > 0 && isAnyResting()) throw new Busy(title)
     if (!found && unanswered === looks.length) throw offline()
-    const saved = found
-      ? await keep(found.url === box ? boxScanName(name) : name, found.body)
-      : null
+    const scanned =
+      found?.url === box || (MARKED.has(id) && found?.url.startsWith(LIBRETRO) === true)
+    const saved = found ? await keep(scanned ? boxScanName(name) : name, found.body) : null
     if (saved || unanswered === 0) {
       await inTurn(async () => writeJson(INDEX, { ...(await readIndex()), [name]: saved }))
     }

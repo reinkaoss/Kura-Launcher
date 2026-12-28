@@ -47,6 +47,7 @@ fn game(v: &Value) -> Result<Game, NativeError> {
         logo: uri("logo"),
         hero: uri("hero"),
         titled: v.get_bool("titled").unwrap_or(false),
+        art: v.get_bool("art").unwrap_or(false),
         id,
     })
 }

@@ -119,7 +119,7 @@ fn main() {
         let cover = read(file);
         let title = name.replace(['-', '_'], " ");
         let t = Instant::now();
-        let p = compose(&spec, &Inputs { title: &title, cover: cover.as_ref(), logo: None });
+        let p = compose(&spec, &Inputs { title: &title, cover: cover.as_ref(), art: false, logo: None });
         let [r, g, b] = encode(p.accent * 0.3);
         let art = Art {
             front: Arc::new(Texture::new(p.front)),
