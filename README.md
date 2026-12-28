@@ -13,7 +13,7 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 
 > [!NOTE]
 > This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
-> **Rest mode** and _Show files_ have not been tested on a console yet. Please read
+> **Rest mode**, _Show files_ and _Open by itself_ have not been tested on a console yet. Please read
 > [the first time on your console](#the-first-time-on-your-console) before you start.
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
@@ -106,6 +106,8 @@ Try one new thing at a time:
 4. Open the app again and switch on _3D cases_ in Settings.
 5. Then _Sounds_, first _Effects only_.
 6. Switch on _Look for artwork online_ if you want covers to be found.
+7. Only then [_Open by itself_](#open-it-by-itself-like-a-home-screen): first the switch alone with one game, then a rest,
+   and the autoload list last.
 
 ## Controls
 
@@ -201,18 +203,26 @@ on the console only.
 ### Open it by itself, like a home screen
 
 Optional, and off until you switch it on. The app then opens after the jailbreak, and comes back when you close a game. The
-console's own home screen stays as it is: this app only opens in front of it, a few seconds later.
+console's own home screen stays as it is: this app only opens in front of it, about ten seconds later.
 1. Switch on _Open by itself, like a home screen_ in Settings. That starts a small program, which works until you restart
    the console.
 2. To have it after every jailbreak too, add [`home.elf`](native/shelf/launcher/home.elf) as the **last** entry of your
-   autoload list, after kstuff, ShadowMountPlus and websrv. With an `autoload.txt`, copy it to the `ps5_autoloader` folder and
-   put `home.elf` on the last line. In Payload Manager, import it and add it on the Autoload tab.
+   autoload list, after kstuff, ShadowMountPlus and websrv. It is in `native/shelf/launcher` on your computer.
+   - **With an `autoload.txt`:** copy it to the `ps5_autoloader` folder and put `home.elf` on the last line.
+   - **In Payload Manager:** copy it to a USB drive, or open Payload Manager's page on your computer. Import it there, add it
+     last on the Autoload tab, and save.
 
 - **A paused game is never closed.** When you press the PS button in a game, nothing happens until you really close it. The
   same goes for any other app that is still open, such as the one you used for the jailbreak: close it, and this app opens.
+- **Starting another game right after one?** This app opens about ten seconds after a game has ended. A game that you start
+  from the home screen just then can collide with it.
+- **Rest mode** with this app open has not been tested yet, so close it before you use rest mode.
 - **There is always a way out.** Close this app or press the PS button in it, and you stay on the console's home screen.
 - **To turn it off,** use the same switch. The program ends, and ends at once after the next restarts too, until you switch
-  it on again. To be rid of it, remove `home.elf` from your autoload list and delete the folder `/data/ps5-theme`.
+  it on again. If it still opens, or complains, while the switch shows off, switch it on and off again once, or remove
+  `home.elf` from your autoload list. To be rid of it, remove it from that list and delete the folder `/data/ps5-theme`.
+- **After an update of this app,** switch it off and on once, and import `home.elf` again, or replace it in `ps5_autoloader`.
+  Otherwise the old program goes on running.
 - If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
 
 ### Extra details and screenshots
@@ -252,10 +262,11 @@ anything. It writes one small file of its own, `/data/ps5-theme/home.txt`, and n
 Nothing keeps running, unless you switched on _Open by itself_: switch that off first.
 
 **Remove it:**
-1. Close the app.
-2. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
-3. Delete its tile on the console.
-4. What it saved is in `/user/download/PPSA91671/download0.dat`: settings, your changes, play times and artwork, and your
+1. If you used _Open by itself_: switch it off, take `home.elf` out of your autoload list, and delete `/data/ps5-theme`.
+2. Close the app.
+3. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
+4. Delete its tile on the console.
+5. What it saved is in `/user/download/PPSA91671/download0.dat`: settings, your changes, play times and artwork, and your
    SteamGridDB key in plain text. If that file is still there, delete it too.
 
 ## Troubleshooting

@@ -119,6 +119,7 @@ describe('Settings', () => {
       home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
       home.state.mockResolvedValueOnce({ on: true })
       await press()
+      expect(toast.mock.lastCall?.[0].description).toContain('restart the console')
       // It had started after all.
       await press()
       expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])

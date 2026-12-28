@@ -48,7 +48,7 @@ export function useHome() {
           ? {
               title: 'This app comes back when you close a game',
               description:
-                'To open it after each jailbreak too, add home.elf to your autoload list.',
+                'To open it after each jailbreak too, add home.elf to your autoload list. The README says how.',
               duration: 8000,
             }
           : 'This app no longer opens by itself.',
@@ -57,7 +57,7 @@ export function useHome() {
       console.error('home:', e)
       toast({
         title: on ? 'It could not be turned off' : 'It could not be turned on',
-        description: 'The program did not answer. Try again.',
+        description: 'The program did not answer. Try again, or restart the console.',
         ...WHY[(e as { code?: string }).code ?? ''],
         variant: 'destructive',
       })
