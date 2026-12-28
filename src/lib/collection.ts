@@ -2,7 +2,7 @@ import collection from '../../games.json'
 import type { FindArt, Listed } from './games'
 import { findSystem } from './systems'
 
-/** `games.json`: the games you own, by system. */
+/** `games.json`: the games you own, by system. While it is empty, the desktop preview has samples. */
 export const LISTED: Listed[] = Object.entries(
   collection as Record<string, { name: string; about?: string }[]>,
 ).flatMap(([label, games]) => {

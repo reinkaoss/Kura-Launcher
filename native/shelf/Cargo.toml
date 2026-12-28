@@ -19,7 +19,12 @@ shelf-sound = { path = "sound" }
 # The one that the framework has its mixer behind.
 parking_lot = "=0.13.0"
 
+# The heap that Rust's own library has on systems without one. Only the console needs it.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+dlmalloc = "=0.2.14"
+
 [dev-dependencies]
+dlmalloc = "=0.2.14"
 pk-js = { path = "../../.prosperokit/rust/crates/pk-js", features = ["testing"] }
 shelf-sound = { path = "sound", features = ["testing"] }
 

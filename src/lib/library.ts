@@ -12,6 +12,7 @@ import { fetchIcons, fetchInstalled } from '@/server/console'
 import { fetchHero, fetchScan } from '@/server/covers'
 import { fetchFacts } from '@/server/facts'
 import { fetchLogo } from '@/server/logos'
+import { fetchScene } from '@/server/scenes'
 import { writeEdits, writeSettings } from '@/server/settings'
 import { readShelf, type Shelf } from '@/server/shelf'
 import { findArt, LISTED } from './collection'
@@ -366,6 +367,32 @@ export function useLogos() {
 /** How long the games must stay as they are before the first is looked up, and before the others. */
 const SETTLE_MS = 250
 const AHEAD_MS = 1500
+
+/**
+ * Gets what the console's own home screen has behind these games, the first game first. It
+ * comes from the console itself, so this also happens while nothing may be looked up online.
+ */
+export function useScenes(games: readonly Game[]) {
+  const client = useQueryClient()
+  const starting = useStarting()
+  const { lookUps, ended } = useLookUps(client, 'scenes')
+  const next = games.find((g) => g.installed && !g.scene && lookUps.mayAsk(g.id))?.id
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ended` is when the next may start
+  useEffect(() => {
+    if (!next || starting) return
+    const timer = setTimeout(() => {
+      lookUps.run(next, async () => {
+        const scene = await fetchScene({ data: { titleId: next } })
+        lookUps.forget(next)
+        if (!scene) return
+        change(client, ({ installed }) => ({
+          installed: installed.map((g) => (g.titleId === next ? { ...g, scene } : g)),
+        }))
+      })
+    }, SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [client, next, starting, lookUps, ended])
+}
 
 /**
  * Looks for the wide pictures and logos of these games, unless that was done before: one

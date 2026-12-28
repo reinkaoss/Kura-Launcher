@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use crate::math::{V3, v3};
 
 /// More than twice what fills the screen. `src/server/pictures.ts` has the same limit.
-const MOST_ACROSS: u32 = 4096;
+pub const MOST_ACROSS: u32 = 4096;
 
 /// Less loose black than this, as a part of what is drawn, is a speck, such as the ™ of a logo.
 const SPECK: f32 = 0.015;

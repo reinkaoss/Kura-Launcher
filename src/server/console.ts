@@ -3,16 +3,24 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { type Installed, installedSchema, systemOf } from '../lib/games'
 import { inTurn, readCache, writeJson } from './files'
-import { fs, http } from './gate'
+import { fs, http, ownAddress } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 /**
- * ShadowMountPlus 1.7 lists the console's games on this address. An app may not
- * read that list itself, and nothing here changes anything on the console.
+ * Who lists the console's games: ShadowMountPlus 1.7 on every address of the console, and Kraken
+ * Mount in the same words on 127.0.0.1, which answers there in the place of the other. Each
+ * knows only its own games. An app may not read the console's list itself, and nothing here
+ * changes anything on the console.
  */
-const SHADOWMOUNT = 'http://127.0.0.1:10101/api/v1'
+async function mounters(): Promise<string[]> {
+  const own = await ownAddress()
+  return [own, '127.0.0.1'].flatMap((ip) => (ip ? [`http://${ip}:10101/api/v1`] : []))
+}
+
 const CACHE = 'data://installed.json'
 const ICONS = 'data://icons'
+/** What the console's own home screen has behind each game, as large as the screen. */
+export const SCENES = 'data://scenes'
 
 /** It looks up each game before it answers at all, which takes long with many of them. */
 const LIST_MS = 10_000
@@ -21,6 +29,8 @@ const reply = z.object({ status: z.literal(0), games: z.array(z.unknown()) })
 const listed = z.object({
   title_id: z.string(),
   title_name: z.string().catch(''),
+  /** What Kraken Mount calls that. */
+  name: z.string().catch(''),
   platform: z.string().catch('unknown'),
   installed: z.boolean().catch(true),
 })
@@ -35,6 +45,21 @@ function gamesIn(body: Uint8Array) {
   return good
 }
 
+async function listOf(mounter: string) {
+  const res = await http.request({
+    url: `${mounter}/games`,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    timeoutMs: LIST_MS,
+  })
+  if (res.status !== 200) throw new Error(`the list of games was answered with ${res.status}`)
+  return gamesIn(res.body)
+}
+
+/** Whether nobody listens there, in the words of the console or of the desktop. */
+const isRefused = (e: unknown) => /0x8041013d|refused/i.test(String(e))
+
 /** The games the console listed last time. */
 export async function savedInstalled(): Promise<Installed[]> {
   const games = await readCache(CACHE, z.array(installedSchema), [])
@@ -48,35 +73,45 @@ export async function savedInstalled(): Promise<Installed[]> {
  */
 export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
   async (): Promise<Installed[] | null> => {
-    let games: Installed[]
-    try {
-      const res = await http.request({
-        url: `${SHADOWMOUNT}/games`,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-        timeoutMs: LIST_MS,
-      })
-      if (res.status !== 200) throw new Error(`ShadowMountPlus answered ${res.status}`)
-      const list = gamesIn(res.body)
-      const { titleId: own } = await system.info()
-      games = list
-        .filter((g) => g.installed && g.title_id !== own)
-        .map((g) => ({
-          titleId: g.title_id,
-          name: g.title_name || g.title_id,
-          system: systemOf(g.title_id, g.platform),
-        }))
-    } catch (e) {
-      console.warn('console: the installed games could not be read', e)
+    const answers = await Promise.allSettled((await mounters()).map(listOf))
+    const { titleId: own } = await system.info()
+    const listed = answers.flatMap((a) => (a.status === 'fulfilled' ? a.value : []))
+    let games: Installed[] = listed
+      .filter((g) => g.installed && g.title_id !== own)
+      .map((g) => ({
+        titleId: g.title_id,
+        name: g.title_name || g.name || g.title_id,
+        system: systemOf(g.title_id, g.platform),
+      }))
+    const reasons = answers.flatMap((a) => (a.status === 'rejected' ? [a.reason] : []))
+    // The one that is there but gave no list says more than the one that is not.
+    const reason = reasons.find((e) => !isRefused(e)) ?? reasons[0]
+    if (games.length === 0) {
+      if (!reason) {
+        console.warn('console: the list of games is empty')
+        return games
+      }
+      console.warn('console: the installed games could not be read', reason)
       return null
     }
-    if (games.length === 0) return games
+    if (reasons.some((e) => !isRefused(e))) {
+      console.warn('console: only some of the installed games could be read', reason)
+      for (const { titleId, name, system } of await savedInstalled())
+        games.push({ titleId, name, system })
+    }
+    // Each once, by whoever named it first.
+    const seen = new Set<string>()
+    games = games.filter(({ titleId }) => !seen.has(titleId) && seen.add(titleId))
+    console.info(`console: ${games.length} games are installed`)
     // By what is on the disk: a game comes and goes with the drive that it is on.
     games = await Promise.all(
       games.map(async (g) => {
-        const icon = iconOf(g.titleId)
-        return (await isThere(icon)) ? { ...g, icon } : g
+        const [icon, scene] = [iconOf(g.titleId), sceneOf(g.titleId)]
+        return {
+          ...g,
+          ...((await isThere(icon)) && { icon }),
+          ...((await isThere(scene)) && { scene }),
+        }
       }),
     )
     // A full disk must not hide the games: the list is right, only not kept.
@@ -86,6 +121,7 @@ export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
 )
 
 const iconOf = (titleId: string) => `${ICONS}/${titleId}.png`
+export const sceneOf = (titleId: string) => `${SCENES}/${titleId}.jpg`
 
 /** Not when it is empty, which a file is that was being written when the console went off. */
 const isThere = (path: string) =>
@@ -94,6 +130,16 @@ const isThere = (path: string) =>
     () => false,
   )
 
+/** Adds to the saved list what was found out about these games, so that the next start has it. */
+export const remember = (found: Record<string, Partial<Installed>>): Promise<void> =>
+  inTurn(async () => {
+    const games = await savedInstalled()
+    await writeJson(
+      CACHE,
+      games.map((g) => ({ ...g, ...found[g.titleId] })),
+    )
+  })
+
 /** Longer than it ever takes: the answer comes from the same console. */
 const ICON_MS = 2500
 /** After this long no other icon is asked for, as nothing can be saved meanwhile. */
@@ -101,13 +147,22 @@ const ICONS_MS = 500
 
 async function fetchIcon(titleId: string): Promise<string | null> {
   if (!/^[A-Z]{4}\d{5}$/.test(titleId)) return null
-  const { status, body } = await http.request({
-    url: `${SHADOWMOUNT}/games/icon?title_id=${titleId}`,
-    timeoutMs: ICON_MS,
-  })
-  if (status !== 200 || imageType(body) !== 'png' || !isDrawable(body)) return null
-  await fs.writeFile({ path: iconOf(titleId), data: body })
-  return iconOf(titleId)
+  let answered = false
+  let failed: unknown
+  for (const mounter of await mounters()) {
+    const url = `${mounter}/games/icon?title_id=${titleId}`
+    const answer = await http.request({ url, timeoutMs: ICON_MS }).catch((e: unknown) => {
+      failed = e
+    })
+    if (!answer) continue
+    answered = true
+    const { status, body } = answer
+    if (status !== 200 || imageType(body) !== 'png' || !isDrawable(body)) continue
+    await fs.writeFile({ path: iconOf(titleId), data: body })
+    return iconOf(titleId)
+  }
+  if (!answered) throw failed
+  return null
 }
 
 /**
@@ -133,15 +188,10 @@ export const fetchIcons = createServerFn({ method: 'POST' })
       }
       if (Date.now() >= end) break
     }
-    await inTurn(async () => {
-      const games = await savedInstalled()
-      await writeJson(
-        CACHE,
-        games.map((g) => {
-          const icon = got[g.titleId]
-          return icon ? { ...g, icon } : g
-        }),
-      )
-    })
+    await remember(
+      Object.fromEntries(
+        Object.entries(got).flatMap(([id, icon]) => (icon ? [[id, { icon }]] : [])),
+      ),
+    )
     return got
   })

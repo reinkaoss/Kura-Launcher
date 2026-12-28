@@ -9,6 +9,7 @@ pub mod pool;
 pub mod print;
 pub mod raster;
 pub mod shade;
+pub mod shrink;
 pub mod sprite;
 pub mod stage;
 pub mod texture;

@@ -138,7 +138,7 @@ class LookUps {
   }
 }
 
-type Kind = 'covers' | 'heroes' | 'logos' | 'icons'
+type Kind = 'covers' | 'heroes' | 'logos' | 'icons' | 'scenes'
 type Session = Record<Kind, LookUps> & { line: Line }
 const sessions = new WeakMap<QueryClient, Session>()
 
@@ -153,6 +153,7 @@ function sessionOf(client: QueryClient): Session {
       logos: new LookUps(line),
       // From the console itself. When it does not answer, it is not to be bothered.
       icons: new LookUps(line, 3),
+      scenes: new LookUps(line, 3),
     }
     sessions.set(client, session)
   }

@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let platform = 'ps5'
 let settings: string | undefined
+/** The console's own address in the home network. */
+let own: string | null = null
 const done = vi.fn(async (_: unknown) => ({ status: 200 }))
 vi.mock('@prosperokit/native/server', () => ({
   fs: {
@@ -20,6 +22,14 @@ vi.mock('@prosperokit/native/server', () => ({
   },
   http: { request: done },
   system: { info: async () => ({ platform }) },
+  custom: {
+    shelf: {
+      address: async () => {
+        if (own === 'broken') throw new Error('no socket')
+        return { ip: own }
+      },
+    },
+  },
 }))
 
 const { fs, http } = await import('./gate')
@@ -27,6 +37,7 @@ const { fs, http } = await import('./gate')
 beforeEach(() => {
   done.mockClear()
   platform = 'ps5'
+  own = null
   settings = '{"onlineArt":true}'
 })
 
@@ -59,6 +70,7 @@ describe('requests', () => {
     ['GET', `${websrv}/version`],
     ['POST', `${mounts}/games`],
     ['GET', `${mounts}/games/icon?title_id=PPSA01234`],
+    ['GET', 'http://127.0.0.1:8097/pic/PPSA01234'],
     ['GET', 'https://store.steampowered.com/api/storesearch/?term=a..b'],
     ['GET', 'https://cdn2.steamgriddb.com/grid/1.png'],
   ] as const)('may ask: %s %s', async (method, url) => {
@@ -76,6 +88,10 @@ describe('requests', () => {
     ['POST', `${mounts}/config`],
     ['GET', `${mounts}/games/icon?title_id=PPSA01234&x=/data`],
     ['GET', `${mounts}/games/icon?title_id=../../config`],
+    ['GET', 'http://127.0.0.1:8097/api/state'],
+    ['POST', 'http://127.0.0.1:8097/api/quit'],
+    ['POST', 'http://127.0.0.1:8097/pic/PPSA01234'],
+    ['GET', 'http://127.0.0.1:8097/pic/../file/data/x'],
     ['GET', 'http://127.0.0.1:9021/'],
     ['GET', 'http://localhost:8080/fs/'],
     ['GET', 'https://localhost/x'],
@@ -87,6 +103,42 @@ describe('requests', () => {
   ] as const)('may not: %s %s', async (method, url) => {
     await expect(http.request({ method, url })).rejects.toThrow('gate')
     expect(done).not.toHaveBeenCalled()
+  })
+})
+
+describe('ShadowMountPlus by the address of the console', () => {
+  const at = (ip: string) => `http://${ip}:10101/api/v1`
+
+  it('may be asked the same questions, and no others', async () => {
+    own = '192.168.0.5'
+    await http.request({ method: 'POST', url: `${at(own)}/games` })
+    await http.request({ url: `${at(own)}/games/icon?title_id=PPSA01234` })
+    expect(done).toHaveBeenCalledTimes(2)
+    for (const [method, url] of [
+      ['POST', `${at(own)}/games/unmount`],
+      ['POST', `${at(own)}/games/delete`],
+      ['GET', `${at(own)}/games`],
+      ['GET', 'http://192.168.0.5:8080/version'],
+      ['GET', 'http://192.168.0.5:9021/'],
+      ['POST', `${at('192.168.0.6')}/games`],
+      ['POST', `${at('192.168.0.50')}/games`],
+      ['POST', `${at('192.168.0.5')}/games?x=http://127.0.0.1:10101/api/v1/games`],
+    ] as const)
+      await expect(http.request({ method, url }), `${method} ${url}`).rejects.toThrow('gate')
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([null, 'broken'])('is not asked while that is not known: %s', async (ip) => {
+    own = ip
+    await expect(
+      http.request({ method: 'POST', url: `${at('192.168.0.5')}/games` }),
+    ).rejects.toThrow('gate')
+  })
+
+  it('is not asked by the desktop preview', async () => {
+    own = '192.168.0.5'
+    platform = 'host'
+    await expect(http.request({ method: 'POST', url: `${at(own)}/games` })).rejects.toThrow('gate')
   })
 })
 
@@ -221,6 +273,7 @@ describe('the way around the gate', () => {
   it('is taken for sounds too, which only reads two kinds of file', () => {
     const files = 'native/shelf/src/console_files.rs'
     expect(having(rust, /TcpStream|UdpSocket|std::net/)).toEqual([
+      'native/shelf/src/address.rs',
       files,
       'native/shelf/src/home.rs',
       'native/shelf/src/launcher.rs',
@@ -250,6 +303,18 @@ describe('the way around the gate', () => {
     expect(having(app, /custom\.sound/)).toEqual(['src/lib/sounds.ts'])
   })
 
+  it('is taken to learn the address of the console, which sends nothing', () => {
+    const text = rust.get('native/shelf/src/address.rs') ?? ''
+    expect(text.match(/libc::\w+(?=\()/g)?.sort()).toEqual([
+      'libc::connect',
+      'libc::getsockname',
+      'libc::socket',
+    ])
+    expect(text).toContain('libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0)')
+    expect(text).not.toMatch(/SOCK_STREAM|TcpStream|UdpSocket|send\w*\(|write\w*\(/)
+    expect(having(app, /shelf\.address\(/)).toEqual(['src/server/gate.ts'])
+  })
+
   it('is not open to native code either', () => {
     expect(rust.size).toBeGreaterThan(5)
     expect(having(rust, /std::(fs|process)|fs\s*\.\s*(write|remove|rename|mkdir)/)).toEqual([])
@@ -259,6 +324,7 @@ describe('the way around the gate', () => {
     const asks = [...rust.values()].flatMap((text) => text.match(/libc::\w+(?=\()/g) ?? [])
     expect([...new Set(asks)].sort()).toEqual([
       'libc::connect',
+      'libc::getsockname',
       'libc::mmap',
       'libc::munmap',
       'libc::socket',

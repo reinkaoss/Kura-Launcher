@@ -11,6 +11,8 @@ export const installedSchema = z.object({
   name: z.string(),
   system: z.enum(SYSTEM_IDS),
   icon: z.string().optional(),
+  /** What the console's own home screen has behind it. */
+  scene: z.string().optional(),
 })
 export type Installed = z.infer<typeof installedSchema>
 
@@ -77,6 +79,8 @@ export interface Game {
   /** The game's name as its own artwork, shown in place of the plain title. */
   logo?: string
   icon?: string
+  /** What the console's own home screen has behind it. */
+  scene?: string
   /** What this game's artwork is called. */
   art: string
   /** Set when a cover from the internet would improve this case. */
@@ -127,7 +131,7 @@ export function buildGames({
   const list = new Map(listed.map((g) => [key(g.system, g.name), g]))
   const onConsole = new Set<string>()
 
-  const make = (id: string, name: string, detected: SystemId, have?: { icon?: string }): Game => {
+  const make = (id: string, name: string, detected: SystemId, have?: Partial<Installed>): Game => {
     const icon = have?.icon
     const edit = edits[id] ?? {}
     const title = edit.title ?? displayTitle(name)
@@ -161,6 +165,10 @@ export function buildGames({
     const before = heroes[artName(detected, title)]
     const wide = art(`${file}-hero`)
     const from = here?.file ? here : before
+    // Made for this screen, and there without the internet. In a package with another console's
+    // game it is whatever somebody put there.
+    const scene = have?.scene
+    const best = wide ?? (system === detected ? scene : undefined)
     return {
       id,
       title,
@@ -172,14 +180,15 @@ export function buildGames({
           : { name: artName(listedAs, title), system: listedAs, title },
       system,
       cover: cover ?? picture,
-      hero: wide ?? from?.file ?? undefined,
+      hero: best ?? from?.file ?? scene,
       // Not known of one that was saved long ago: then by whose shop was asked first.
       titled:
-        !wide &&
+        !best &&
         Boolean(from?.file) &&
         (from?.titled ?? nintendo(from === here ? system : detected)),
       logo: here?.logo ?? before?.logo ?? undefined,
       icon,
+      scene,
       art: file,
       scan: !tile && !edit.cover && !bundled,
       installed: have !== undefined,
@@ -191,7 +200,7 @@ export function buildGames({
   }
 
   const games = installed.map((g) => {
-    const game = make(g.titleId, g.name, g.system, { icon: g.icon })
+    const game = make(g.titleId, g.name, g.system, g)
     for (const [system, title] of [
       [game.system, game.title],
       [g.system, g.name],

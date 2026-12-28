@@ -9,6 +9,7 @@ import { askText } from '@/components/shelf/keyboard'
 import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
+import { LISTED } from '@/lib/collection'
 import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
@@ -30,6 +31,9 @@ interface ToggleRow {
 
 /** Most changes are saved before anyone could read that they are being saved. */
 const SLOW_MS = 400
+
+/** Whether there are games on the shelf that need not be installed. */
+const COLLECTS = LISTED.length > 0
 
 const TOGGLES: ToggleRow[] = [
   {
@@ -206,7 +210,7 @@ function SettingsPage() {
               </Text>
             ),
           },
-          ...TOGGLES.map((row) =>
+          ...TOGGLES.filter((row) => COLLECTS || row.key !== 'showCollection').map((row) =>
             // Only the 3D shelf sets the light.
             toggle({ ...row, disabled: row.key === 'lightBar' && !settings.cases3d }),
           ),

@@ -52,6 +52,7 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Installing this app    | An FTP server (port 2121), and [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus), which puts it on the home screen |
 | Listing your games     | ShadowMountPlus **1.7 or newer** (port 10101)                                                                                  |
+| Stock backgrounds      | websrv (port 8080), or Kraken Mount (port 8097) for PS5 games                                                                  |
 | Starting games         | A payload loader (port 9021), or websrv (port 8080)                                                                            |
 | Play time and trophies | websrv (port 8080)                                                                                                             |
 | Sounds and game music  | websrv (port 8080), best 0.35 or newer                                                                                         |
@@ -128,7 +129,10 @@ and an older original, the remake is chosen. What you choose yourself always win
 
 ### Covers, backgrounds and logos
 
-On a console nothing is looked up until you switch on **Settings → Look for artwork online**. Then each game is
+The background of an installed game is the one that your console's own home screen has, if websrv or Kraken Mount can
+hand it out. It is read once and kept in this app's folder.
+
+On a console nothing else is looked up until you switch on **Settings → Look for artwork online**. Then each game is
 looked up once, and what is found is kept on the console. Until then a game shows the icon from its tile, or a case
 with its title printed on it.
 - **Covers:** scans of printed boxes first, then libretro, Steam and Nintendo's site.
@@ -161,8 +165,8 @@ artwork, controller light, profile, and close this app. The PS button still open
 
 ### Games you own but have not installed
 
-List them in `games.json`, by console, before you build. Settings can show or hide them. Give a game an `"about"` to
-write its description yourself.
+List them in `games.json`, by console, before you build. Settings can then show or hide them. Give a game an `"about"` to
+write its description yourself. The list is empty at first; `samples.json` shows how it is written.
 
 ### Sounds and music
 
@@ -205,8 +209,8 @@ Optional: `game-details.json` in the app's own folder can give a game a `genre`,
 No homebrew is free of risk, but this app is built to stay out of the way:
 - **It is an ordinary app.** It does not replace the home screen, or patch or install anything in the system. It does not
   open by itself unless you [set that up](#open-it-by-itself-like-a-home-screen). Close it and your console is as it was.
-- **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and play times and trophies
-  and sounds through websrv. It changes nothing there.
+- **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and from Kraken Mount if you
+  use that too, and play times, trophies, sounds and backgrounds through websrv. It changes nothing there.
 - **It is offline** until you switch artwork look-ups on.
 
 **Two small payloads.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
@@ -270,8 +274,8 @@ node scripts/box-scans.mjs       # optional: renews the list of box scans (title
 node scripts/archive-names.mjs   # optional: renews the names that libretro uses for boxes and logos
 ```
 
-- In the desktop window games cannot be started, every listed game counts as installed, artwork is always looked up, and
-  play times and trophies are made up.
+- In the desktop window games cannot be started, `samples.json` is shown while `games.json` is empty, every listed game
+  counts as installed, artwork is always looked up, and play times and trophies are made up.
 - `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
   puts the normal one back.
 - `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules
