@@ -6,8 +6,7 @@ export const settingsSchema = z.object({
   /** Off: the shelf only shows games, and nothing is sent to the payload loader. */
   launching: z.boolean().catch(true),
   /**
-   * Off: the console looks nothing up online. Artwork found before stays. The desktop
-   * preview always does, see `src/server/gate.ts`.
+   * Off: neither the console nor the preview looks up artwork. Cached artwork stays.
    */
   onlineArt: z.boolean().catch(false),
   /** It was said once that artwork can be looked for. */

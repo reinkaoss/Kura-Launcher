@@ -157,9 +157,11 @@ describe('the internet', () => {
     },
   )
 
-  it('is always asked by the desktop preview', async () => {
+  it('also requires explicit opt-in in the desktop preview', async () => {
     settings = undefined
     platform = 'host'
+    await expect(http.request({ url })).rejects.toThrow('gate')
+    settings = '{"onlineArt":true}'
     await http.request({ url })
     expect(done).toHaveBeenCalledTimes(1)
   })
@@ -278,5 +280,48 @@ describe('the way around the gate', () => {
     ])
     expect(having(rust, /use libc|extern crate/)).toEqual([])
     expect(having(rust, /extern "C"/), 'and who is signed in').toEqual(['native/shelf/src/user.rs'])
+  })
+})
+
+describe('read-only folder listings', () => {
+  const url = 'http://127.0.0.1:10101/api/v1/files'
+  const body = JSON.stringify({ path: '/data/homebrew', include_files: true, offset: 0 })
+  it('allows the exact local listing and the same request via the console address', async () => {
+    settings = '{}'
+    own = '192.168.0.5'
+    await http.request({ url, method: 'POST', body })
+    await http.request({ url: url.replace('127.0.0.1', own), method: 'POST', body })
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+  it('rejects mutations, other hosts, malformed listing requests and traversal', async () => {
+    for (const bad of [
+      undefined,
+      '{}',
+      body.replace('true', 'false'),
+      body.replace(':0', ':-1'),
+      body.replace('}', ',"action":"delete"}'),
+      body.replace('}', ',"offset":0}'),
+      ...[
+        'relative',
+        '/a/../b',
+        '/a/%2e%2e/b',
+        '/a/%252e%252e',
+        '/a//b',
+        '/a/./b',
+        '/a/\\..',
+        '/a/\u0000',
+      ].map((path) => JSON.stringify({ path, include_files: true, offset: 0 })),
+    ]) {
+      await expect(http.request({ url, method: 'POST', body: bad })).rejects.toThrow('gate')
+    }
+    for (const other of [
+      `${url}/delete`,
+      `${url}?action=move`,
+      url.replace('127.0.0.1', '192.168.0.8'),
+    ]) {
+      await expect(http.request({ url: other, method: 'POST', body })).rejects.toThrow('gate')
+    }
+    await expect(http.request({ url })).rejects.toThrow('gate')
+    expect(done).not.toHaveBeenCalled()
   })
 })

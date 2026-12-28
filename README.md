@@ -114,6 +114,11 @@ Try one new thing at a time:
 In **Shelf view**, Up goes to _Play Game_, with the menu (•••) to the right of it, and then to the top bar. Down opens
 the details. In the **other views**, Up and Down move between the rows, then to the top bar or the row at the bottom.
 
+**Show files** in Options or the three-dot menu opens a read-only listing at the location reported
+by ShadowMountPlus. For images and app.pkg, the file is selected in its folder. Press ✕ for folder
+navigation or file information and ○ to go up or close. Installed games may need websrv running.
+No file contents are opened. Titles without a reported location show a message.
+
 **In the desktop preview:** arrows to move, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
 Z / C = L2 / R2, F1 = Options, F2 = touchpad. A controller connected to your computer works too.
 
@@ -253,7 +258,7 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 ```
 
 - In the desktop window games cannot be started, `samples.json` is shown while `games.json` is empty, every listed game
-  counts as installed, artwork is always looked up, and play times and trophies are made up.
+  counts as installed, artwork requires the same opt-in as on console, and play times and trophies are made up.
 - `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
   puts the normal one back.
 - `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules

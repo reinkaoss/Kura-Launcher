@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { type Installed, installedSchema, systemOf } from '../lib/games'
 import { inTurn, readCache, writeJson } from './files'
-import { fs, http, ownAddress } from './gate'
+import { fs, http, ownAddress, safePath } from './gate'
 import { imageType, isDrawable } from './pictures'
 
 /**
@@ -12,7 +12,7 @@ import { imageType, isDrawable } from './pictures'
  * knows only its own games. An app may not read the console's list itself, and nothing here
  * changes anything on the console.
  */
-async function mounters(): Promise<string[]> {
+export async function mounters(): Promise<string[]> {
   const own = await ownAddress()
   return [own, '127.0.0.1'].flatMap((ip) => (ip ? [`http://${ip}:10101/api/v1`] : []))
 }
@@ -28,6 +28,12 @@ const LIST_MS = 10_000
 const reply = z.object({ status: z.literal(0), games: z.array(z.unknown()) })
 const listed = z.object({
   title_id: z.string(),
+  path: z
+    .string()
+    .transform((path) => path.replace(/\/+$/, ''))
+    .refine(safePath)
+    .optional()
+    .catch(undefined),
   title_name: z.string().catch(''),
   /** What Kraken Mount calls that. */
   name: z.string().catch(''),
@@ -80,6 +86,7 @@ export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
       .filter((g) => g.installed && g.title_id !== own)
       .map((g) => ({
         titleId: g.title_id,
+        ...(g.path && { path: g.path }),
         name: g.title_name || g.name || g.title_id,
         system: systemOf(g.title_id, g.platform),
       }))
@@ -96,12 +103,17 @@ export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
     }
     if (reasons.some((e) => !isRefused(e))) {
       console.warn('console: only some of the installed games could be read', reason)
-      for (const { titleId, name, system } of await savedInstalled())
-        games.push({ titleId, name, system })
+      for (const { titleId, name, system, path } of await savedInstalled())
+        games.push({ titleId, name, system, ...(path && { path }) })
     }
     // Each once, by whoever named it first.
-    const seen = new Set<string>()
-    games = games.filter(({ titleId }) => !seen.has(titleId) && seen.add(titleId))
+    const seen = new Map<string, Installed>()
+    for (const game of games) {
+      const first = seen.get(game.titleId)
+      if (!first) seen.set(game.titleId, game)
+      else if (!first.path && game.path) first.path = game.path
+    }
+    games = [...seen.values()]
     console.info(`console: ${games.length} games are installed`)
     // By what is on the disk: a game comes and goes with the drive that it is on.
     games = await Promise.all(
