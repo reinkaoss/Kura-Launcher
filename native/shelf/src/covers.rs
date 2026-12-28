@@ -8,12 +8,13 @@ use std::thread::Builder;
 use std::time::{Duration, Instant};
 
 use pk_platform::{HttpRequest, LogLevel, Services};
-use shelf_render::backdrop::Backdrop;
+use shelf_render::backdrop::{Backdrop, Text};
+use shelf_render::disc;
 use shelf_render::format::{CaseSpec, Kind};
 use shelf_render::print::{Inputs, best_part, colours, compose};
 use shelf_render::raster::Renderer;
 use shelf_render::shade::Art;
-use shelf_render::sprite::draw;
+use shelf_render::sprite::{Face, draw};
 use shelf_render::stage::{Case, Stage};
 use shelf_render::texture::{Bitmap, Black, Texture, encode};
 
@@ -57,9 +58,11 @@ impl Game {
         h.finish()
     }
 
-    /// Equal keys have the same picture behind them.
-    pub fn backdrop_key(&self) -> u64 {
+    /// Equal keys have the same picture behind them, and the same disc.
+    pub fn backdrop_key(&self, text: Text) -> u64 {
         let mut h = DefaultHasher::new();
+        let disc = if text == Text::Beside { self.spec.disc } else { 0.0 };
+        (text, disc.to_bits()).hash(&mut h);
         match (&self.hero, &self.cover) {
             (Some(hero), _) => ("hero", hero, self.titled).hash(&mut h),
             (None, Some(cover)) => ("cover", cover, boxed(&self.spec)).hash(&mut h),
@@ -81,7 +84,14 @@ pub enum Done {
     /// there is no picture either when it was only another try.
     Case { key: u64, made: Option<Case>, whole: bool },
     /// `whole`: false when the picture it should have could not be read.
-    Backdrop { key: u64, made: Backdrop, whole: bool },
+    Backdrop { key: u64, made: Scene, whole: bool },
+}
+
+/// What surrounds the case in focus.
+pub struct Scene {
+    pub behind: Backdrop,
+    /// Its disc with the same picture on it, for the view that shows one.
+    pub disc: Option<Arc<Face>>,
 }
 
 type Deliver = Arc<dyn Fn(Done) + Send + Sync>;
@@ -92,7 +102,7 @@ struct Queue {
     jobs: Vec<(Game, bool)>,
     busy: HashSet<u64>,
     /// The one picture to put behind the cases; it goes first.
-    backdrop: Option<Game>,
+    backdrop: Option<(Game, Text)>,
     painting: usize,
     /// When something was last asked for, begun or finished.
     active: Option<Instant>,
@@ -197,8 +207,8 @@ impl Covers {
         self.orders.wake.notify_all();
     }
 
-    /// Asks for the picture behind `game`, instead of any asked for before.
-    pub fn paint(&self, game: Option<Game>) {
+    /// Asks for the picture behind a game, instead of any asked for before.
+    pub fn paint(&self, game: Option<(Game, Text)>) {
         let mut q = self.orders.lock();
         q.backdrop = game;
         q.touch();
@@ -233,7 +243,7 @@ impl Covers {
 fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, height: usize) {
     enum Job {
         Case(Game, bool),
-        Backdrop(Game),
+        Backdrop(Game, Text),
     }
     // Draws on this thread only: the screen keeps the other cores.
     let renderer = Renderer::new(1);
@@ -241,10 +251,10 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
         let job = {
             let mut q = orders.lock();
             loop {
-                if let Some(g) = q.backdrop.take() {
+                if let Some((g, text)) = q.backdrop.take() {
                     q.painting += 1;
                     q.touch();
-                    break Job::Backdrop(g);
+                    break Job::Backdrop(g, text);
                 }
                 if let Some((g, again)) = q.jobs.pop() {
                     q.busy.insert(g.key());
@@ -263,9 +273,9 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
                 q.busy.remove(&key);
                 q.touch();
             }
-            Job::Backdrop(g) => {
-                let (made, whole) = paint(&g, width, height, services, &orders.hush);
-                deliver(Done::Backdrop { key: g.backdrop_key(), made, whole });
+            Job::Backdrop(g, text) => {
+                let (made, whole) = paint(&g, text, (width, height), services, &orders.hush);
+                deliver(Done::Backdrop { key: g.backdrop_key(text), made, whole });
                 let mut q = orders.lock();
                 q.painting -= 1;
                 q.touch();
@@ -276,18 +286,30 @@ fn work(orders: &Orders, services: &Services, deliver: &Deliver, width: usize, h
 
 /// Wide key art as it is; without it, the cover out of focus. An app's icon says
 /// little when it is blurred: it only gives the gradient its colour. Also tells
-/// whether that is final: what could not be read may be there another time.
-pub fn paint(g: &Game, w: usize, h: usize, services: &Services, hush: &Hush) -> (Backdrop, bool) {
+/// whether that is final: what could not be read may be there another time. A disc is only
+/// drawn where the text stands beside the case.
+pub fn paint(g: &Game, text: Text, (w, h): (usize, usize), services: &Services, hush: &Hush) -> (Scene, bool) {
+    let scene = |behind: Backdrop, art: Option<&Bitmap>| {
+        let print = |art: &Bitmap| Arc::new(disc::draw(art, g.spec.disc, Stage::disc_scale(&g.spec, h)));
+        let disc = (text == Text::Beside && g.spec.disc > 0.0).then(|| match art {
+            Some(art) => print(art),
+            None => {
+                let [r, gr, b] = encode(colours(&g.spec, None)[0]);
+                print(&Bitmap::new(1, 1, [r, gr, b, 255]))
+            }
+        });
+        Scene { behind, disc }
+    };
     if let Some(hero) = load(g, &g.hero, services, hush) {
-        return (Backdrop::picture(w, h, &hero, g.titled), true);
+        return (scene(Backdrop::picture(w, h, &hero, g.titled, text), Some(&hero)), true);
     }
     let cover = load(g, &g.cover, services, hush);
     let whole = g.hero.is_none() && (cover.is_some() || !g.cover.as_deref().is_some_and(is_service));
-    let made = match cover {
-        Some(cover) if boxed(&g.spec) => Backdrop::blurred(w, h, &cover),
+    let behind = match &cover {
+        Some(cover) if boxed(&g.spec) => Backdrop::blurred(w, h, cover, text),
         cover => Backdrop::tinted(w, h, colours(&g.spec, cover.as_ref())[0]),
     };
-    (made, whole)
+    (scene(behind, cover.as_ref()), whole)
 }
 
 /// Prints one case and draws its faces for a screen `height` high. Also
@@ -447,6 +469,7 @@ mod tests {
             centred: false,
             ink: Default::default(),
             label: "PS5".into(),
+            disc: 120.0,
         };
         // The plain case of a game for no known system.
         let plain = CaseSpec { band: 0.0, label: String::new(), ..spec.clone() };
@@ -470,8 +493,22 @@ mod tests {
             game(&tile, Some("c.jpg"), None),
             game(&spec, Some("c.jpg"), Some("wide.jpg")),
         ]
-        .map(|g| g.backdrop_key());
+        .map(|g| g.backdrop_key(Text::Below));
         assert_eq!(HashSet::from(keys).len(), 4);
+        // Beside the text it is shaded in another way, and there is a disc, whose size counts.
+        let small = CaseSpec { disc: 80.0, ..spec.clone() };
+        let games = [game(&spec, Some("c.jpg"), None), game(&small, Some("c.jpg"), None)];
+        assert_eq!(games[0].backdrop_key(Text::Below), games[1].backdrop_key(Text::Below));
+        assert_ne!(games[0].backdrop_key(Text::Beside), games[1].backdrop_key(Text::Beside));
+        assert_ne!(games[0].backdrop_key(Text::Beside), games[0].backdrop_key(Text::Below));
+
+        let services = test_services().services;
+        let discs = |spec: &CaseSpec, text: Text| {
+            let made = paint(&game(spec, None, None), text, (192, 108), &services, &Hush::default()).0;
+            made.disc.map(|d| d.h)
+        };
+        assert_eq!(discs(&spec, Text::Beside), Some(43), "one without a picture is there as well");
+        assert_eq!([discs(&spec, Text::Below), discs(&CaseSpec { disc: 0.0, ..spec.clone() }, Text::Beside)], [None; 2]);
     }
 
     #[test]

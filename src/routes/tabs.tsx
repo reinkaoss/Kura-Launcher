@@ -9,7 +9,6 @@ import {
 import { createFileRoute } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { Controls } from '@/components/shelf/controls'
-import { boxSize, Cover } from '@/components/shelf/cover'
 import { createCollection, lastPlace, useHistory, useLocalLibrary } from '@/components/shelf/home'
 import { askText } from '@/components/shelf/keyboard'
 import {
@@ -17,12 +16,9 @@ import {
   cycleSort,
   cycleView,
   defaults,
-  dimensions,
   emptyText,
   gamesForTab,
   homeTabs,
-  isCases,
-  type Layout,
   moveTab,
   orderedTabs,
   removeCollection,
@@ -36,11 +32,9 @@ import {
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
+import { ViewPreview } from '@/components/shelf/view-preview'
 import { toast } from '@/components/ui/toast'
-import type { Game } from '@/lib/games'
 import { cue } from '@/lib/sounds'
-import { system } from '@/lib/systems'
-import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
@@ -258,7 +252,7 @@ function TabsPage() {
               </Text>
               <Text className="text-base text-white/80">{countOf(examples)}</Text>
             </View>
-            <Preview games={examples} layout={layout} empty={emptyText(selected).title} />
+            <ViewPreview games={examples} layout={layout} empty={emptyText(selected).title} />
             <View className="gap-2">
               <Text className="text-xl font-bold text-white">{layout} view</Text>
               <Text className="text-base text-white/80">{`${viewLines[layout]}.`}</Text>
@@ -309,55 +303,3 @@ const sorted = (sort: Sort) =>
   sort === 'Rating'
     ? 'your rating'
     : sortLabels[sort].charAt(0).toLowerCase() + sortLabels[sort].slice(1)
-
-function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empty: string }) {
-  const shelf = isCases(layout)
-  const spines = layout === 'Bookshelf'
-  const list = layout === 'List'
-  const { columns, rows } = dimensions[layout]
-  const gap = shelf ? 16 : layout === 'Gallery' ? 12 : 10
-  // As many as there are on the home screen, over the width of the panel.
-  const width = shelf ? 118 : list ? 36 : Math.floor((730 - (columns - 1) * gap) / columns)
-  const count = spines ? 12 : shelf || list ? 5 : columns * rows
-  /** The one in focus: in the middle, or pulled out of the row. */
-  const big = spines ? 0 : Math.floor((Math.min(count, games.length) - 1) / 2)
-  return (
-    <View className="h-[400px] justify-center gap-4 overflow-hidden rounded-xl bg-ps-surface px-9">
-      {games.length === 0 ? (
-        <Text className="text-center text-base text-white/80">{empty}</Text>
-      ) : null}
-      {list ? (
-        games.slice(0, count).map((game) => (
-          <View key={game.id} className="flex-row items-center gap-5">
-            <Cover game={game} width={width} height={48} />
-            <Text numberOfLines={1} className="flex-1 text-sm text-white">
-              {game.title}
-            </Text>
-          </View>
-        ))
-      ) : (
-        <View
-          className={cn('flex-row flex-wrap items-end', shelf && !spines && 'justify-center')}
-          style={{ gap }}
-        >
-          {games.slice(0, count).map((game, i) => {
-            if (spines && i > 0) {
-              return (
-                <View
-                  key={game.id}
-                  className="h-[220px] w-[22px] rounded-sm"
-                  style={{ backgroundColor: system(game.system).case.plastic }}
-                />
-              )
-            }
-            const w = shelf && i === big ? 192 : width
-            const room = { width: w, height: Math.round(w * 1.26) }
-            // On a shelf each case takes its own width, so that the gaps between them are alike.
-            const place = shelf ? boxSize(game.system, room.width, room.height) : room
-            return <Cover key={game.id} game={game} {...place} at="floor" />
-          })}
-        </View>
-      )}
-    </View>
-  )
-}

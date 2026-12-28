@@ -95,6 +95,8 @@ pub struct Quad<'a> {
     pub right: Edge,
     /// Millimetres from the height of the eye up to the top of it.
     pub up: f32,
+    /// The same down to its bottom: as far as the floor for all that stands on it.
+    pub down: f32,
     pub opacity: f32,
     /// Brightness.
     pub level: f32,
@@ -222,6 +224,9 @@ const MIRRORED: f32 = 0.34;
 struct Column {
     top: f32,
     bottom: f32,
+    /// Where the mirror image of its bottom is: the same place for all that stands on the floor.
+    image: f32,
+    floor: f32,
     /// Pixels of the face to one of the screen, downwards.
     step: f32,
     /// The two columns of the face to read, and how much of the second (of 128).
@@ -250,7 +255,7 @@ struct Placed<'a> {
 impl<'a> Placed<'a> {
     fn new(q: &Quad<'a>, s: &Scene) -> Option<Placed<'a>> {
         let (a, b) = (q.left, q.right);
-        let sound = [a.x, b.x, a.scale, b.scale, q.up].iter().all(|v| v.is_finite() && v.abs() < GUARD);
+        let sound = [a.x, b.x, a.scale, b.scale, q.up, q.down].iter().all(|v| v.is_finite() && v.abs() < GUARD);
         // Seen from behind, or on its side.
         if !sound || b.x - a.x < 0.05 || a.scale <= 0.0 || b.scale <= 0.0 || q.opacity <= 0.0 {
             return None;
@@ -269,10 +274,13 @@ impl<'a> Placed<'a> {
                 let scale = a.scale + (b.scale - a.scale) * t;
                 // What is further away takes less room: not every column shows as much.
                 let u = (t * b.scale / scale * w as f32 - 0.5).clamp(0.0, (w - 1) as f32);
-                let (top, bottom) = (s.horizon - q.up * scale, s.horizon + s.eye * scale);
+                let (top, bottom) = (s.horizon - q.up * scale, s.horizon + q.down * scale);
+                let floor = s.horizon + s.eye * scale;
                 Column {
                     top,
                     bottom,
+                    image: 2.0 * floor - bottom,
+                    floor,
                     step: h as f32 / (bottom - top).max(0.01),
                     from: u as u32,
                     next: (u as u32 + 1).min(w as u32 - 1),
@@ -283,7 +291,7 @@ impl<'a> Placed<'a> {
             .collect();
         let mirror = MIRROR * s.height as f32 / 1080.0;
         let top = columns.iter().fold(f32::MAX, |m, c| m.min(c.top));
-        let bottom = columns.iter().fold(f32::MIN, |m, c| m.max(c.bottom));
+        let bottom = columns.iter().fold(f32::MIN, |m, c| m.max(c.floor));
         let rows = (top.max(0.0) as usize, ((bottom + mirror).ceil().max(0.0) as usize).min(s.height));
         (rows.0 < rows.1).then_some(Placed {
             px: &level.px,
@@ -326,10 +334,10 @@ impl<'a> Placed<'a> {
                 let part = (y + 1.0).min(c.bottom) - y.max(c.top);
                 put_on(i, self.read(c, (y + 0.5 - c.top) * c.step), c.cover * part.min(1.0), self.level);
             }
-            if y + 1.0 > c.bottom && y < c.bottom + self.mirror {
-                let down = (y + 0.5 - c.bottom).max(0.0);
-                let left = (1.0 - down / self.mirror).max(0.0);
-                let part = (y + 1.0 - c.bottom).min(1.0) * MIRRORED * left * left;
+            if y + 1.0 > c.image && y < c.floor + self.mirror {
+                let down = (y + 0.5 - c.image).max(0.0);
+                let left = (1.0 - (y + 0.5 - c.floor).max(0.0) / self.mirror).max(0.0);
+                let part = (y + 1.0 - c.image).min(1.0) * MIRRORED * left * left;
                 put_on(i, self.read(c, self.h as f32 - down * c.step), c.cover * part, self.level);
             }
         }
@@ -798,7 +806,7 @@ mod tests {
 
     fn flat(face: &Side, x0: f32, x1: f32) -> Quad<'_> {
         let edge = |x| Edge { x, scale: 1.0 };
-        Quad { face, left: edge(x0), right: edge(x1), up: 10.0, opacity: 1.0, level: 1.0 }
+        Quad { face, left: edge(x0), right: edge(x1), up: 10.0, down: 20.0, opacity: 1.0, level: 1.0 }
     }
 
     #[test]
@@ -816,6 +824,17 @@ mod tests {
         // Half a pixel is half covered.
         let at = picture(&b, vec![flat(&red, 4.5, 12.0)]);
         assert!(at(4, 20)[0].abs_diff(145) <= 2, "{:?}", at(4, 20));
+    }
+
+    #[test]
+    fn what_floats_has_its_mirror_image_as_far_below_the_floor() {
+        let b = Backdrop { px: [0, 0, 0, 255].repeat(20 * 1080), w: 20, h: 1080 };
+        let red = Side::plain([200, 0, 0]);
+        // Its bottom is 5 above the floor, which is at 40.
+        let at = picture(&b, vec![Quad { down: 15.0, ..flat(&red, 0.0, 20.0) }]);
+        let seen: Vec<bool> = [34, 35, 40, 44, 45, 60].map(|y| at(9, y)[0] > 0).into();
+        assert_eq!(seen, [true, false, false, false, true, true]);
+        assert!(at(9, 45)[0] < 80, "and is dim");
     }
 
     #[test]

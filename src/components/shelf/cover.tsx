@@ -12,7 +12,7 @@ import { LogoMark, useLogo } from './system-badge'
 /** How far a scan's shape may be off its box's; art made for a screen is further off. */
 const SCAN = 0.05
 /** Narrower than this there is no room for letters. */
-const LETTERS = 90
+const LETTERS = 74
 /** The same for what is printed on a strip: a logo falls apart into loose strokes. */
 const PRINT = 20
 

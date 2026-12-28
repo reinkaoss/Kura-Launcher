@@ -14,10 +14,23 @@ pub struct Backdrop {
     pub px: Vec<u8>,
 }
 
+/// Where the page has its text and its cases, which a picture makes room for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Text {
+    /// All of it below the cases, across the screen.
+    #[default]
+    Below,
+    /// At the right of a case that stands at the left, with a row of covers below both.
+    Beside,
+}
+
 /// How much a picture shows where no text stands; the rest is the dark gradient.
 const PICTURE: f32 = 0.92;
 /// How much of that is left at the bottom of the screen, under the cases.
 const FLOOR: f32 = 0.24;
+/// With the text beside the case: what is left at the left edge, and under the row of covers.
+const LEFT: f32 = 0.10;
+const ROW: f32 = 0.12;
 /// The same for the rest of the screen: only near white is held back, so that a
 /// white picture does not look like a lamp between the dark places for text.
 const GLARE: f32 = 0.7;
@@ -55,18 +68,19 @@ impl Backdrop {
 
     /// Wide key art, cropped to fill the screen. `titled`: the game's logo is part of it.
     /// It is out of focus then where the page has text of its own.
-    pub fn picture(w: usize, h: usize, art: &Bitmap, titled: bool) -> Backdrop {
+    pub fn picture(w: usize, h: usize, art: &Bitmap, titled: bool, text: Text) -> Backdrop {
         let ratio = w as f32 / h.max(1) as f32;
         let fitted = scaled(art, crop_to(art, ratio), w as u32, h as u32);
         let mut soft = titled.then(|| Soft::of(&fitted, SMALL, 1.0, w, h));
-        let across: Vec<_> = (0..w).map(|x| within(TITLED.0, (x as f32 + 0.5) / w as f32)).collect();
-        shaded(w, h, ZONES.map(|z| z.level(&fitted)), |y, row| {
+        let (sideways, down) = text.titled();
+        let across: Vec<_> = (0..w).map(|x| within(sideways, (x as f32 + 0.5) / w as f32)).collect();
+        shaded(w, h, text, &fitted, |y, row| {
             for (c, p) in row.iter_mut().zip(&fitted.px[y * w..]) {
                 *c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
             }
             let Some(soft) = soft.as_mut() else { return };
             soft.row(y);
-            let down = within(TITLED.1, (y as f32 + 0.5) / h as f32);
+            let down = within(down, (y as f32 + 0.5) / h as f32);
             for (x, (c, a)) in row.iter_mut().zip(&across).enumerate() {
                 let much = a * down;
                 if much > 0.0 {
@@ -79,12 +93,12 @@ impl Backdrop {
 
     /// For a game with a cover but no wide picture: the cover fills the screen, so
     /// far out of focus that only its colours are left.
-    pub fn blurred(w: usize, h: usize, cover: &Bitmap) -> Backdrop {
+    pub fn blurred(w: usize, h: usize, cover: &Bitmap, text: Text) -> Backdrop {
         let ratio = w as f32 / h.max(1) as f32;
         let whole = crop_to(cover, ratio);
         let tiny = scaled(cover, whole, TINY.0 as u32, TINY.1 as u32);
         let mut soft = Soft::of(&tiny, TINY, RICHER, w, h);
-        shaded(w, h, ZONES.map(|z| z.level(&tiny)), |y, row| {
+        shaded(w, h, text, &tiny, |y, row| {
             soft.row(y);
             for (x, o) in row.iter_mut().enumerate() {
                 *o = soft.at(x);
@@ -117,8 +131,33 @@ impl Backdrop {
     }
 }
 
-/// Where a picture with a logo in it goes out of focus: x and y, as in `Zone`.
-const TITLED: ([f32; 4], [f32; 4]) = ([-EDGE, 0.0, 1.0, EDGE], [0.60, 0.72, 1.0, EDGE]);
+impl Text {
+    /// Where a picture with a logo in it goes out of focus: x and y, as in `Zone`.
+    fn titled(self) -> ([f32; 4], [f32; 4]) {
+        match self {
+            Text::Below => ([-EDGE, 0.0, 1.0, EDGE], [0.60, 0.72, 1.0, EDGE]),
+            Text::Beside => ([0.28, 0.44, 0.92, 1.08], [0.16, 0.30, 0.70, 0.84]),
+        }
+    }
+
+    fn zones(self) -> &'static [Zone; TEXTS] {
+        match self {
+            Text::Below => &BELOW,
+            Text::Beside => &BESIDE,
+        }
+    }
+
+    /// How much of a picture there is at one place, both from 0 to 1.
+    fn shows(self, x: f32, y: f32) -> f32 {
+        PICTURE
+            * match self {
+                Text::Below => mix(1.0, FLOOR, smoothstep(0.36, 1.0, y)),
+                Text::Beside => {
+                    mix(LEFT, 1.0, smoothstep(0.02, 0.42, x)) * mix(1.0, ROW, smoothstep(0.60, 0.88, y))
+                }
+            }
+    }
+}
 
 /// A picture far out of focus, handed out a row at a time.
 struct Soft {
@@ -182,12 +221,18 @@ struct Zone {
 
 const EDGE: f32 = 9.0;
 const TEXTS: usize = 2;
-const ZONES: [Zone; TEXTS] = [
-    // The bar at the top.
-    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [-EDGE, 0.0, 0.095, 0.22], limit: 0.17, dimmest: 0.45 },
+/// The bar at the top.
+const BAR: Zone = Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [-EDGE, 0.0, 0.095, 0.22], limit: 0.17, dimmest: 0.45 };
+const BELOW: [Zone; TEXTS] = [
+    BAR,
     // The game's title, its figures and the buttons, below the cases. They are small, and
     // there may be a logo in the picture too.
     Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.60, 0.755, 1.0, EDGE], limit: 0.09, dimmest: 0.32 },
+];
+const BESIDE: [Zone; TEXTS] = [
+    BAR,
+    // The same at the right of the case. Around it the picture stays as it is.
+    Zone { x: [0.26, 0.43, 0.94, 1.12], y: [0.18, 0.41, 0.70, 0.86], limit: 0.13, dimmest: 0.36 },
 ];
 
 /// 1 between the middle numbers, 0 past the outer ones.
@@ -243,22 +288,24 @@ fn ground(top: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 /// A picture with the shading that text and cases need. `row` hands over one row
-/// of it, sRGB 0..255; `levels` is how far each zone is dimmed as a whole.
-fn shaded(w: usize, h: usize, levels: [f32; TEXTS], mut row: impl FnMut(usize, &mut [[f32; 3]])) -> Backdrop {
+/// of it, sRGB 0..255; `art` is all of it, for how far each zone is dimmed as a whole.
+fn shaded(w: usize, h: usize, text: Text, art: &Bitmap, mut row: impl FnMut(usize, &mut [[f32; 3]])) -> Backdrop {
     let lut = to_linear();
+    let zones = text.zones();
+    let levels: [f32; TEXTS] = std::array::from_fn(|i| zones[i].level(art));
     let mut px = vec![255; w * h * 4];
     let mut line = vec![[0.0; 3]; w];
     let across: Vec<[f32; TEXTS]> = (0..w)
-        .map(|x| std::array::from_fn(|i| within(ZONES[i].x, (x as f32 + 0.5) / w as f32)))
+        .map(|x| std::array::from_fn(|i| within(zones[i].x, (x as f32 + 0.5) / w as f32)))
         .collect();
     for (y, out) in px.chunks_exact_mut(w.max(1) * 4).enumerate() {
         row(y, &mut line);
         let t = (y as f32 + 0.5) / h as f32;
-        let down: [f32; TEXTS] = std::array::from_fn(|i| within(ZONES[i].y, t));
+        let down: [f32; TEXTS] = std::array::from_fn(|i| within(zones[i].y, t));
         let base = ground(TOP, t);
-        let show = PICTURE * mix(1.0, FLOOR, smoothstep(0.36, 1.0, t));
         let places = line.iter().zip(&across).zip(out.as_chunks_mut::<4>().0);
         for (x, ((c, a), o)) in places.enumerate() {
+            let show = text.shows((x as f32 + 0.5) / w as f32, t);
             // How much text there is, and how dark it wants the picture. Zones that
             // meet share their dimming instead of adding it up.
             let (mut free, mut sum, mut dim, mut limit) = (1.0, 1e-6, 0.0, 0.0);
@@ -267,7 +314,7 @@ fn shaded(w: usize, h: usize, levels: [f32; TEXTS], mut row: impl FnMut(usize, &
                 free *= 1.0 - m;
                 sum += m;
                 dim += m * (1.0 - levels[i]);
-                limit += m / ZONES[i].limit;
+                limit += m / zones[i].limit;
             }
             let text = 1.0 - free;
             let k = show * (1.0 - text * dim / sum);
@@ -334,9 +381,10 @@ mod tests {
         luma(v3(lut[b.px[i] as usize], lut[b.px[i + 1] as usize], lut[b.px[i + 2] as usize]))
     }
 
-    fn each_kind(art: &Bitmap) -> [Backdrop; 3] {
+    fn each_kind(art: &Bitmap, text: Text) -> [Backdrop; 3] {
         let (w, h) = SCREEN;
-        [Backdrop::picture(w, h, art, false), Backdrop::picture(w, h, art, true), Backdrop::blurred(w, h, art)]
+        let picture = |titled| Backdrop::picture(w, h, art, titled, text);
+        [picture(false), picture(true), Backdrop::blurred(w, h, art, text)]
     }
 
     #[test]
@@ -348,7 +396,7 @@ mod tests {
                 *p = [150, 140, 60, 255];
             }
         }
-        let [plain, titled] = [false, true].map(|t| Backdrop::picture(SCREEN.0, SCREEN.1, &art, t));
+        let [plain, titled] = [false, true].map(|t| Backdrop::picture(SCREEN.0, SCREEN.1, &art, t, Text::Below));
         let spread = |b: &Backdrop, from: usize, y: usize| {
             let row: Vec<u8> = (from..from + 72).map(|x| b.px[(y * b.w + x) * 4]).collect();
             row.iter().max().unwrap() - row.iter().min().unwrap()
@@ -376,24 +424,33 @@ mod tests {
                 stripes.px[i] = [255, 255, 0, 255];
             }
         }
-        let mut all = vec![
-            Backdrop::plain(SCREEN.0, SCREEN.1),
-            Backdrop::tinted(SCREEN.0, SCREEN.1, v3(1.0, 1.0, 1.0)),
-            Backdrop::tinted(SCREEN.0, SCREEN.1, v3(0.0, 0.0, 0.0)),
-        ];
-        for art in [flat(255), flat(128), flat(0), corner, stripes] {
-            all.extend(each_kind(&art));
+        let mut all = Vec::new();
+        for text in [Text::Below, Text::Beside] {
+            for plain in [
+                Backdrop::plain(SCREEN.0, SCREEN.1),
+                Backdrop::tinted(SCREEN.0, SCREEN.1, v3(1.0, 1.0, 1.0)),
+                Backdrop::tinted(SCREEN.0, SCREEN.1, v3(0.0, 0.0, 0.0)),
+            ] {
+                all.push((text, plain));
+            }
+            for art in [flat(255), flat(128), flat(0), corner.clone(), stripes.clone()] {
+                all.extend(each_kind(&art, text).map(|b| (text, b)));
+            }
         }
-        for (n, b) in all.iter().enumerate() {
+        for (n, (text, b)) in all.iter().enumerate() {
             assert_eq!(b.px.len(), SCREEN.0 * SCREEN.1 * 4);
             assert!(b.px.chunks(4).all(|p| p[3] == 255));
             for y in (0..1080).step_by(4) {
                 for x in (0..1920).step_by(4) {
                     let bar = y < 100;
-                    let game = y > 820;
-                    if bar || game {
+                    // What is said about the game, and how well it has to be read.
+                    let game = match text {
+                        Text::Below => (y > 820).then_some(6.0),
+                        Text::Beside => ((840..1800).contains(&x) && (450..750).contains(&y)).then_some(5.0),
+                    };
+                    if let Some(least) = game.or(bar.then_some(4.5)) {
                         let contrast = 1.05 / (light(b, x, y) + 0.05);
-                        assert!(contrast >= if game { 6.0 } else { 4.5 }, "backdrop {n} at {x},{y}: {contrast}");
+                        assert!(contrast >= least, "backdrop {n} at {x},{y}: {contrast}");
                     }
                 }
             }
@@ -403,26 +460,39 @@ mod tests {
     #[test]
     fn a_picture_is_bright_where_no_text_stands() {
         for v in [90, 128, 160] {
-            for b in each_kind(&Bitmap::new(64, 36, [v, v, v, 255])) {
+            for b in each_kind(&Bitmap::new(64, 36, [v, v, v, 255]), Text::Below) {
                 // Upper left, above the cases.
                 let shown = f32::from(b.px[(65 * b.w + 60) * 4]);
                 assert!(shown >= f32::from(v) * 0.85, "{shown} of {v}");
             }
         }
         // The cases stand on something darker.
-        let b = Backdrop::picture(SCREEN.0, SCREEN.1, &Bitmap::new(64, 36, [128, 128, 128, 255]), false);
+        let b = Backdrop::picture(SCREEN.0, SCREEN.1, &Bitmap::new(64, 36, [128, 128, 128, 255]), false, Text::Below);
         assert!(light(&b, 300, 1060) < light(&b, 300, 260) * 0.2);
     }
 
     #[test]
+    fn beside_a_case_the_picture_is_dark_at_the_left_and_at_the_bottom_only() {
+        for b in each_kind(&Bitmap::new(64, 36, [90, 90, 90, 255]), Text::Beside) {
+            let shown = |x: usize, y: usize| f32::from(b.px[(y / 4 * b.w + x / 4) * 4]) / 90.0;
+            assert!(shown(60, 470) < 0.30, "behind the case: {}", shown(60, 470));
+            assert!(shown(900, 1000) < 0.30, "behind the row of covers: {}", shown(900, 1000));
+            for (x, y) in [(1000, 260), (1880, 300), (1300, 560)] {
+                assert!(shown(x, y) > 0.75, "at {x},{y}: {}", shown(x, y));
+            }
+        }
+    }
+
+    #[test]
     fn a_dark_picture_is_not_dimmed_for_text() {
-        let b = Backdrop::picture(SCREEN.0, SCREEN.1, &Bitmap::new(64, 36, [60, 60, 60, 255]), false);
+        let b = Backdrop::picture(SCREEN.0, SCREEN.1, &Bitmap::new(64, 36, [60, 60, 60, 255]), false, Text::Below);
         assert!(b.px[(40 * b.w + 400) * 4] >= 54);
     }
 
     #[test]
     fn no_edge_shows_where_the_dimming_begins() {
-        for b in each_kind(&Bitmap::new(64, 36, [255, 255, 255, 255])) {
+        let white = Bitmap::new(64, 36, [255, 255, 255, 255]);
+        for b in [Text::Below, Text::Beside].into_iter().flat_map(|text| each_kind(&white, text)) {
             let at = |x: usize, y: usize| i32::from(b.px[(y * b.w + x) * 4]);
             for y in 1..b.h {
                 for x in 1..b.w {
@@ -442,7 +512,7 @@ mod tests {
                 *p = [120, 120, 120, 255];
             }
         }
-        let b = Backdrop::blurred(SCREEN.0, SCREEN.1, &art);
+        let b = Backdrop::blurred(SCREEN.0, SCREEN.1, &art, Text::Below);
         let row: Vec<u8> = (30..90).map(|x| b.px[(65 * b.w + x) * 4]).collect();
         let (lo, hi) = (row.iter().min().unwrap(), row.iter().max().unwrap());
         assert!(hi - lo < 14, "{lo} to {hi}");

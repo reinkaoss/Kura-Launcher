@@ -25,6 +25,7 @@ pub fn screen(a: &Value) -> Result<(u32, u32), NativeError> {
 pub fn view(a: &Value) -> View {
     match a.get_str("name") {
         Some("Bookshelf") => View::Bookshelf,
+        Some("Disc") => View::Disc,
         _ => View::Showcase,
     }
 }
@@ -96,6 +97,7 @@ fn spec(v: &Value) -> CaseSpec {
         centred: band.get_bool("centred").unwrap_or(false),
         ink: hex(band, "ink").unwrap_or(v3(1.0, 1.0, 1.0)),
         label: v.get_str("label").unwrap_or_default().to_string(),
+        disc: mm("disc", 0.0),
     }
     .sanitised()
 }
@@ -116,5 +118,13 @@ mod tests {
         .unwrap();
         assert_eq!(g.cover, None);
         assert!(g.spec.w.is_finite());
+        assert_eq!(g.spec.disc, 0.0);
+    }
+
+    #[test]
+    fn an_unknown_view_is_the_first_one() {
+        let named = |name: &str| view(&Value::obj([("name", Value::from(name))]));
+        assert_eq!(["Showcase", "Bookshelf", "Disc"].map(named), [View::Showcase, View::Bookshelf, View::Disc]);
+        assert_eq!((named("Globe"), view(&Value::Null)), (View::Showcase, View::Showcase));
     }
 }

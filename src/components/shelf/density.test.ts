@@ -12,6 +12,8 @@ it('preserves proportions and keeps enlarged cases clear of the label and footer
       expect(scaled.w / scaled.h).toBeCloseTo(box.w / box.h)
       expect(scaled.d / scaled.h).toBeCloseTo(box.d / box.h)
       expect(scaled.h).toBeLessThanOrEqual(Math.max(box.h, 176) + 0.01)
+      if (box.disc) expect((scaled.disc ?? 0) / scaled.h).toBeCloseTo(box.disc / box.h)
+      else expect(scaled.disc).toBeUndefined()
       if (box.band) expect((scaled.band?.size ?? 0) / scaled.h).toBeCloseTo(box.band.size / box.h)
     }
   }

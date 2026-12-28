@@ -95,7 +95,7 @@ const pad = async (button: string) => {
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
 
-async function open(layout: 'Showcase' | 'Bookshelf' | 'Gallery') {
+async function open(layout: 'Showcase' | 'Bookshelf' | 'Disc' | 'Gallery') {
   preferences = layoutSchema.parse({ views: { all: layout } })
   const { Route } = await import('./index')
   const Page = Route.options.component as FunctionComponent
@@ -182,6 +182,24 @@ it('shows each view while it is in focus in the panel, and keeps only what is ch
   await pad('triangle')
   expect(view.find('view-panel')).toBeNull()
   expect(save.mock.lastCall?.[0]).toMatchObject({ views: {}, browseView: 'Gallery' })
+})
+
+it('has all games in a row below a case with its disc, but for where the menu is', async () => {
+  await open('Disc')
+  const style = (id: string) => at(id).props.style as { left: number; opacity: number }
+  const marked = () => style('row-focus').left
+  expect(view.find('flat-disc')).not.toBeNull()
+  expect(at('title').text).toBe('Game 10')
+  const first = marked()
+  await key('right', 'down')
+  await key('right', 'up')
+  await wait(400)
+  expect(at('title').text).toBe('Game 11')
+  expect(marked()).toBeGreaterThan(first)
+  expect(style('cover-row').opacity).toBe(1)
+  await send('shelf', 'back')
+  await send('dock-home', 'focus')
+  expect(style('cover-row').opacity).toBe(0)
 })
 
 it('names the game when the 3D shelf cannot start', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Game } from '@/lib/games'
-import { SYSTEM_IDS } from '@/lib/systems'
+import { SYSTEM_IDS, system } from '@/lib/systems'
 import { flatPlaces } from './flat-shelf'
 
 vi.mock('@/lib/library', () => ({ useSettings: () => ({}), useSystemLogo: () => undefined }))
@@ -42,10 +42,19 @@ describe('flatPlaces', () => {
   })
 
   it.each(SYSTEM_IDS)('keeps the boxes of %s below the bar at the top', (id) => {
-    for (const view of ['Showcase', 'Bookshelf'] as const) {
+    for (const view of ['Showcase', 'Bookshelf', 'Disc'] as const) {
       const places = flatPlaces(games(5, id), 2, view)
       expect(Math.min(...places.map((p) => p.top)), view).toBeGreaterThanOrEqual(120)
     }
+  })
+
+  it.each(SYSTEM_IDS)('has one case of %s beside the text, with room for its disc', (id) => {
+    const places = flatPlaces(games(5, id), 2, 'Disc')
+    expect(places.map((p) => p.game.id)).toEqual(['2'])
+    const [{ left, width, scale }] = places as [(typeof places)[0]]
+    expect(left).toBe(96)
+    expect(left + width + ((system(id).case.disc ?? 0) * scale) / 2).toBeLessThan(856)
+    expect(flatPlaces(games(5, id), 2, 'Disc', 1200), 'beside a panel').toEqual(places)
   })
 
   it('draws only what is on the screen', () => {

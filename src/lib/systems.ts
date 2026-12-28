@@ -18,6 +18,8 @@ export interface CaseShape {
   spineRadius?: number
   plastic: string
   label: string
+  /** How wide the disc in it is. Without one the game came on a card or a cartridge. */
+  disc?: number
   /** Branding printed on covers that are not box scans already. */
   band?: {
     at?: 'top' | 'left' | 'corner'
@@ -68,6 +70,7 @@ export const SYSTEMS = {
       ...bluRay,
       plastic: '#2a6fd6',
       label: 'PS5',
+      disc: 120,
       band: { size: 18.5, color: '#f4f6f8', rule: '#124290', ink: '#111111' },
     },
   },
@@ -80,6 +83,7 @@ export const SYSTEMS = {
       ...bluRay,
       plastic: '#0f57b8',
       label: 'PS4',
+      disc: 120,
       band: { size: 18.3, color: '#0055a6', end: '#0190d6', rule: '#e8f0f8', ink: '#ffffff' },
     },
   },
@@ -91,6 +95,7 @@ export const SYSTEMS = {
       ...bluRay,
       plastic: '#9aa3ad',
       label: 'PS3',
+      disc: 120,
       band: { size: 12, color: '#1c1c1e', ink: '#ffffff' },
     },
   },
@@ -102,6 +107,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#16181d',
       label: 'PlayStation 2',
+      disc: 120,
       band: { size: 17, color: '#0a0a0c', rule: '#c8ccd2', ink: '#ffffff' },
     },
   },
@@ -113,6 +119,7 @@ export const SYSTEMS = {
       ...jewel,
       plastic: '#1a1a1c',
       label: 'PlayStation',
+      disc: 120,
       band: { at: 'left', size: 14, color: '#101012', ink: '#ffffff' },
     },
   },
@@ -174,6 +181,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#141416',
       label: 'GameCube',
+      disc: 80,
       band: { size: 18, color: '#08080a', ink: '#ffffff', centred: true },
     },
   },
@@ -186,6 +194,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#e6e8ea',
       label: 'Wii',
+      disc: 120,
       band: { size: 14, color: '#f7f8f9', ink: '#8b9096' },
     },
   },
@@ -198,6 +207,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#1f9ad6',
       label: 'Wii U',
+      disc: 120,
       band: { size: 16, color: '#009ac7', ink: '#ffffff' },
     },
   },
@@ -308,6 +318,7 @@ export const SYSTEMS = {
       ...jewel,
       plastic: '#dfe3e6',
       label: 'Dreamcast',
+      disc: 120,
       // On the side with the hinges: the sheet beside it is square.
       band: { at: 'left', size: 14, color: '#f2f4f5', ink: '#e4631c' },
     },
@@ -320,6 +331,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#5fae2e',
       label: 'XBOX',
+      disc: 120,
       band: { size: 15, color: '#6cbf33', ink: '#0d1a07' },
     },
   },
@@ -331,6 +343,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#7cc242',
       label: 'XBOX 360',
+      disc: 120,
       band: { size: 15, color: '#e9ecee', rule: '#7cc242', ink: '#4d5359' },
     },
   },
@@ -341,6 +354,7 @@ export const SYSTEMS = {
       ...dvd,
       plastic: '#17181b',
       label: 'PC',
+      disc: 120,
       band: { size: 12, color: '#1d1f24', ink: '#ffffff' },
     },
   },

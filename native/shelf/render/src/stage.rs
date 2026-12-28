@@ -1,4 +1,4 @@
-//! Where the cases stand and how they move, in either of two views. All of them stand on one
+//! Where the cases stand and how they move, in one of three views. All of them stand on one
 //! floor before one camera; its place and theirs give the edges of every face on the screen.
 //! All motion is time based: a slow frame shows a later pose, never slow motion.
 
@@ -32,7 +32,11 @@ pub enum View {
     Showcase,
     /// All of them side by side with their spines to the front, but for the one in focus.
     Bookshelf,
+    /// One case at the left, with its disc half way out.
+    Disc,
 }
+
+const VIEWS: [View; 3] = [View::Showcase, View::Bookshelf, View::Disc];
 
 /// Critically damped spring.
 #[derive(Clone, Copy, Debug, Default)]
@@ -88,6 +92,13 @@ struct Pose {
     /// 0 shows the front, a quarter of a circle the spine.
     turn: f32,
     level: f32,
+    opacity: f32,
+}
+
+/// The disc of one game.
+struct Disc {
+    index: usize,
+    face: Arc<Face>,
 }
 
 pub struct Stage {
@@ -95,8 +106,16 @@ pub struct Stage {
     height: usize,
     slots: Vec<Slot>,
     focus: Spring,
-    /// 0 = showcase, 1 = bookshelf.
-    view: Spring,
+    /// How much there is of each of `VIEWS`. They always make 1 together: all of them move
+    /// at the same pace, and what one gives another takes.
+    views: [Spring; 3],
+    /// The disc behind the case in focus, and one that is to take its place.
+    disc: Option<Disc>,
+    next: Option<Disc>,
+    /// 0 = inside the case, 1 = as far out of it as it comes.
+    out: Spring,
+    /// Seconds since the focus or the view changed, up to `DISC_AFTER`.
+    still: f32,
     /// 1 = all of it has moved over for a panel at the right.
     aside: Spring,
     tint: V3,
@@ -128,6 +147,20 @@ const LEFT_OVER: f32 = 1200.0;
 const MARGIN: f32 = 96.0;
 /// Showcase: cases on each side of the focus that are kept drawn, for whoever holds the button.
 const REACH: usize = 12;
+/// The view with the disc: pixels a millimetre, where the camera stands, and how far from its
+/// place a case comes and goes.
+const ALONE: f32 = 3.46;
+const ALONE_AT: f32 = 336.0;
+const ALONE_STEP: f32 = 90.0;
+/// A little more than half of a disc never leaves its case: its middle stays this much of its
+/// width inside.
+const DISC_INSIDE: f32 = 0.035;
+/// Millimetres behind the case.
+const DISC_BEHIND: f32 = 4.0;
+/// Seconds until a disc comes out, and how fast it moves, out and back in.
+const DISC_AFTER: f32 = 0.22;
+const DISC_OUT: f32 = 16.0;
+const DISC_IN: f32 = 55.0;
 const APPEAR_SECONDS: f32 = 0.18;
 
 impl Stage {
@@ -137,7 +170,11 @@ impl Stage {
             height,
             slots: Vec::new(),
             focus: Spring::default(),
-            view: Spring::default(),
+            views: [Spring::at(1.0), Spring::default(), Spring::default()],
+            disc: None,
+            next: None,
+            out: Spring::default(),
+            still: 0.0,
             aside: Spring::default(),
             tint: v3(0.05, 0.07, 0.11),
             reduced_motion: false,
@@ -147,6 +184,11 @@ impl Stage {
     /// Pixels a millimetre to draw a case with, for a screen `height` high.
     pub fn scale(height: usize) -> f32 {
         FOCUS * height as f32 / SCREEN.1
+    }
+
+    /// The same for its disc, which is smaller where the case is shown smaller than it is.
+    pub fn disc_scale(spec: &CaseSpec, height: usize) -> f32 {
+        Stage::scale(height) * size(spec).1 / spec.h
     }
 
     pub fn len(&self) -> usize {
@@ -169,6 +211,7 @@ impl Stage {
             })
             .collect();
         self.focus = Spring::at(self.clamp(focus));
+        (self.disc, self.next, self.out, self.still) = (None, None, Spring::default(), 0.0);
     }
 
     /// Gives one game another shape. It keeps its picture until the new one is `put`.
@@ -199,7 +242,19 @@ impl Stage {
     }
 
     pub fn focus(&mut self, index: usize) {
-        self.focus.target = self.clamp(index);
+        let target = self.clamp(index);
+        if target != self.focus.target {
+            self.still = 0.0;
+        }
+        self.focus.target = target;
+    }
+
+    /// Hands over the disc of a game. The one before it goes back into its case first.
+    pub fn disc(&mut self, index: usize, face: Arc<Face>) {
+        let same = |d: &Disc| d.index == index && Arc::ptr_eq(&d.face, &face);
+        if !self.next.as_ref().or(self.disc.as_ref()).is_some_and(same) {
+            self.next = Some(Disc { index, face });
+        }
     }
 
     fn clamp(&self, index: usize) -> f32 {
@@ -208,15 +263,28 @@ impl Stage {
 
     /// Turns one view into the other. `at_once`: nobody has seen this shelf yet.
     pub fn view(&mut self, view: View, at_once: bool) {
-        self.view.target = if view == View::Bookshelf { 1.0 } else { 0.0 };
-        if at_once {
-            self.view = Spring::at(self.view.target);
+        if view != self.shows() {
+            self.still = 0.0;
+        }
+        for (spring, of) in self.views.iter_mut().zip(VIEWS) {
+            spring.target = if of == view { 1.0 } else { 0.0 };
+            if at_once {
+                *spring = Spring::at(spring.target);
+            }
         }
     }
 
     /// The view that is shown, or will be in a moment.
     pub fn shows(&self) -> View {
-        if self.view.target > 0.5 { View::Bookshelf } else { View::Showcase }
+        let shown = self.views.iter().zip(VIEWS).find(|(spring, _)| spring.target > 0.5);
+        shown.map_or(View::default(), |(_, view)| view)
+    }
+
+    /// How much there is of `view` right now, from 0 to 1.
+    fn much(&self, view: View) -> f32 {
+        let all: f32 = self.views.iter().map(|s| s.x.max(0.0)).sum();
+        let own = self.views.iter().zip(VIEWS).find(|(_, v)| *v == view).map_or(0.0, |(s, _)| s.x);
+        own.max(0.0) / all.max(1e-3)
     }
 
     /// Moves all of it over for a panel at the right, or back.
@@ -229,8 +297,9 @@ impl Stage {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
         let fast = if self.reduced_motion { 90.0 } else { 1.0 };
         self.focus.step(dt, 14.0 * fast);
-        self.view.step(dt, 8.5 * fast);
+        self.views.iter_mut().for_each(|v| v.step(dt, 8.5 * fast));
         self.aside.step(dt, 11.0 * fast);
+        let sliding = self.slide(dt, fast);
         let mut appearing = false;
         for slot in &mut self.slots {
             if slot.appear < 1.0 {
@@ -251,7 +320,24 @@ impl Stage {
         } else {
             want
         };
-        tinting || appearing || self.focus.moving() || self.view.moving() || self.aside.moving()
+        let changing = self.views.iter().any(Spring::moving);
+        tinting || appearing || sliding || changing || self.focus.moving() || self.aside.moving()
+    }
+
+    /// Moves the disc out of its case or back into it. False once it stays where it is.
+    fn slide(&mut self, dt: f32, fast: f32) -> bool {
+        self.still = (self.still + dt).min(DISC_AFTER);
+        let ready = |s: &Stage| {
+            let focus = s.focus.target as usize;
+            s.shows() == View::Disc && s.has(focus) && s.disc.as_ref().is_some_and(|d| d.index == focus)
+        };
+        let waited = self.still >= DISC_AFTER || self.reduced_motion;
+        self.out.target = if ready(self) && waited && self.next.is_none() { 1.0 } else { 0.0 };
+        self.out.step(dt, if self.out.target > 0.0 { DISC_OUT } else { DISC_IN } * fast);
+        if self.next.is_some() && self.out.x < 0.01 {
+            (self.disc, self.out) = (self.next.take(), Spring::default());
+        }
+        self.out.moving() || self.next.is_some() || (ready(self) && self.out.target == 0.0)
     }
 
     /// The colours of the game that is in focus, or will be in a moment.
@@ -268,16 +354,14 @@ impl Stage {
         let (gap, mut poses) = match view {
             View::Showcase => (GAP, self.showcase(f, near)),
             View::Bookshelf => (SPINE_GAP, self.bookshelf(near)),
+            View::Disc => return self.alone(f),
         };
         // From the left end on, each with the room it takes; `x` is where the next one begins.
         let mut x = 0.0;
         for i in 0..poses.len() {
             let (w, _, d) = size(&self.slots[i].spec);
             let (sin, cos) = poses[i].turn.sin_cos();
-            let room = match view {
-                View::Showcase => w,
-                View::Bookshelf => w * cos + d * sin,
-            } * poses[i].scale;
+            let room = if view == View::Bookshelf { w * cos + d * sin } else { w } * poses[i].scale;
             poses[i].x = x + room / 2.0;
             let next = if i + 1 < poses.len() { near(i + 1) } else { 0.0 };
             x += room + if i + 1 < poses.len() { mix(gap.0, gap.1, near(i).max(next)) } else { 0.0 };
@@ -285,15 +369,14 @@ impl Stage {
         let (lo, t) = (f as usize, f.fract());
         let hi = (lo + 1).min(poses.len() - 1);
         let focus = mix(poses[lo].x, poses[hi].x, t);
-        let start = match view {
-            View::Showcase => middle - focus,
+        let start = if view == View::Bookshelf {
             // All of it in the middle. When it is longer than the screen, the focus is, as far
             // as both ends allow.
-            View::Bookshelf => {
-                let edge = mix(MARGIN, MARGIN / 2.0, aside);
-                let room = 2.0 * (middle - edge);
-                if x <= room { middle - x / 2.0 } else { (middle - focus).clamp(edge + room - x, edge) }
-            }
+            let edge = mix(MARGIN, MARGIN / 2.0, aside);
+            let room = 2.0 * (middle - edge);
+            if x <= room { middle - x / 2.0 } else { (middle - focus).clamp(edge + room - x, edge) }
+        } else {
+            middle - focus
         };
         poses.iter_mut().for_each(|p| p.x += start);
         poses
@@ -308,6 +391,7 @@ impl Stage {
                 scale: mix(BESIDE, FOCUS, n),
                 turn: if o > 0.0 { mix(-TURNED, TURNED, n) } else { TURNED },
                 level: 1.0 - 0.22 * (1.0 - n) - 0.13 * far,
+                opacity: 1.0,
             }
         };
         (0..self.slots.len()).map(pose).collect()
@@ -322,9 +406,44 @@ impl Stage {
             // and push all the others aside.
             let room = mix(d, w * TURNED.cos() + d * TURNED.sin(), n);
             let turn = (d.atan2(w) + (room / w.hypot(d)).min(1.0).acos()).clamp(TURNED, FRAC_PI_2);
-            Pose { x: 0.0, scale: mix(SPINE, OPENED, n), turn, level: mix(0.86, 1.0, n) }
+            Pose { x: 0.0, scale: mix(SPINE, OPENED, n), turn, level: mix(0.86, 1.0, n), opacity: 1.0 }
         };
         (0..self.slots.len()).map(pose).collect()
+    }
+
+    /// Each in the same place, with its left edge at the margin: one goes while the next comes.
+    fn alone(&self, f: f32) -> Vec<Pose> {
+        let pose = |(i, slot): (usize, &Slot)| {
+            let o = i as f32 - f;
+            Pose {
+                x: MARGIN + size(&slot.spec).0 * ALONE / 2.0 + ALONE_STEP * o.clamp(-1.0, 1.0),
+                scale: ALONE,
+                turn: TURNED,
+                level: 1.0,
+                opacity: 1.0 - smoothstep(0.15, 0.85, o.abs()),
+            }
+        };
+        self.slots.iter().enumerate().map(pose).collect()
+    }
+
+    /// Where every case stands right now, somewhere between the views that there is still some of.
+    fn stands(&self, f: f32, aside: f32) -> Vec<Pose> {
+        let mut all: Vec<Pose> = Vec::new();
+        let mut sum = 0.0;
+        for view in VIEWS {
+            let much = self.much(view);
+            if much <= 0.0 {
+                continue;
+            }
+            sum += much;
+            let poses = self.poses(view, f, aside);
+            if all.is_empty() {
+                all = poses;
+            } else {
+                all = all.iter().zip(&poses).map(|(a, b)| between(a, b, much / sum)).collect();
+            }
+        }
+        all
     }
 
     /// The cases to keep drawn: the ones on the screen, and some more on either side.
@@ -334,7 +453,7 @@ impl Stage {
             return 0..0;
         }
         let focus = self.focus.target as usize;
-        if self.view.target < 0.5 {
+        if self.shows() != View::Bookshelf {
             return focus.saturating_sub(REACH)..(focus + REACH + 1).min(n);
         }
         let wide = SCREEN.1 * self.width as f32 / self.height.max(1) as f32;
@@ -361,25 +480,25 @@ impl Stage {
             return scene;
         }
         let f = self.focus.x.clamp(0.0, (self.slots.len() - 1) as f32);
-        let poses = match self.view.x.clamp(0.0, 1.0) {
-            0.0 => self.poses(View::Showcase, f, aside),
-            1.0 => self.poses(View::Bookshelf, f, aside),
-            t => {
-                let (a, b) = (self.poses(View::Showcase, f, aside), self.poses(View::Bookshelf, f, aside));
-                a.iter().zip(&b).map(|(a, b)| between(a, b, t)).collect()
-            }
-        };
-        let (wide, middle) = (self.width as f32 / k, mix(self.width as f32 / k, LEFT_OVER, aside) / 2.0);
-        // What stands further from the middle is behind what stands nearer to it.
+        let poses = self.stands(f, aside);
+        let wide = self.width as f32 / k;
+        let middle = mix(mix(wide, LEFT_OVER, aside) / 2.0, ALONE_AT, self.much(View::Disc));
         let reach = |i: usize| {
             let (w, _, d) = size(&self.slots[i].spec);
             let (sin, cos) = poses[i].turn.sin_cos();
             (w * cos.abs() + d * sin.abs()) * poses[i].scale * 0.6 + 60.0
         };
-        let mut order: Vec<usize> =
-            (0..poses.len()).filter(|&i| poses[i].x + reach(i) > 0.0 && poses[i].x - reach(i) < wide).collect();
-        order.sort_by(|a, b| (poses[*b].x - middle).abs().total_cmp(&(poses[*a].x - middle).abs()));
-        if self.view.x > 0.0 && self.view.x < 1.0 {
+        let on = |i: &usize| {
+            let (pose, reach) = (&poses[*i], reach(*i));
+            pose.opacity > 0.004 && pose.x + reach > 0.0 && pose.x - reach < wide
+        };
+        let mut order: Vec<usize> = (0..poses.len()).filter(on).collect();
+        // What stands further from the middle is behind what stands nearer to it. Cases that
+        // come and go in one place do so by how far they are from the focus.
+        let shelved = self.much(View::Bookshelf);
+        let far = |i: &usize| if shelved > 0.0 { (poses[*i].x - middle).abs() } else { (*i as f32 - f).abs() };
+        order.sort_by(|a, b| far(b).total_cmp(&far(a)));
+        if shelved > 0.0 && shelved < 1.0 {
             // Half way to a bookshelf, those at the right that still show their front turn a
             // corner to the viewer: it is before the far edge of the case on their left.
             let turned = |i: &usize| {
@@ -395,15 +514,19 @@ impl Stage {
         for i in order {
             let (slot, pose) = (&self.slots[i], &poses[i]);
             let level = pose.level * (1.0 - 0.18 * aside);
+            if let Some(disc) = self.disc.as_ref().filter(|d| d.index == i && self.out.x > 0.004) {
+                scene.quads.extend(half_out(disc, &slot.spec, pose, (middle, k), level, self.out.x));
+            }
             if let Some(old) = &slot.old {
                 // The same shape is covered by the new one; another shape has to leave.
                 let same = |a: &Face, b: &Face| (a.h, a.levels[0].w) == (b.h, b.levels[0].w);
                 let stays = slot.now.as_ref().is_some_and(|now| same(&old.faces.front, &now.faces.front));
-                let opacity = if stays { 1.0 } else { 1.0 - slot.appear };
+                let opacity = if stays { 1.0 } else { 1.0 - slot.appear } * pose.opacity;
                 stand(&mut scene.quads, &old.faces, &slot.spec, pose, (middle, k), level, opacity);
             }
             if let Some(now) = &slot.now {
-                stand(&mut scene.quads, &now.faces, &slot.spec, pose, (middle, k), level, slot.appear);
+                let opacity = slot.appear * pose.opacity;
+                stand(&mut scene.quads, &now.faces, &slot.spec, pose, (middle, k), level, opacity);
             }
         }
         scene
@@ -423,6 +546,7 @@ fn between(a: &Pose, b: &Pose, t: f32) -> Pose {
         scale: mix(a.scale, b.scale, t),
         turn: mix(a.turn, b.turn, t),
         level: mix(a.level, b.level, t),
+        opacity: mix(a.opacity, b.opacity, t),
     }
 }
 
@@ -440,6 +564,37 @@ fn corner((w, _, d): (f32, f32, f32), pose: &Pose, (middle, k): (f32, f32)) -> i
         let scale = FOCUS * DISTANCE / (DISTANCE - (z - a * sin + b * cos));
         Edge { x: (middle + (x + a * cos + b * sin) * scale) * k, scale: scale * k }
     }
+}
+
+/// The disc of a case, `out` of the way it comes out of it to the right, right behind it.
+fn half_out<'a>(
+    disc: &'a Disc,
+    spec: &CaseSpec,
+    pose: &Pose,
+    camera: (f32, f32),
+    level: f32,
+    out: f32,
+) -> Option<Quad<'a>> {
+    let (w, h, d) = size(spec);
+    // A case that is shown smaller than it is has a smaller disc.
+    let half = spec.disc * h / spec.h / 2.0;
+    if half <= 0.0 {
+        return None;
+    }
+    let at = (w / 2.0 - 2.0 * half * DISC_INSIDE) * out;
+    let edge = corner((w, h, d), pose, camera);
+    let behind = -1.0 - 2.0 * DISC_BEHIND / d;
+    let place = |x: f32| edge(x / (w / 2.0), behind);
+    Some(Quad {
+        face: &disc.face,
+        left: place(at - half),
+        right: place(at + half),
+        up: h / 2.0 + half - EYE,
+        down: EYE - h / 2.0 + half,
+        // Gone before its case is: it would be seen in there.
+        opacity: smoothstep(0.75, 1.0, pose.opacity),
+        level,
+    })
 }
 
 /// Corners rounder than this, in millimetres, are seen as such: those of the tile of an app.
@@ -485,7 +640,7 @@ fn stand<'a>(
     let up = size(spec).1 - EYE;
     for (seen, (face, left, right, lit, much)) in seen.into_iter().zip(sides) {
         if seen {
-            quads.push(Quad { face, left, right, up, opacity: opacity * much, level: level * lit });
+            quads.push(Quad { face, left, right, up, down: EYE, opacity: opacity * much, level: level * lit });
         }
     }
 }
@@ -520,6 +675,7 @@ mod tests {
         s
     }
 
+    /// The views that show more than one case.
     const BOTH: [View; 2] = [View::Showcase, View::Bookshelf];
 
     /// Every face on the screen with its name: left, right, top and bottom at its left edge.
@@ -531,10 +687,11 @@ mod tests {
             let mut names = cases.flat_map(|c| {
                 [(&c.faces.front, "front"), (&c.faces.spine, "spine"), (&c.faces.edge, "edge"), (&c.faces.back, "back")]
             });
-            names.find(|(f, _)| std::ptr::eq(*f, q.face)).map_or("old", |(_, n)| n)
+            let disc = s.disc.as_ref().is_some_and(|d| std::ptr::eq(&*d.face, q.face));
+            names.find(|(f, _)| std::ptr::eq(*f, q.face)).map_or(if disc { "disc" } else { "old" }, |(_, n)| n)
         };
         let place = |q: &Quad| {
-            [q.left.x, q.right.x, scene.horizon - q.up * q.left.scale, scene.horizon + scene.eye * q.left.scale]
+            [q.left.x, q.right.x, scene.horizon - q.up * q.left.scale, scene.horizon + q.down * q.left.scale]
         };
         scene.quads.iter().map(|q| (name(q), place(q))).collect()
     }
@@ -623,10 +780,8 @@ mod tests {
             for _ in 0..50 {
                 s.step(1.0 / 60.0);
                 // Spines and wide fronts; the slivers of fronts between spines are meant to be covered.
-                let mut own: Vec<[f32; 4]> = match view {
-                    View::Bookshelf => only(&s, "spine"),
-                    View::Showcase => only(&s, "front"),
-                };
+                let own = if view == View::Bookshelf { "spine" } else { "front" };
+                let mut own: Vec<[f32; 4]> = only(&s, own);
                 own.sort_by(|a, b| a[0].total_cmp(&b[0]));
                 assert!(own.windows(2).all(|w| w[0][1] <= w[1][0] + 0.5), "{view:?} {own:?}");
             }
@@ -697,7 +852,7 @@ mod tests {
         s.focus(9);
         settle(&mut s);
         s.view(View::Bookshelf, false);
-        while s.view.x < 0.5 {
+        while s.much(View::Bookshelf) < 0.5 {
             s.step(1.0 / 60.0);
         }
         // Those at the right of the one in focus come after each other, from left to right.
@@ -734,7 +889,7 @@ mod tests {
         for _ in 0..6 {
             b.step(1.0 / 30.0);
         }
-        assert!((a.focus.x - b.focus.x).abs() < 0.02 && (a.view.x - b.view.x).abs() < 0.02);
+        assert!((a.focus.x - b.focus.x).abs() < 0.02 && (a.views[1].x - b.views[1].x).abs() < 0.02);
     }
 
     #[test]
@@ -774,6 +929,152 @@ mod tests {
             settle(&mut s);
             assert_eq!(s.scene(Behind::Waves(&w)).dim, 0.0);
         }
+    }
+
+    fn disc() -> Arc<Face> {
+        Arc::new(crate::disc::draw(&crate::texture::Bitmap::new(4, 4, [90, 120, 40, 255]), 120.0, 1.0))
+    }
+
+    /// The view with the disc, at rest with the disc of the first game out.
+    fn alone(n: usize) -> Stage {
+        let mut s = stage(n, View::Disc);
+        s.disc(0, disc());
+        settle(&mut s);
+        s
+    }
+
+    #[test]
+    fn one_case_stands_at_the_left_with_its_disc_half_way_out() {
+        let s = alone(9);
+        let (fronts, discs) = (only(&s, "front"), only(&s, "disc"));
+        assert_eq!((fronts.len(), discs.len()), (1, 1));
+        let ([_, r, top, bottom], [l, end, high, low]) = (fronts[0], discs[0]);
+        let left = only(&s, "spine")[0][0];
+        close(left, 102.0, 10.0, "the left edge of the case");
+        close(r, 565.0, 15.0, "its right edge");
+        close(top, 173.0, 6.0, "its top");
+        close(bottom, 763.0, 6.0, "its bottom");
+        close(end - r, 165.0, 10.0, "what is to be seen of the disc");
+        close(end - l, 390.0, 15.0, "as wide");
+        close(low - high, 390.0, 15.0, "as it is high");
+        close((low + high) / 2.0, 466.0, 4.0, "level with the middle of the case");
+        // It is put on first, so the case is before it.
+        let order: Vec<_> = faces(&s).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(order[0], "disc", "{order:?}");
+    }
+
+    #[test]
+    fn on_a_step_the_disc_goes_in_first_and_the_next_one_comes_out_after_its_case() {
+        let mut s = alone(9);
+        let before = only(&s, "disc")[0];
+        s.focus(1);
+        s.disc(1, disc());
+        let mut came = None;
+        for frame in 1..=60 {
+            s.step(1.0 / 60.0);
+            let t = frame as f32 / 60.0;
+            let out = s.out.x;
+            if (0.12..0.21).contains(&t) {
+                assert!(out < 0.05, "{out} after {t} s");
+            }
+            if came.is_none() && out > 0.9 {
+                came = Some(t);
+            }
+        }
+        let came = came.expect("the disc of the next game comes out");
+        assert!((0.40..0.62).contains(&came), "after {came} s");
+        settle(&mut s);
+        close(only(&s, "disc")[0][1], before[1], 1.0, "as far as the one before it");
+        assert_eq!(only(&s, "front").len(), 1, "and the last case is gone");
+    }
+
+    #[test]
+    fn the_disc_is_not_seen_through_a_case_that_goes() {
+        let mut s = alone(3);
+        s.focus(1);
+        for _ in 0..30 {
+            s.step(1.0 / 60.0);
+            let w = Waves::new(64, 36);
+            let scene = s.scene(Behind::Waves(&w));
+            // What is drawn right after a disc is the case that it is in.
+            let Some(d) = &s.disc else { continue };
+            let Some(at) = scene.quads.iter().position(|q| std::ptr::eq(q.face, &*d.face)) else { continue };
+            let through = scene.quads[at].opacity * (1.0 - scene.quads[at + 1].opacity);
+            assert!(through < 0.08, "{through}");
+        }
+    }
+
+    #[test]
+    fn no_disc_comes_out_while_the_button_is_held_or_of_a_game_without_one() {
+        let mut s = alone(30);
+        for i in 1..12 {
+            s.focus(i);
+            s.disc(i, disc());
+            for frame in 0..8 {
+                s.step(1.0 / 60.0);
+                assert!((i, frame) < (1, 7) || s.out.x < 0.05, "{} at game {i}", s.out.x);
+            }
+        }
+        settle(&mut s);
+        assert_eq!(only(&s, "disc").len(), 1);
+        // Nobody hands over a disc for this one.
+        s.focus(12);
+        assert!(settle(&mut s) < 1.5, "it is not waited for");
+        assert!(only(&s, "disc").is_empty());
+        // One of an unknown size is not drawn either.
+        s.reshape(12, Arc::new(CaseSpec { disc: 0.0, ..item().0 }));
+        s.disc(12, disc());
+        settle(&mut s);
+        assert!(only(&s, "disc").is_empty());
+    }
+
+    #[test]
+    fn a_disc_with_a_better_picture_goes_in_and_comes_out_again() {
+        let mut s = alone(3);
+        let better = disc();
+        s.disc(0, better.clone());
+        s.step(1.0 / 60.0);
+        assert!(!Arc::ptr_eq(&s.disc.as_ref().unwrap().face, &better), "not in plain sight");
+        settle(&mut s);
+        assert!(Arc::ptr_eq(&s.disc.as_ref().unwrap().face, &better) && s.out.x == 1.0);
+    }
+
+    #[test]
+    fn any_view_turns_into_any_other_without_a_jump() {
+        for from in VIEWS {
+            for to in VIEWS {
+                let mut s = stage(9, from);
+                s.disc(4, disc());
+                s.focus(4);
+                settle(&mut s);
+                s.view(to, false);
+                // Changed again half way: it goes on from where it is.
+                for (frame, back) in (0..60).map(|i| (i, i == 12)) {
+                    let place = |s: &Stage| s.stands(4.0, 0.0)[4];
+                    let last = place(&s);
+                    if back {
+                        s.view(from, false);
+                    }
+                    s.step(1.0 / 60.0);
+                    let now = place(&s);
+                    assert!((now.x - last.x).abs() < 60.0 && (now.scale - last.scale).abs() < 0.2, "{from:?} {to:?} {frame}");
+                    close(s.views.iter().map(|v| v.x).sum(), 1.0, 0.01, "all views together");
+                }
+                settle(&mut s);
+                assert_eq!((s.shows(), s.much(from)), (from, 1.0));
+                assert_eq!(only(&s, "disc").len(), usize::from(from == View::Disc));
+            }
+        }
+    }
+
+    #[test]
+    fn a_panel_dims_the_case_with_the_disc_where_it_stands() {
+        let mut s = alone(3);
+        let before = only(&s, "front")[0];
+        s.aside(true);
+        settle(&mut s);
+        close(only(&s, "front")[0][0], before[0], 1.0, "its place");
+        assert!(s.scene(Behind::Waves(&Waves::new(64, 36))).dim > 0.3);
     }
 
     #[test]
@@ -835,7 +1136,7 @@ mod tests {
         s.view(View::Bookshelf, false);
         s.step(1.0 / 30.0);
         s.step(1.0 / 30.0);
-        assert!((s.focus.x - 6.0).abs() < 0.01 && s.view.x > 0.99);
+        assert!((s.focus.x - 6.0).abs() < 0.01 && s.much(View::Bookshelf) > 0.99);
     }
 
     #[test]
@@ -854,8 +1155,9 @@ mod tests {
 
     #[test]
     fn a_whole_picture_can_be_put_together() {
-        for view in BOTH {
+        for view in VIEWS {
             let mut s = stage(5, view);
+            s.disc(1, disc());
             s.focus(1);
             s.step(0.05);
             let w = Waves::new(1920, 1080);

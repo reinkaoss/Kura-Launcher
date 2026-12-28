@@ -8,7 +8,7 @@ import { useStats } from '@/lib/use-stats'
 import { cn } from '@/lib/utils'
 import { Hint, Key } from './controls'
 import type { CaseView } from './layout'
-import { BOLD } from './lines'
+import { BOLD, Lines } from './lines'
 import { Logo } from './logo'
 
 /** Where the focus is on the home screen: the games, or the row of buttons that Circle opens. */
@@ -18,14 +18,23 @@ export type Area = 'cases' | 'dock'
 const MARGIN = 96
 const WIDE = 1920 - 2 * MARGIN
 const BESIDE_PANEL = 1200 - 2 * (MARGIN / 2)
-/** On the bookshelf the buttons are beside the text. */
-const LEFT_OF_BUTTONS = 1100
+/**
+ * Where the text begins, and how wide it may be. On the bookshelf the buttons are at the right
+ * of it. Beside a case with its disc it stands over the picture of the game, with more room for
+ * a logo, and the buttons below it.
+ */
+const PLACES = {
+  Showcase: { left: MARGIN, top: 811, width: WIDE },
+  Bookshelf: { left: MARGIN, top: 852, width: 1100 },
+  Disc: { left: 856, top: 326, width: 1920 - 856 - MARGIN },
+}
+const BIG_LOGO = { width: 520, height: 160 }
 
 /** Fades in, and is gone at once. */
 export const fade = (shown: boolean, reduced: boolean) =>
   cn(!shown && 'opacity-0', shown && !reduced && 'transition-all duration-200')
 
-/** The game in focus, below its case: what it is called, and what is known about it. */
+/** The game in focus, below or beside its case: what it is called, and what is known about it. */
 export function GameInfo({
   game,
   view,
@@ -44,7 +53,7 @@ export function GameInfo({
   /** A panel covers the right of the screen, and the cases have moved over for it. */
   aside: boolean
   reduced: boolean
-  /** Its logo stands in the place of its title. */
+  /** Its logo stands in the place of its title. Beside a disc it always does. */
   logo: boolean
   showStats: boolean
   description: boolean
@@ -54,7 +63,9 @@ export function GameInfo({
   // Nothing is asked of the console that is not shown.
   const { stats } = useStats(showStats ? game : undefined)
   const middle = view === 'Showcase'
-  const width = aside ? BESIDE_PANEL : middle ? WIDE : LEFT_OF_BUTTONS
+  const beside = view === 'Disc'
+  const place = PLACES[view]
+  const width = aside && !beside ? BESIDE_PANEL : place.width
   const most = middle ? 50 : 54
   const size = Math.max(34, Math.min(most, Math.floor(width / textWidth(game.title, BOLD))))
   const facts = [
@@ -67,7 +78,13 @@ export function GameInfo({
       : []),
     ...notes,
   ].filter((fact): fact is string => Boolean(fact))
-  const title = (
+  const title = beside ? (
+    <View testID="title">
+      <Lines width={width} size={56} most={2} bold className="text-white">
+        {game.title}
+      </Lines>
+    </View>
+  ) : (
     <Text
       testID="title"
       numberOfLines={1}
@@ -81,11 +98,14 @@ export function GameInfo({
     <View
       testID="info"
       className={cn('absolute gap-1', middle && 'items-center', fade(shown, reduced))}
-      style={{ width, left: middle && aside ? MARGIN / 2 : MARGIN, top: middle ? 811 : 852 }}
+      style={{ width, left: middle && aside ? MARGIN / 2 : place.left, top: place.top }}
     >
-      <View testID="title-slot" className="h-[72px] justify-center">
-        {logo && game.logo ? (
-          <Logo key={game.logo} source={game.logo}>
+      <View
+        testID="title-slot"
+        className={beside ? 'mb-5 h-[164px] justify-end' : 'h-[72px] justify-center'}
+      >
+        {(logo || beside) && game.logo ? (
+          <Logo key={game.logo} source={game.logo} room={beside ? BIG_LOGO : undefined}>
             {title}
           </Logo>
         ) : (
@@ -99,7 +119,13 @@ export function GameInfo({
           </Text>
         ))}
       </View>
-      {!middle && description && game.about ? (
+      {middle || !description || !game.about ? null : beside ? (
+        <View testID="about" className="mt-1">
+          <Lines width={900} size={26} className="font-medium text-white/80">
+            {game.about}
+          </Lines>
+        </View>
+      ) : (
         <Text
           testID="about"
           numberOfLines={1}
@@ -108,10 +134,12 @@ export function GameInfo({
         >
           {game.about}
         </Text>
-      ) : null}
+      )}
     </View>
   )
 }
+
+const TOPS = { middle: 960, under: 674, right: 951, low: 992 }
 
 /** What the buttons do to the game in focus. Each has one of its own, so none takes the focus. */
 export function Actions({
@@ -126,8 +154,11 @@ export function Actions({
 }: {
   shown: boolean
   reduced: boolean
-  /** Below the text in the middle, at the right beside it, or at the end of a page of covers. */
-  place: 'middle' | 'right' | 'low'
+  /**
+   * Below the text, in the middle or where it begins; at the right beside it; or at the end of
+   * a page of covers.
+   */
+  place: 'middle' | 'under' | 'right' | 'low'
   hints: boolean
   /** The button that opens the page of the game. */
   details: HintItem['button']
@@ -139,17 +170,19 @@ export function Actions({
   busy?: string
 }) {
   const says = busy ?? play
+  const under = place === 'under'
+  const page = hints && !busy ? <Hint button={details} label="Details" /> : null
   return (
     <View
       testID="actions"
       className={cn(
         'absolute h-[68px] flex-row items-center gap-[46px]',
-        place === 'middle' ? 'left-0 right-0 justify-center' : 'right-[94px]',
+        place === 'middle' ? 'left-0 right-0 justify-center' : !under && 'right-[94px]',
         fade(shown, reduced),
       )}
-      style={{ top: place === 'middle' ? 960 : place === 'right' ? 951 : 992 }}
+      style={{ top: TOPS[place], ...(under && { left: PLACES.Disc.left }) }}
     >
-      {hints && !busy ? <Hint button={details} label="Details" /> : null}
+      {under ? null : page}
       {says ? (
         <View
           testID="play"
@@ -168,6 +201,7 @@ export function Actions({
           <Text className="text-[26px] font-semibold text-white/80">Not installed</Text>
         </View>
       ) : null}
+      {under ? page : null}
       {hints && !busy ? <Hint button="options" label="Options" /> : null}
     </View>
   )

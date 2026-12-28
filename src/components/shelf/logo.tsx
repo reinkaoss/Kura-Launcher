@@ -22,7 +22,15 @@ const RIM = [-2, 0, 2]
   .filter(([x, y]) => x || y)
 
 /** The game's own logo, or `children` when it cannot be read. */
-export function Logo({ source, children }: { source: string; children: ReactNode }) {
+export function Logo({
+  source,
+  room = LOGO,
+  children,
+}: {
+  source: string
+  room?: { width: number; height: number }
+  children: ReactNode
+}) {
   const { ratio, failed, late, events } = useArt(source)
   const found = usePart(source)
   if (failed) return children
@@ -31,8 +39,8 @@ export function Logo({ source, children }: { source: string; children: ReactNode
   const ink = isInk(source)
   // Its margins are left out, or it would be small beside one that has none. Until they are
   // known it takes all the room, so that what is below it moves only once.
-  const shape = known && ratio ? (ratio * part.width) / part.height : LOGO.width / LOGO.height
-  const height = Math.min(LOGO.height, LOGO.width / shape)
+  const shape = known && ratio ? (ratio * part.width) / part.height : room.width / room.height
+  const height = Math.min(room.height, room.width / shape)
   const width = height * shape
   const all = {
     left: -part.left * (width / part.width),

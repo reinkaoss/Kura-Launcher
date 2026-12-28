@@ -54,7 +54,8 @@ pub struct Face {
 }
 
 impl Face {
-    fn new(rgba: &[u8], w: usize) -> Face {
+    /// Premultiplied RGBA, `w` pixels wide.
+    pub(crate) fn new(rgba: &[u8], w: usize) -> Face {
         let px: Vec<u32> = rgba.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
         let mut face = Face { h: px.len() / w.max(1), levels: vec![Level::new(w, px)] };
         for by in NARROWER {

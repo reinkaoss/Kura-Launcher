@@ -8,9 +8,10 @@ use std::thread::{Builder, available_parallelism};
 use std::time::{Duration, Instant};
 
 use pk_platform::{LogLevel, Services};
-use shelf_render::backdrop::Backdrop;
+use shelf_render::backdrop::{Backdrop, Text};
 use shelf_render::math::smoothstep;
 use shelf_render::raster::{Behind, Renderer};
+use shelf_render::sprite::Face;
 use shelf_render::stage::{Stage, View};
 use shelf_render::waves::Waves;
 
@@ -21,6 +22,8 @@ pub const URI: &str = "shelf://view";
 const SPARE: usize = 12;
 /// How long one game's picture takes to turn into the next one's.
 const FADE_SECONDS: f32 = 0.45;
+/// The same where the picture is most of what there is to see, and has to keep up.
+const QUICK_FADE_SECONDS: f32 = 0.28;
 /// A picture takes milliseconds. One that is owed this long is not coming.
 const STALL: Duration = Duration::from_secs(3);
 /// The time between two pictures while only the light flows: every other frame of the screen.
@@ -235,6 +238,8 @@ struct Scenery {
     key: Option<u64>,
     /// When `new` was painted without the picture it should have.
     poor: Option<Instant>,
+    /// The disc that came with `new`.
+    disc: Option<Arc<Face>>,
 }
 
 impl Scenery {
@@ -253,11 +258,11 @@ impl Scenery {
     }
 
     /// False once the new picture is all there is.
-    fn step(&mut self, dt: f32, reduced_motion: bool) -> bool {
+    fn step(&mut self, dt: f32, seconds: f32, reduced_motion: bool) -> bool {
         if self.fade >= 1.0 {
             return false;
         }
-        self.fade = if reduced_motion { 1.0 } else { (self.fade + dt / FADE_SECONDS).min(1.0) };
+        self.fade = if reduced_motion { 1.0 } else { (self.fade + dt / seconds).min(1.0) };
         if self.fade >= 1.0 {
             self.old = self.new.clone();
         }
@@ -303,6 +308,7 @@ impl Show {
                 fade: 1.0,
                 key: None,
                 poor: None,
+                disc: None,
             },
             covers,
             games: Vec::new(),
@@ -402,7 +408,8 @@ impl Show {
     fn step(&mut self, dt: f32, flowing: bool) -> bool {
         let moving = self.stage.step(dt);
         if self.pictures {
-            return self.scenery.step(dt, self.stage.reduced_motion) | moving;
+            let seconds = if self.text() == Text::Beside { QUICK_FADE_SECONDS } else { FADE_SECONDS };
+            return self.scenery.step(dt, seconds, self.stage.reduced_motion) | moving;
         }
         if let Some(colours) = self.stage.colours() {
             self.waves.tint(colours);
@@ -419,6 +426,11 @@ impl Show {
             return Behind::Waves(&self.waves);
         }
         Behind::Pictures { old: &self.scenery.old, new: &self.scenery.new, fade: self.scenery.blend() }
+    }
+
+    /// Where this view leaves room for text.
+    fn text(&self) -> Text {
+        if self.stage.shows() == View::Disc { Text::Beside } else { Text::Below }
     }
 
     fn apply(&mut self, c: Command) {
@@ -441,7 +453,8 @@ impl Show {
                 if self.pictures && !pictures {
                     // Two pictures as large as the screen, for nothing.
                     let none = Arc::new(Backdrop::plain(self.width, self.height));
-                    self.scenery = Scenery { old: none.clone(), new: none, fade: 1.0, key: None, poor: None };
+                    self.scenery =
+                        Scenery { old: none.clone(), new: none, fade: 1.0, key: None, poor: None, disc: None };
                     self.covers.paint(None);
                 }
                 self.pictures = pictures;
@@ -455,7 +468,9 @@ impl Show {
                     self.scenery.poor = (!whole).then(Instant::now);
                     // Another try without the picture gives what is there already.
                     if whole || !again {
-                        self.scenery.change(made);
+                        self.scenery.change(made.behind);
+                        self.scenery.disc = made.disc;
+                        self.show_disc();
                     }
                 }
             }
@@ -492,26 +507,38 @@ impl Show {
         self.fetch();
     }
 
+    /// Puts the disc that came with the picture behind the case in focus, unless it is there.
+    fn show_disc(&mut self) {
+        if let Some(disc) = &self.scenery.disc {
+            self.stage.disc(self.focus, disc.clone());
+        }
+    }
+
     /// Asks for the picture of the game in focus.
     fn scene(&mut self) {
         if !self.pictures {
             return;
         }
+        let text = self.text();
         let game = self.games.get(self.focus);
-        let key = game.map(Game::backdrop_key);
+        let key = game.map(|g| g.backdrop_key(text));
+        let order = game.map(|g| (g.clone(), text));
         if key == self.scenery.key {
             if self.scenery.poor.is_some_and(|tried| tried.elapsed() > RETRY) {
                 self.scenery.poor = Some(Instant::now());
-                self.covers.paint(game.cloned());
+                self.covers.paint(order);
             }
+            // The game before it may have had the same one.
+            self.show_disc();
             return;
         }
         self.scenery.key = key;
         self.scenery.poor = None;
-        if game.is_none() {
+        self.scenery.disc = None;
+        if order.is_none() {
             self.scenery.change(Backdrop::plain(self.width, self.height));
         }
-        self.covers.paint(game.cloned());
+        self.covers.paint(order);
     }
 
     /// Asks for the cases around the focus, shows the ones that are ready and
@@ -546,7 +573,10 @@ impl Show {
 mod tests {
     use super::*;
     use pk_js::testing::test_services;
+    use shelf_render::format::CaseSpec;
     use pk_protocol::Value;
+
+    use crate::covers::Scene;
 
     fn games(n: usize) -> Vec<Game> {
         let list = (0..n)
@@ -789,18 +819,56 @@ mod tests {
         list[0].hero = Some("data://a.jpg".into());
         list[1].cover = Some("data://b.jpg".into());
         show.apply(Command::Behind { pictures: true, flow: false });
-        let keys: Vec<_> = list.iter().map(Game::backdrop_key).collect();
+        let keys: Vec<_> = list.iter().map(|g| g.backdrop_key(Text::Below)).collect();
         show.show(list, 0);
         show.apply(Command::Focus(1));
         let red = || Backdrop { w: 32, h: 18, px: [90, 0, 0, 255].repeat(32 * 18) };
-        let done = |key| Command::Done(Done::Backdrop { key, made: red(), whole: true });
+        let done = |key| Command::Done(Done::Backdrop { key, made: Scene { behind: red(), disc: None }, whole: true });
         show.apply(done(keys[0]));
         assert_eq!(show.scenery.fade, 1.0, "the focus has moved on");
         show.apply(done(keys[1]));
-        assert!(show.scenery.step(0.1, false));
-        assert!(show.scenery.step(9.0, false));
-        assert!(!show.scenery.step(0.1, false));
+        assert!(show.scenery.step(0.1, 0.4, false));
+        assert!(show.scenery.step(9.0, 0.4, false));
+        assert!(!show.scenery.step(0.1, 0.4, false));
         assert!(*show.scenery.old == red());
+    }
+
+    #[test]
+    fn the_disc_of_a_game_comes_with_its_picture_and_only_in_the_view_for_it() {
+        let mut show = show(320, 180);
+        let list: Vec<Game> = games(2)
+            .into_iter()
+            .map(|g| Game { spec: Arc::new(CaseSpec { disc: 120.0, ..(*g.spec).clone() }), ..g })
+            .collect();
+        // Neither has a picture, so both have the same one behind them, and the same disc.
+        assert_eq!(list[0].backdrop_key(Text::Beside), list[1].backdrop_key(Text::Beside));
+        show.apply(Command::Behind { pictures: true, flow: false });
+        show.show(list, 0);
+        for i in 0..2 {
+            let case = made(&show, i);
+            show.apply(case);
+        }
+        let paint = |show: &mut Show| {
+            let (text, services) = (show.text(), test_services().services);
+            let game = &show.games[show.focus];
+            let (made, whole) = crate::covers::paint(game, text, (320, 180), &services, &Default::default());
+            show.apply(Command::Done(Done::Backdrop { key: game.backdrop_key(text), made, whole }));
+        };
+        let settled = |show: &mut Show| {
+            while show.step(1.0 / 60.0, false) {}
+            show.stage.scene(show.behind()).quads.len()
+        };
+        paint(&mut show);
+        settled(&mut show);
+        assert!(show.scenery.disc.is_none());
+        show.apply(Command::View(View::Disc));
+        let bare = settled(&mut show);
+        paint(&mut show);
+        assert_eq!(settled(&mut show), bare + 1, "the disc is there");
+        show.apply(Command::Focus(1));
+        assert_eq!(settled(&mut show), bare + 1, "and that of a game with the same picture");
+        show.apply(Command::View(View::Showcase));
+        assert!(show.scenery.disc.is_none(), "painted anew for the text below the case");
     }
 
     #[test]
@@ -808,11 +876,12 @@ mod tests {
         let mut show = show(32, 18);
         show.apply(Command::Behind { pictures: true, flow: false });
         let list = games(1);
-        let key = list[0].backdrop_key();
-        let made = |c: u8| Backdrop { w: 32, h: 18, px: [c, 0, 0, 255].repeat(32 * 18) };
+        let key = list[0].backdrop_key(Text::Below);
+        let red = |c: u8| Backdrop { w: 32, h: 18, px: [c, 0, 0, 255].repeat(32 * 18) };
+        let made = |c: u8| Scene { behind: red(c), disc: None };
         show.show(list.clone(), 0);
         show.apply(Command::Done(Done::Backdrop { key, made: made(9), whole: false }));
-        show.scenery.step(9.0, false);
+        show.scenery.step(9.0, 0.4, false);
 
         show.show(list.clone(), 0);
         let tried = show.scenery.poor;
@@ -827,8 +896,8 @@ mod tests {
         show.apply(Command::Done(Done::Backdrop { key, made: made(9), whole: false }));
         assert_eq!(show.scenery.fade, 1.0, "nothing new to fade to");
         show.apply(Command::Done(Done::Backdrop { key, made: made(90), whole: true }));
-        assert!(show.scenery.step(9.0, false));
-        assert!(*show.scenery.new == made(90));
+        assert!(show.scenery.step(9.0, 0.4, false));
+        assert!(*show.scenery.new == red(90));
         assert!(show.scenery.poor.is_none());
     }
 
@@ -843,8 +912,8 @@ mod tests {
         show.apply(done);
         assert!(show.stage.has(0));
         let services = test_services().services;
-        let (behind, whole) = crate::covers::paint(&show.games[0], 32, 18, &services, &Default::default());
-        assert_eq!(behind.px.len(), 32 * 18 * 4);
+        let (behind, whole) = crate::covers::paint(&show.games[0], Text::Below, (32, 18), &services, &Default::default());
+        assert_eq!(behind.behind.px.len(), 32 * 18 * 4);
         assert!(!whole, "worth another try");
     }
 }
