@@ -2,6 +2,7 @@ import { Image, View } from '@prosperokit/react'
 import { type Game, isTitled } from '@/lib/games'
 import { isTile, printColours, system } from '@/lib/systems'
 import { Front } from './cover'
+import { Movie } from './movie'
 
 // The same numbers as the 3D shelf, so that changing from one to the other moves nothing.
 // They are kept here on purpose: this file must work when the 3D shelf does not.
@@ -145,6 +146,7 @@ function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
  * Only shows: the page moves `index`. `lifted`: a panel covers the right of the screen.
  */
 export function FlatShelf({
+  movie = 0,
   games,
   index,
   lifted,
@@ -152,6 +154,7 @@ export function FlatShelf({
   games: Game[]
   index: number
   lifted: boolean
+  movie?: number
 }) {
   const game = games[index]
   const hero = game?.hero
@@ -178,6 +181,7 @@ export function FlatShelf({
             style={{ ...SCREEN, opacity: 0.9 }}
             testID="flat-hero"
           />
+          <Movie opacity={movie} />
           <Shade angle={180} from={[0, '#070e1bb3']} to={[0.24, '#070e1b00']} />
           <Shade angle={90} from={side[0]} to={side[1]} />
           <Shade angle={180} from={[0.36, '#070e1b00']} to={[1, '#070e1bcc']} />
@@ -190,6 +194,7 @@ export function FlatShelf({
           to={[0.8, '#070e1b00']}
         />
       ) : null}
+      {!hero ? <Movie opacity={movie} /> : null}
       {drawn(games, index, lifted).map((p) => (
         <FlatCase key={p.game.id} {...p} />
       ))}

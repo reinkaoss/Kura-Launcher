@@ -40,6 +40,11 @@ export interface Part extends Place {
 declare module '@prosperokit/native' {
   /** Implemented in `native/shelf` (Rust). */
   interface CustomModules {
+    video: {
+      feed(args: { id: string; bytes: Uint8Array }): Promise<boolean>
+      /** -1 on failure, zero while waiting, or the opacity of the new frame. */
+      step(args: { id: string; three: boolean; stop?: boolean }): Promise<number>
+    }
     /** The shelf of 3D cases. Commands take effect in the next pictures `present` shows. */
     shelf: {
       /** Must finish before an `<Image>` shows `uri`. */

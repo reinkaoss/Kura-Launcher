@@ -49,11 +49,10 @@ export async function mayAskSony(): Promise<boolean> {
 }
 
 /**
- * Whether anything on the internet may be asked. From a console only while that is
+ * Whether anything on the internet may be asked. Only while that is
  * switched on in Settings: the saved file decides, and without a good one the answer is no.
  */
 export async function mayGoOnline(): Promise<boolean> {
-  if ((await native.system.info()).platform !== 'ps5') return true
   try {
     const text = await native.fs.readFile({ path: 'data://settings.json', encoding: 'utf8' })
     return settingsSchema.parse(JSON.parse(text)).onlineArt
@@ -82,9 +81,23 @@ async function here(url: string): Promise<string> {
   return ip && ip === (await ownAddress()) ? url.replace(MOUNTS, 'http://127.0.0.1') : url
 }
 
-async function isAllowed({ url, method = 'GET' }: HttpRequest): Promise<boolean> {
+/** Only Steam's MP4 microtrailers. No arbitrary URL from the movie metadata. */
+export const microtrailer =
+  /^https:\/\/video(?:\.(?:akamai|fastly|cloudflare))?\.steamstatic\.com\/(?:store_trailers|store_item_assets\/steam\/apps)\/\d+(?:\/[a-zA-Z0-9_-]+){0,6}\/microtrailer\.mp4$/
+const movies = /^https:\/\/store\.steampowered\.com\/api\/appdetails\?appids=\d+&filters=movies$/
+
+async function isAllowed({ url, method = 'GET', body }: HttpRequest): Promise<boolean> {
   if (WEBSITE.test(url)) {
     if (method !== 'GET' || (SONY.test(url) && !(await mayAskSony()))) return false
+    if (/microtrailer|\.mp4|filters=movies/i.test(url)) {
+      if (body !== undefined || !(movies.test(url) || microtrailer.test(url))) return false
+      try {
+        const s = settingsSchema.parse(JSON.parse(await fs.readText('data://settings.json')))
+        return s.onlineArt && s.movingBackgrounds && !s.reducedMotion
+      } catch {
+        return false
+      }
+    }
     return mayGoOnline()
   }
   if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
@@ -103,6 +116,11 @@ export const http = {
 export const fs = {
   exists: async ({ path }: { path: string }) => native.fs.exists({ path: own(path) }),
   stat: async ({ path }: { path: string }) => native.fs.stat({ path: own(path) }),
+  readClip: async (path: string) => {
+    if (!/^data:\/\/clips\/[1-9]\d*\.mp4$/.test(path)) throw new Error('gate: invalid clip')
+    return native.fs.readFile({ path: own(path) })
+  },
+  clips: async () => native.fs.readDir({ path: 'data://clips' }),
   readText: async (path: string) => native.fs.readFile({ path: own(path), encoding: 'utf8' }),
   writeFile: async ({ path, data }: { path: string; data: Uint8Array | string }) =>
     native.fs.writeFile({ path: own(path), data }),

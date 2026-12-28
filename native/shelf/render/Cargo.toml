@@ -7,6 +7,7 @@ description = "Software 3D renderer for physical game cases (no framework depend
 
 # Versions are pinned to the ones in ProsperoKit's own Cargo.lock.
 [dependencies]
+rust_h264 = { version = "=0.6.1", features = ["dev-internals"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 png = "=0.18.1"
 swash = "=0.2.10"

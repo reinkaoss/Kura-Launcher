@@ -4,6 +4,7 @@ import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import type { Game } from '@/lib/games'
 import { Artwork } from './details'
+import { Movie } from './movie'
 
 export function useInactivity(seconds: number, enter: () => void) {
   const trigger = useRef(enter)
@@ -21,12 +22,14 @@ export function useInactivity(seconds: number, enter: () => void) {
 }
 
 export function Idle({
+  movie = 0,
   game,
   anchor,
   close,
   clock,
   reduced,
 }: {
+  movie?: number
   game: Game
   anchor: RefObject<NativeHandle | null>
   close: () => void
@@ -66,6 +69,7 @@ export function Idle({
           }}
         >
           <Artwork game={game} />
+          <Movie opacity={movie} />
           {clock ? (
             <View
               className="absolute left-0 right-0 top-0 h-[220px] items-end px-[96px] pt-[48px]"

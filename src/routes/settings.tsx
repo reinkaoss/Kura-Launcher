@@ -41,6 +41,12 @@ const TOGGLES: ToggleRow[] = [
     description: 'Turn off for a flat shelf, which is lighter on the console.',
   },
   {
+    key: 'movingBackgrounds',
+    title: 'Moving backgrounds',
+    description:
+      'Loop silent Steam clips after a pause. Downloads require online artwork. Reduce motion pauses playback.',
+  },
+  {
     key: 'reducedMotion',
     title: 'Reduce motion',
     description: 'Skip shelf movement, artwork fades and Cinema transitions.',
@@ -175,10 +181,9 @@ function SettingsPage() {
             key: 'onlineArt',
             title: 'Look for artwork online',
             description: preview
-              ? 'Always on in this preview, which also asks the PlayStation Store.'
+              ? 'When enabled, the preview also asks the PlayStation Store.'
               : 'Finds covers, backgrounds, logos and descriptions. PlayStation is never contacted.',
             on: online,
-            disabled: preview,
           }),
           {
             key: 'cover-key',
@@ -207,7 +212,13 @@ function SettingsPage() {
           },
           ...TOGGLES.filter((row) => COLLECTS || row.key !== 'showCollection').map((row) =>
             // Only the 3D shelf sets the light.
-            toggle({ ...row, disabled: row.key === 'lightBar' && !settings.cases3d }),
+            toggle({
+              ...row,
+              disabled:
+                row.key === 'movingBackgrounds'
+                  ? settings.reducedMotion
+                  : row.key === 'lightBar' && !settings.cases3d,
+            }),
           ),
         ].map((item) => ({
           ...item,

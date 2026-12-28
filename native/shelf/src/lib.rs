@@ -16,6 +16,7 @@ mod smaller;
 mod sound;
 mod theatre;
 mod user;
+mod video;
 
 use std::sync::{Arc, OnceLock};
 
@@ -38,6 +39,7 @@ pub fn register(reg: &mut ModuleRegistry) {
     smaller::register(reg);
     let theatre: Arc<OnceLock<Theatre>> = Arc::default();
 
+    video::register(reg, theatre.clone());
     let t = theatre.clone();
     reg.add_main(
         "shelf",

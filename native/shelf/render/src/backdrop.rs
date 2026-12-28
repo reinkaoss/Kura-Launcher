@@ -327,6 +327,35 @@ fn taps(n: usize, of: usize) -> Vec<([usize; 4], [f32; 4])> {
         .collect()
 }
 
+/// Use the still picture's brightness limits and text zones at source resolution.
+/// Avoid running the high quality still scaler at video frame rates.
+pub fn movie_frame(art: &Bitmap) -> Backdrop {
+    let (w, h) = (art.w as usize, art.h as usize);
+    shaded(w, h, ZONES.map(|z| z.level(art)), |y, row| {
+        for (c, p) in row.iter_mut().zip(&art.px[y * w..]) {
+            *c = [p[0] as f32, p[1] as f32, p[2] as f32];
+        }
+    })
+}
+
+impl Backdrop {
+    pub fn fill_from(&mut self, source: &Backdrop) {
+        let lut: Vec<_> = (0..self.w).map(|x| x * source.w / self.w).collect();
+        for (y, out) in self
+            .px
+            .as_chunks_mut::<4>()
+            .0
+            .chunks_exact_mut(self.w)
+            .enumerate()
+        {
+            let row = &source.px.as_chunks::<4>().0[y * source.h / self.h * source.w..][..source.w];
+            for (p, &x) in out.iter_mut().zip(&lut) {
+                *p = row[x];
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

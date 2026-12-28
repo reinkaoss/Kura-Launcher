@@ -114,6 +114,10 @@ export class Stage {
     if ('games' in args && args.games.length > 0) this.hasGames = true
     const run = this.shelf[name] as (a: typeof args) => Promise<void>
     run(args).catch((e: unknown) => this.fail(`${name} was refused`, e))
+    this.wake()
+  }
+
+  wake() {
     this.#again = true
     if (!this.#running) void this.#show()
   }

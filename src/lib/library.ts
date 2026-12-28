@@ -1,4 +1,3 @@
-import { useAppInfo } from '@prosperokit/react'
 import {
   type QueryClient,
   queryOptions,
@@ -70,11 +69,10 @@ export function notSaved(error: Error) {
   })
 }
 
-/** Whether artwork may be looked for: on a console only while it is switched on. */
+/** Whether artwork may be looked for. */
 export function useOnline(): boolean {
-  const { platform } = useAppInfo()
   const { data } = useQuery(SHELF)
-  return platform !== 'ps5' || data?.settings.onlineArt === true
+  return data?.settings.onlineArt === true
 }
 
 export function useSettings() {

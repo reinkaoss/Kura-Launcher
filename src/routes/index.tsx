@@ -48,6 +48,7 @@ import {
 import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { Messages } from '@/components/shelf/messages'
+import { useMovie } from '@/components/shelf/movie'
 import { Notice } from '@/components/shelf/notice'
 import { useUnsafe } from '@/components/shelf/safety'
 import { opensAt } from '@/components/shelf/settings-row'
@@ -500,6 +501,20 @@ function ShelfPage() {
 
   // Wherever the focus is: on the cases, or on the buttons beside them.
   const idle = mode === 'shelf'
+  const movie = useMovie(
+    game,
+    !ready || !settings.movingBackgrounds || settings.reducedMotion || failed
+      ? undefined
+      : mode === 'ambient'
+        ? 'cinema'
+        : !idle || browsing
+          ? undefined
+          : drawing
+            ? 'three'
+            : plain
+              ? 'flat'
+              : undefined,
+  )
   const resetTimer = useInactivity(idle && game ? look.idle : 0, () => setMode('ambient'))
   usePadButton('r2', () => {
     if (!idle || !game) return
@@ -671,7 +686,7 @@ function ShelfPage() {
       {three ? (
         <StageView onReady={() => setStarted(true)} />
       ) : plain || beside ? (
-        <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
+        <FlatShelf movie={idle ? movie : 0} games={shown} index={index} lifted={mode === 'panel'} />
       ) : null}
       {!browsing && (idle || BUSY[mode]) ? (
         <>
@@ -901,6 +916,7 @@ function ShelfPage() {
       ) : null}
       {mode === 'ambient' && game ? (
         <Idle
+          movie={movie}
           reduced={settings.reducedMotion}
           game={game}
           clock={look.clock}

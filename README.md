@@ -127,6 +127,19 @@ and still starts with ✕. _Undo my changes_ puts back what was detected.
 With online look-ups on, most of Nintendo's own games are recognised without that. If a game has a Switch remake
 and an older original, the remake is chosen. What you choose yourself always wins.
 
+### Moving backgrounds
+
+**Settings → Moving backgrounds** is off by default. Leave a game selected for 1.5 seconds
+on the shelf or in Cinema (R2). When available, a short silent Steam clip fades over the
+picture. The music setting stays independent. Moving, opening a menu or leaving stops the clip.
+**Reduce motion** disables playback.
+
+Downloads require **Look for artwork online**. The app keeps up to 200 MiB locally, at most
+5 MiB per clip, and reuses cached clips offline. It accepts a single silent progressive H.264
+track up to 1280×720 at about 24–30 fps. Unsupported formats and unmatched games keep their
+picture. Repeated late frames or a decode error stop playback for the session. A crash starting
+a clip switches moving backgrounds off on the next launch.
+
 ### Covers, backgrounds and logos
 
 The background of an installed game is the one that your console's own home screen has, if websrv or Kraken Mount can
@@ -253,7 +266,7 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 ```
 
 - In the desktop window games cannot be started, `samples.json` is shown while `games.json` is empty, every listed game
-  counts as installed, artwork is always looked up, and play times and trophies are made up.
+  counts as installed, artwork requires the same opt-in as on console, and play times and trophies are made up.
 - `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
   puts the normal one back.
 - `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules

@@ -13,13 +13,18 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 }))
 const nothing = async () => null
 let cases3d = false
+let movingBackgrounds = false
+const prepareClip = vi.fn(async () => true)
+const step = vi.fn(({ stop }: { stop?: boolean }) =>
+  stop ? Promise.resolve(0) : new Promise<number>(() => {}),
+)
 /** The list from last time, and what the console says now. */
 let known = installed
 let answer: typeof installed | null = installed
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, artTold: true },
+    settings: { ...defaultSettings, cases3d, movingBackgrounds, artTold: true },
     edits: {},
     installed: known,
     found: {},
@@ -46,6 +51,7 @@ const none = { fetchScan: nothing, fetchHero: nothing, searchCovers: nothing, sa
 vi.mock('@/server/shelf', () => server)
 vi.mock('@/server/console', () => server)
 vi.mock('@/server/covers', () => none)
+vi.mock('@/server/clips', () => ({ prepareClip, clearClipMarker: nothing }))
 vi.mock('@/server/facts', () => ({ fetchFacts: nothing }))
 vi.mock('@/server/logos', () => ({ fetchLogo: nothing }))
 vi.mock('@/server/stats', () => server)
@@ -63,7 +69,7 @@ vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
   pad: { state: async () => ({ buttons: 0, connected: true }), setLightBar: nothing },
   app: { exit },
-  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) } },
+  custom: { video: { step }, launcher: { launch }, shelf: { user: async () => ({ id: 1 }) } },
 }))
 vi.mock('@/lib/collection', () => ({ LISTED: [], findArt: () => undefined }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -121,6 +127,9 @@ beforeEach(() => {
   toast.mockReset()
   beginStart.mockClear()
   cases3d = false
+  movingBackgrounds = false
+  step.mockClear()
+  prepareClip.mockClear()
   known = answer = installed
 })
 afterEach(() => {
@@ -242,4 +251,23 @@ it('has the music of the game in focus, until it is being started', async () => 
   await send('shelf', 'press')
   await wait(50)
   expect(music()).toBeUndefined()
+})
+
+it('does not prepare a movie by default', async () => {
+  await open('Shelf')
+  await wait(2000)
+  expect(prepareClip).not.toHaveBeenCalled()
+})
+it.each(['right', 'options'])('waits for rest then stops an active clip on %s', async (button) => {
+  movingBackgrounds = true
+  await open('Shelf')
+  await wait(1200)
+  expect(prepareClip).not.toHaveBeenCalled()
+  await wait(400)
+  expect(step).toHaveBeenCalledTimes(1)
+  if (button === 'options') await pad(button)
+  else await key(button, 'down')
+  await wait(20)
+  expect(step).toHaveBeenLastCalledWith(expect.objectContaining({ stop: true }))
+  if (button === 'options') expect(view.find('game-panel')).not.toBeNull()
 })

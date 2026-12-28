@@ -11,7 +11,10 @@ vi.mock('@prosperokit/native/server', () => ({
   system: { info: async () => ({ platform }) },
   fs: {
     exists: async ({ path }: { path: string }) => files.has(path),
-    readFile: async ({ path }: { path: string }) => files.get(path),
+    readFile: async ({ path }: { path: string }) =>
+      path === 'data://settings.json' && platform === 'host'
+        ? '{"onlineArt":true}'
+        : files.get(path),
     writeFile: async ({ path, data }: { path: string; data: string | Uint8Array }) => {
       files.set(path, data)
     },

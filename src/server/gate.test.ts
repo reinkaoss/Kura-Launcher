@@ -157,9 +157,11 @@ describe('the internet', () => {
     },
   )
 
-  it('is always asked by the desktop preview', async () => {
+  it('also requires explicit opt-in in the desktop preview', async () => {
     settings = undefined
     platform = 'host'
+    await expect(http.request({ url })).rejects.toThrow('gate')
+    settings = '{"onlineArt":true}'
     await http.request({ url })
     expect(done).toHaveBeenCalledTimes(1)
   })
@@ -278,5 +280,50 @@ describe('the way around the gate', () => {
     ])
     expect(having(rust, /use libc|extern crate/)).toEqual([])
     expect(having(rust, /extern "C"/), 'and who is signed in').toEqual(['native/shelf/src/user.rs'])
+  })
+})
+
+describe('silent background movies', () => {
+  const url = 'https://video.akamai.steamstatic.com/store_trailers/123/microtrailer.mp4'
+  const meta = 'https://store.steampowered.com/api/appdetails?appids=7&filters=movies'
+  it.each([
+    {},
+    { onlineArt: true },
+    { movingBackgrounds: true },
+    { onlineArt: true, movingBackgrounds: true, reducedMotion: true },
+  ])('requires both switches and motion: %j', async (flags) => {
+    settings = JSON.stringify(flags)
+    for (const address of [meta, url])
+      await expect(http.request({ url: address })).rejects.toThrow('gate')
+    expect(done).not.toHaveBeenCalled()
+  })
+  it('permits only silent movie lookups and reads on the expected Steam hosts', async () => {
+    settings = JSON.stringify({ onlineArt: true, movingBackgrounds: true })
+    for (const address of [
+      url,
+      meta,
+      'https://video.fastly.steamstatic.com/store_trailers/7/abc-1/microtrailer.mp4',
+    ])
+      await http.request({ url: address })
+    for (const address of [
+      `${url}?extra`,
+      url.replace('123', '..'),
+      url.replace('akamai', 'other'),
+      url.replace('microtrailer', 'full'),
+      `${meta}&other=1`,
+      url.replace('steamstatic.com', 'steamstatic.com.example.org'),
+    ]) {
+      await expect(http.request({ url: address })).rejects.toThrow('gate')
+    }
+    await expect(http.request({ url, method: 'POST' })).rejects.toThrow('gate')
+    await expect(http.request({ url, body: 'data' })).rejects.toThrow('gate')
+    for (const path of [
+      '../bad',
+      'data://settings.json',
+      'data://clips/../1.mp4',
+      'data://clips/x.mp4',
+    ])
+      await expect(fs.readClip(path)).rejects.toThrow('gate')
+    expect(done).toHaveBeenCalledTimes(3)
   })
 })

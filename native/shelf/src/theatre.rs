@@ -29,6 +29,7 @@ pub enum Command {
     Lift(bool),
     ReducedMotion(bool),
     Done(Done),
+    Video(Option<(Backdrop, f32)>),
 }
 
 pub struct Picture {
@@ -79,6 +80,10 @@ impl Shared {
 
     fn send(&self, c: Command) {
         let mut s = self.lock();
+        if matches!(c, Command::Video(_)) {
+            // No backlog while the UI is busy. Drop any superseded frame.
+            s.commands.retain(|cmd| !matches!(cmd, Command::Video(_)));
+        }
         s.commands.push(c);
         if s.ready.is_none() && s.owed.is_none() {
             s.owed = Some(Instant::now());
@@ -201,6 +206,7 @@ struct Show {
     height: usize,
     stage: Stage,
     scenery: Scenery,
+    video: Option<(Backdrop, f32)>,
     covers: Covers,
     games: Vec<Game>,
     keys: Vec<u64>,
@@ -216,6 +222,7 @@ impl Show {
             width,
             height,
             stage: Stage::new(width, height),
+            video: None,
             scenery: Scenery {
                 old: plain.clone(),
                 new: plain,
@@ -260,11 +267,20 @@ impl Show {
             }
             let dt = dt.as_secs_f32();
             let moving = self.scenery.step(dt, self.stage.reduced_motion) | self.stage.step(dt);
-            let behind = Behind {
-                old: &self.scenery.old,
-                new: &self.scenery.new,
-                fade: self.scenery.blend(),
-                dim: self.stage.dim(),
+            let behind = if let Some((frame, fade)) = &self.video {
+                Behind {
+                    old: &self.scenery.new,
+                    new: frame,
+                    fade: *fade,
+                    dim: self.stage.dim(),
+                }
+            } else {
+                Behind {
+                    old: &self.scenery.old,
+                    new: &self.scenery.new,
+                    fade: self.scenery.blend(),
+                    dim: self.stage.dim(),
+                }
             };
             let mut rgba = Vec::new();
             renderer.compose(&self.stage.scene(behind), &mut rgba);
@@ -286,7 +302,28 @@ impl Show {
     }
 
     fn apply(&mut self, c: Command) {
+        if matches!(
+            c,
+            Command::Focus(_) | Command::ReducedMotion(true) | Command::Lift(true)
+        ) {
+            self.video = None;
+        }
         match c {
+            Command::Video(Some((source, fade))) if !self.stage.reduced_motion => {
+                let (target, alpha) = self.video.get_or_insert_with(|| {
+                    (
+                        Backdrop {
+                            w: self.width,
+                            h: self.height,
+                            px: vec![0; self.width * self.height * 4],
+                        },
+                        0.,
+                    )
+                });
+                target.fill_from(&source);
+                *alpha = fade;
+            }
+            Command::Video(_) => self.video = None,
             Command::Show(games, focus) => self.show(games, focus),
             Command::Focus(i) => {
                 self.stage.focus(i);
