@@ -5,12 +5,14 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(target_vendor = "sie", feature(alloc_error_hook))]
 
+mod address;
 mod console_files;
 mod covers;
 mod launcher;
 #[cfg(any(target_vendor = "sie", all(test, unix)))]
 mod memory;
 mod parse;
+mod smaller;
 mod sound;
 mod theatre;
 mod user;
@@ -32,6 +34,8 @@ pub fn register(reg: &mut ModuleRegistry) {
     launcher::register(reg);
     sound::register(reg);
     user::register(reg);
+    address::register(reg);
+    smaller::register(reg);
     let theatre: Arc<OnceLock<Theatre>> = Arc::default();
 
     let t = theatre.clone();

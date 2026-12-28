@@ -105,10 +105,12 @@ export class Stage {
     }
   }
 
-  do<K extends Exclude<keyof Shelf, 'start' | 'present' | 'stats' | 'user' | 'ready' | 'part'>>(
-    name: K,
-    args: Parameters<Shelf[K]>[0],
-  ): void {
+  do<
+    K extends Exclude<
+      keyof Shelf,
+      'start' | 'present' | 'stats' | 'user' | 'address' | 'smaller' | 'ready' | 'part'
+    >,
+  >(name: K, args: Parameters<Shelf[K]>[0]): void {
     if (this.failed) return
     if ('games' in args && args.games.length > 0) this.hasGames = true
     const run = this.shelf[name] as (a: typeof args) => Promise<void>

@@ -405,6 +405,8 @@ describe('covers', () => {
     expect(await fetchHero({ data })).toMatchObject({
       file: 'data://covers/ps4-bloodborne-hero.png',
     })
+    expect(askedOf('Named_Boxarts')).not.toHaveLength(0)
+    expect(askedOf('Named_Logos'), 'libretro has none for this console').toHaveLength(0)
   })
 
   it("reads past the consoles in a store name, and prefers this console's edition", async () => {

@@ -27,6 +27,7 @@
     "src",
     "src/lib/descriptions.json",
     "games.json",
+    "samples.json",
     "prosperokit.config.ts",
     "vite.config.ts",
     "vitest.config.ts"

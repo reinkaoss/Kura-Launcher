@@ -1,13 +1,18 @@
-//! Memory for pictures. All that a PS5 app gets from `malloc` comes from one heap of the system,
-//! which is small: others have seen a second block of 9 MB refused, and Rust ends the app
-//! when that happens. So large blocks are pages of their own, straight from the kernel, as in
-//! ORION and in a port of DOOM. If it gives none, they come from the heap after all.
+//! The app's memory. All that a PS5 app gets from `malloc` comes from one heap of the system,
+//! which is small: on firmware 13.60 it was used up before the app's scripts were read, and
+//! others have seen a second block of 9 MB refused. So the app has a heap of its own, in pages
+//! straight from the kernel, as in ORION, and large blocks are pages of their own. Only if the
+//! kernel gives no pages at all is the system's heap used.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::UnsafeCell;
+use std::hint::spin_loop;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::thread::sleep;
+use std::thread::{sleep, yield_now};
 use std::time::Duration;
+
+use dlmalloc::{Allocator, Dlmalloc};
 
 #[global_allocator]
 static MEMORY: Memory = Memory::new();
@@ -24,6 +29,103 @@ const KEPT: usize = 9 << 20;
 /// How often the kernel is asked for a large block, a moment apart: what another thread is
 /// giving back just now may be all that is missing.
 const TRIES: usize = 20;
+/// How much more the app's heap asks for at a time.
+const MORE: usize = 1 << 20;
+
+/// Where the heap has its pages from.
+struct Pages;
+
+// SAFETY: what it gives are pages that nobody else has, all zero, and it takes back no others.
+unsafe impl Allocator for Pages {
+    fn alloc(&self, size: usize) -> (*mut u8, usize, u32) {
+        (map(whole(size)), whole(size), 0)
+    }
+
+    fn remap(&self, _: *mut u8, _: usize, _: usize, _: bool) -> *mut u8 {
+        null_mut()
+    }
+
+    fn free_part(&self, _: *mut u8, _: usize, _: usize) -> bool {
+        false
+    }
+
+    fn free(&self, at: *mut u8, size: usize) -> bool {
+        give_back(at, size);
+        true
+    }
+
+    fn can_release_part(&self, _: u32) -> bool {
+        false
+    }
+
+    fn allocates_zeros(&self) -> bool {
+        true
+    }
+
+    fn page_size(&self) -> usize {
+        PAGE
+    }
+}
+
+/// The app's own heap, for one thread at a time.
+struct Heap {
+    busy: AtomicBool,
+    inner: UnsafeCell<Dlmalloc<Pages>>,
+}
+
+// SAFETY: `with` lets one thread in at a time.
+unsafe impl Sync for Heap {}
+
+impl Heap {
+    const fn new() -> Heap {
+        let mut inner = Dlmalloc::new_with_allocator(Pages);
+        assert!(inner.set_granularity(MORE));
+        Heap {
+            busy: AtomicBool::new(false),
+            inner: UnsafeCell::new(inner),
+        }
+    }
+
+    /// `f` must not ask for memory.
+    fn with<T>(&self, f: impl FnOnce(&mut Dlmalloc<Pages>) -> T) -> T {
+        let mut waits = 0;
+        while self.busy.swap(true, SeqCst) {
+            waits += 1;
+            match waits {
+                ..64 => spin_loop(),
+                ..256 => yield_now(),
+                // A thread that goes before the one inside would keep it from ever leaving.
+                _ => sleep(Duration::from_micros(50)),
+            }
+        }
+        // SAFETY: whoever sets `busy` is alone here until it is unset.
+        let out = f(unsafe { &mut *self.inner.get() });
+        self.busy.store(false, SeqCst);
+        out
+    }
+}
+
+/// Fresh pages, all zero.
+fn map(size: usize) -> *mut u8 {
+    if size == 0 {
+        return null_mut();
+    }
+    // SAFETY: asks for new pages, wherever there is room.
+    let at = unsafe {
+        libc::mmap(
+            null_mut(),
+            size,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        )
+    };
+    if at == libc::MAP_FAILED {
+        return null_mut();
+    }
+    at.cast()
+}
 
 pub struct Memory {
     /// Pages to use again: where they begin, plus how many they are.
@@ -31,6 +133,9 @@ pub struct Memory {
     next: AtomicUsize,
     /// The kernel has given pages before, so it is worth asking again.
     gives: AtomicBool,
+    heap: Heap,
+    /// Whose heap it is, from the first block on: 1 is the app's own, 2 the system's.
+    whose: AtomicUsize,
     /// Large blocks that came from the heap, and how many there are.
     heaped: [AtomicUsize; 1024],
     heaped_count: AtomicUsize,
@@ -53,6 +158,8 @@ impl Memory {
             kept: [const { AtomicUsize::new(0) }; 2],
             next: AtomicUsize::new(0),
             gives: AtomicBool::new(false),
+            heap: Heap::new(),
+            whose: AtomicUsize::new(0),
             heaped: [const { AtomicUsize::new(0) }; 1024],
             heaped_count: AtomicUsize::new(0),
             dry: AtomicBool::new(false),
@@ -61,25 +168,32 @@ impl Memory {
 
     /// Fresh pages, all zero.
     fn map(&self, size: usize) -> *mut u8 {
-        if size == 0 || self.dry.load(SeqCst) {
+        if self.dry.load(SeqCst) {
             return null_mut();
         }
-        // SAFETY: asks for new pages, wherever there is room.
-        let at = unsafe {
-            libc::mmap(
-                null_mut(),
-                size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANON,
-                -1,
-                0,
-            )
-        };
-        if at == libc::MAP_FAILED {
-            return null_mut();
+        let at = map(size);
+        if !at.is_null() {
+            self.gives.store(true, SeqCst);
         }
-        self.gives.store(true, SeqCst);
-        at.cast()
+        at
+    }
+
+    /// Whether the heap is the app's own. The first block settles it for all of them.
+    fn own(&self) -> bool {
+        match self.whose.load(SeqCst) {
+            0 => {
+                let page = self.map(PAGE);
+                if !page.is_null() {
+                    give_back(page, PAGE);
+                }
+                let whose = if page.is_null() { 2 } else { 1 };
+                match self.whose.compare_exchange(0, whose, SeqCst, SeqCst) {
+                    Ok(_) => whose == 1,
+                    Err(first) => first == 1,
+                }
+            }
+            whose => whose == 1,
+        }
     }
 
     /// Pages that were used before, with whatever is in them.
@@ -147,7 +261,53 @@ impl Memory {
             }
             self.drop_all_kept();
         }
-        self.heap(layout, zeroed)
+        self.large_from_heap(layout, zeroed)
+    }
+
+    /// A block of the heap.
+    fn get(&self, layout: Layout, zeroed: bool) -> *mut u8 {
+        let (size, align) = (layout.size(), layout.align());
+        // SAFETY: the layout is the caller's, and not empty.
+        unsafe {
+            match (self.own(), zeroed) {
+                (true, true) => self.heap.with(|h| h.calloc(size, align)),
+                (true, false) => self.heap.with(|h| h.malloc(size, align)),
+                (false, true) => System.alloc_zeroed(layout),
+                (false, false) => System.alloc(layout),
+            }
+        }
+    }
+
+    /// Gives a block back to the heap.
+    ///
+    /// # Safety
+    /// It came from `get` or `resize`, with this layout.
+    unsafe fn put(&self, at: *mut u8, layout: Layout) {
+        // SAFETY: as above.
+        unsafe {
+            if self.own() {
+                self.heap
+                    .with(|h| h.free(at, layout.size(), layout.align()));
+            } else {
+                System.dealloc(at, layout);
+            }
+        }
+    }
+
+    /// Makes a block of the heap longer or shorter. When that is refused it is left as it is.
+    ///
+    /// # Safety
+    /// As for `put`, and the new size is not 0.
+    unsafe fn resize(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: as above.
+        unsafe {
+            if self.own() {
+                self.heap
+                    .with(|h| h.realloc(at, layout.size(), layout.align(), size))
+            } else {
+                System.realloc(at, layout, size)
+            }
+        }
     }
 
     /// A block that is not large. What is kept may be just what the heap is missing.
@@ -161,15 +321,8 @@ impl Memory {
     }
 
     /// A large block from the heap, which has to be known when it is given back.
-    fn heap(&self, layout: Layout, zeroed: bool) -> *mut u8 {
-        // SAFETY: the layout is the caller's, and not empty.
-        let at = unsafe {
-            if zeroed {
-                System.alloc_zeroed(layout)
-            } else {
-                System.alloc(layout)
-            }
-        };
+    fn large_from_heap(&self, layout: Layout, zeroed: bool) -> *mut u8 {
+        let at = self.get(layout, zeroed);
         if at.is_null() {
             return at;
         }
@@ -184,7 +337,7 @@ impl Memory {
         }
         self.heaped_count.fetch_sub(1, SeqCst);
         // SAFETY: it was made with this layout just now.
-        unsafe { System.dealloc(at, layout) };
+        unsafe { self.put(at, layout) };
         null_mut()
     }
 
@@ -214,23 +367,21 @@ pub fn tell_when_out() {
     });
 }
 
-// SAFETY: a block is either from the system's own allocator, and goes back there with the same
-// layout, or it is whole pages of its own. Which of them is told by its layout and `heaped`.
+// SAFETY: a block is either from the heap, and goes back there with the same layout, or it is
+// whole pages of its own. Which of them is told by its layout and `heaped`.
 unsafe impl GlobalAlloc for Memory {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if is_large(&layout) {
             return self.large(layout, false);
         }
-        // SAFETY: as for the caller.
-        self.small(|| unsafe { System.alloc(layout) })
+        self.small(|| self.get(layout, false))
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if is_large(&layout) {
             return self.large(layout, true);
         }
-        // SAFETY: as for the caller.
-        self.small(|| unsafe { System.alloc_zeroed(layout) })
+        self.small(|| self.get(layout, true))
     }
 
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
@@ -242,7 +393,7 @@ unsafe impl GlobalAlloc for Memory {
             self.heaped_count.fetch_sub(1, SeqCst);
         }
         // SAFETY: it came from there, with this layout.
-        unsafe { System.dealloc(at, layout) };
+        unsafe { self.put(at, layout) };
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
@@ -250,7 +401,7 @@ unsafe impl GlobalAlloc for Memory {
         let new = unsafe { Layout::from_size_align_unchecked(size, layout.align()) };
         match (is_large(&layout), is_large(&new)) {
             // SAFETY: it came from there, with this layout, and is left as it is when refused.
-            (false, false) => self.small(|| unsafe { System.realloc(at, layout, size) }),
+            (false, false) => self.small(|| unsafe { self.resize(at, layout, size) }),
             (true, true) if whole(layout.size()) == whole(size) && self.heaped(at).is_none() => at,
             _ => {
                 // SAFETY: both blocks are at least as long as what is copied, and not the same.
@@ -415,6 +566,99 @@ mod tests {
     fn more_than_there_can_be_is_refused() {
         let mut all: Vec<u8> = Vec::new();
         assert!(all.try_reserve_exact(isize::MAX as usize).is_err());
+    }
+
+    #[test]
+    fn small_blocks_are_in_pages_of_the_apps_own() {
+        let m = Memory::new();
+        let mut blocks: Vec<(*mut u8, Layout)> = Vec::new();
+        // SAFETY: each block is given back once, with its layout.
+        unsafe {
+            for i in 1..=20_000usize {
+                let block = Layout::from_size_align(i * 7 % 900 + 1, 1 << (i % 9)).unwrap();
+                let at = if i % 3 == 0 {
+                    let at = m.alloc_zeroed(block);
+                    assert!(holds(at, block.size(), 0));
+                    at
+                } else {
+                    m.alloc(block)
+                };
+                assert_eq!(at as usize % block.align(), 0);
+                fill(at, block.size(), i as u8);
+                blocks.push((at, block));
+                // Holes, for later ones to fall into.
+                if i % 4 == 0 {
+                    let (at, block) = blocks.swap_remove(i * 31 % blocks.len());
+                    fill(at, block.size(), 0xEE);
+                    m.dealloc(at, block);
+                }
+            }
+            assert_eq!(m.whose.load(SeqCst), 1);
+            let mut spans: Vec<(usize, usize)> = blocks
+                .iter()
+                .map(|(at, block)| (*at as usize, *at as usize + block.size()))
+                .collect();
+            spans.sort();
+            assert!(spans.windows(2).all(|two| two[0].1 <= two[1].0));
+            blocks
+                .drain(..)
+                .for_each(|(at, block)| m.dealloc(at, block));
+        }
+    }
+
+    #[test]
+    fn whose_heap_it_is_does_not_change_later() {
+        for dry in [false, true] {
+            let m = Memory::new();
+            m.dry.store(dry, SeqCst);
+            // SAFETY: each block is given back once, with its layout.
+            unsafe {
+                let first = m.alloc(layout(100));
+                fill(first, 100, 5);
+                m.dry.store(!dry, SeqCst);
+                let second = m.alloc(layout(100));
+                fill(second, 100, 6);
+                assert!(holds(first, 100, 5));
+                assert_eq!(m.whose.load(SeqCst), if dry { 2 } else { 1 });
+                m.dealloc(first, layout(100));
+                m.dealloc(second, layout(100));
+            }
+        }
+    }
+
+    #[test]
+    fn threads_share_the_heap() {
+        let m = Memory::new();
+        scope(|s| {
+            for thread in 1..=8u8 {
+                let m = &m;
+                s.spawn(move || {
+                    let mut mine: Vec<(*mut u8, usize)> = Vec::new();
+                    // SAFETY: the blocks are this thread's alone.
+                    unsafe {
+                        for round in 0..20_000usize {
+                            let size = (round * 37 + usize::from(thread)) % 5000 + 1;
+                            let at = m.alloc(layout(size));
+                            fill(at, size, thread);
+                            mine.push((at, size));
+                            if round % 5 == 0 {
+                                let (at, size) = mine.swap_remove(round % mine.len());
+                                let at = m.realloc(at, layout(size), size * 2);
+                                assert!(holds(at, size, thread), "someone else wrote to it");
+                                m.dealloc(at, layout(size * 2));
+                            }
+                            if mine.len() > 200 {
+                                let (at, size) = mine.swap_remove(round % 200);
+                                assert!(holds(at, size, thread), "someone else wrote to it");
+                                m.dealloc(at, layout(size));
+                            }
+                        }
+                        mine.drain(..)
+                            .for_each(|(at, size)| m.dealloc(at, layout(size)));
+                    }
+                });
+            }
+        });
     }
 
     #[test]

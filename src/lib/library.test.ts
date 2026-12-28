@@ -14,6 +14,7 @@ const server = {
     vi.fn<(ask: { data: { titleIds: string[] } }) => Promise<Record<string, string | null>>>(),
   fetchScan: vi.fn<(ask: { data: { title: string } }) => Promise<string | null>>(),
   fetchHero: vi.fn(),
+  fetchScene: vi.fn<(ask: { data: { titleId: string } }) => Promise<string | null>>(),
   fetchLogo:
     vi.fn<
       (ask: { data: { system: string } }) => Promise<{ file: string | null; later?: boolean }>
@@ -26,6 +27,7 @@ const toast = vi.fn()
 vi.mock('@/server/shelf', () => server)
 vi.mock('@/server/console', () => server)
 vi.mock('@/server/covers', () => server)
+vi.mock('@/server/scenes', () => server)
 vi.mock('@/server/facts', () => server)
 vi.mock('@/server/logos', () => server)
 vi.mock('@/server/settings', () => server)
@@ -55,6 +57,7 @@ const shelfWith = (more: Partial<Shelf> = {}): Shelf => ({
 
 let useLibrary: typeof import('./library').useLibrary
 let useHeroes: typeof import('./library').useHeroes
+let useScenes: typeof import('./library').useScenes
 let useSafeStart: typeof import('./safe-start').useSafeStart
 let focused = 0
 let last: ReturnType<typeof useLibrary>
@@ -63,7 +66,9 @@ function Screen() {
   last = useLibrary()
   // As the shelf does with 3D switched off.
   useSafeStart(null, () => {})
-  useHeroes([...last.games.slice(focused), ...last.games.slice(0, focused)], '')
+  const near = [...last.games.slice(focused), ...last.games.slice(0, focused)]
+  useScenes(near)
+  useHeroes(near, '')
   return null
 }
 
@@ -89,7 +94,7 @@ describe('useLibrary', () => {
   beforeEach(async () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
-    ;({ useLibrary, useHeroes } = await import('./library'))
+    ;({ useLibrary, useHeroes, useScenes } = await import('./library'))
     ;({ useSafeStart } = await import('./safe-start'))
     focused = 0
     server.fetchHero.mockImplementation(async () => NOTHING)
@@ -97,6 +102,7 @@ describe('useLibrary', () => {
     server.fetchInstalled.mockImplementation(async () => [astro, zelda])
     server.fetchScan.mockImplementation(async () => null)
     server.fetchIcons.mockImplementation(async () => ({}))
+    server.fetchScene.mockImplementation(async () => null)
     server.writeSettings.mockImplementation(async () => {})
     server.writeEdits.mockImplementation(async () => {})
   })
@@ -260,6 +266,24 @@ describe('useLibrary', () => {
     open()
     await wait(20_000)
     expect(server.fetchIcons).toHaveBeenCalledTimes(3)
+  })
+
+  it("gets the console's own backgrounds, the game in focus first and each once", async () => {
+    const offline = { ...defaultSettings, onlineArt: false }
+    const heroes = { 'ps5-astro': { ...NOTHING, file: 'data://steam.jpg' } }
+    server.readShelf.mockImplementation(async () => shelfWith({ settings: offline, heroes }))
+    server.fetchScene.mockImplementation(async ({ data }) =>
+      data.titleId === astro.titleId ? 'data://scenes/astro.jpg' : null,
+    )
+    focused = 1
+    open()
+    await wait(20_000)
+    expect(server.fetchScene.mock.calls.map(([{ data }]) => data.titleId)).toEqual([
+      zelda.titleId,
+      astro.titleId,
+    ])
+    expect(last.games.map((g) => g.hero)).toEqual(['data://scenes/astro.jpg', undefined])
+    expect(server.fetchHero, 'nothing is looked up online').not.toHaveBeenCalled()
   })
 
   it('waits for the console when nothing is saved, but not for long', async () => {

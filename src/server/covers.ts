@@ -429,8 +429,8 @@ const archiveSchema = z.partialRecord(
 let archive: z.infer<typeof archiveSchema> | undefined
 const archiveNames = new Map<string, Map<string, string>>()
 
-/** What libretro calls a file that is not simply named after the title and a region. */
-function archiveName(id: SystemId, title: string, kind: Kind): string | undefined {
+/** What libretro calls its files that are not simply named after the title and a region. */
+function namesIn(id: SystemId, kind: Kind): Map<string, string> {
   const list = `${id}/${kind}`
   let names = archiveNames.get(list)
   if (!names) {
@@ -444,15 +444,18 @@ function archiveName(id: SystemId, title: string, kind: Kind): string | undefine
     )
     archiveNames.set(list, names)
   }
-  return names.get(gameKey(title))
+  return names
 }
 
 /** A picture from libretro's archive: scans of boxes, or games' names on a clear background. */
 async function fromLibretro(id: SystemId, title: string, kind: Kind): Promise<Found | null> {
   const folder = system(id).libretro
   if (!folder) return null
+  const odd = namesIn(id, kind)
+  // Where not a single logo has a name of its own there are none, as for the PS4.
+  if (kind === 'Named_Logos' && odd.size === 0) return null
   const base = `https://raw.githubusercontent.com/libretro-thumbnails/${folder.replace(/ /g, '_')}/master/${kind}`
-  const known = archiveName(id, title, kind)
+  const known = odd.get(gameKey(title))
   const names = known ? [known] : REGIONS.map((region) => archiveTitle(title) + region)
   for (const file of names) {
     const url = `${base}/${encodeURIComponent(file)}.png`

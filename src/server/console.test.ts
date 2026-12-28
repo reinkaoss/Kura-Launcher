@@ -6,6 +6,10 @@ let status = 200
 /** How long the console takes for the list. */
 let takes = 0
 let icon: Uint8Array | undefined
+/** The console's address in the home network. ShadowMountPlus answers there with `reply`. */
+let own: string | null = null
+/** What the one in front of it on 127.0.0.1 answers then, or an error. */
+let front: unknown
 const asked: string[] = []
 let full = false
 /** A PNG of this size, or as much of one as is looked at. */
@@ -35,6 +39,14 @@ vi.mock('@prosperokit/native/server', () => ({
   },
   http: {
     request: async ({ url, timeoutMs }: { url: string; timeoutMs: number }) => {
+      if (own && url.startsWith('http://127.0.0.1:')) {
+        if (front instanceof Error) throw front
+        const text = url.includes('/icon?') ? { status: 2 } : front
+        return {
+          status: url.includes('/icon?') ? 404 : 200,
+          body: new TextEncoder().encode(JSON.stringify(text)),
+        }
+      }
       if (reply === undefined) throw new Error('connection refused')
       if (url.includes('/icon?')) {
         asked.push(url)
@@ -45,6 +57,7 @@ vi.mock('@prosperokit/native/server', () => ({
     },
   },
   system: { info: async () => ({ platform: 'ps5', titleId: 'PPSA91671' }) },
+  custom: { shelf: { address: async () => ({ ip: own }) } },
 }))
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -64,6 +77,8 @@ describe('installed games', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     icon = png(512)
     asked.length = 0
+    own = null
+    vi.spyOn(console, 'info').mockImplementation(() => {})
     reply = {
       status: 0,
       games: [
@@ -143,6 +158,15 @@ describe('installed games', () => {
     expect((await fetchInstalled())?.[0]).toMatchObject({ icon: file })
   })
 
+  it('keeps the background of a game for as long as its file is there', async () => {
+    const scene = 'data://scenes/PPSA01234.jpg'
+    files.set(scene, new Uint8Array(9))
+    expect((await fetchInstalled())?.[0]).toMatchObject({ titleId: 'PPSA01234', scene })
+    expect((await savedInstalled())[0]).toMatchObject({ scene })
+    files.delete(scene)
+    expect((await fetchInstalled())?.some((g) => g.scene)).toBe(false)
+  })
+
   it('asks anew for an icon that is gone or was cut short', async () => {
     await fetchInstalled()
     await fetchIcons({ data: { titleIds: ['PPSA01234'] } })
@@ -186,6 +210,73 @@ describe('installed games', () => {
       '[{"titleId":"PPSA01234","name":"Astro","system":"ps5","icon":"http://127.0.0.1:10101/x"}]',
     )
     expect(await savedInstalled()).toEqual([{ titleId: 'PPSA01234', name: 'Astro', system: 'ps5' }])
+  })
+
+  describe('where Kraken Mount answers in front of ShadowMountPlus', () => {
+    const names = (games: { name: string }[] | null) => games?.map((g) => g.name)
+    beforeEach(() => {
+      own = '192.168.0.5'
+      front = { count: 0, games: [], status: 0 }
+    })
+
+    it('lists the games of both, each once', async () => {
+      expect(names(await fetchInstalled())).toEqual(['Astro', 'CUSA00001'])
+      front = {
+        status: 0,
+        games: [
+          { title_id: 'PPSA07777', name: 'From Kraken', installed: true },
+          { title_id: 'PPSA01234', name: 'Astro again', installed: true },
+          { title_id: 'PPSA08888', name: 'Not yet', installed: false },
+        ],
+      }
+      const games = await fetchInstalled()
+      expect(names(games)).toEqual(['Astro', 'CUSA00001', 'From Kraken'])
+      expect(games?.[2]?.system).toBe('ps5')
+      expect(await savedInstalled()).toEqual(games)
+    })
+
+    it('gets the icons from the one that has them', async () => {
+      await fetchInstalled()
+      const got = await fetchIcons({ data: { titleIds: ['PPSA01234'] } })
+      expect(got).toEqual({ PPSA01234: 'data://icons/PPSA01234.png' })
+      expect(asked[0]).toContain('http://192.168.0.5:10101/')
+    })
+
+    it('goes by the one that is there', async () => {
+      front = new Error('sceHttpSendRequest failed: 0x8041013d')
+      expect(await fetchInstalled()).toHaveLength(2)
+      front = reply
+      reply = undefined
+      expect(await fetchInstalled()).toHaveLength(2)
+      expect(console.warn).not.toHaveBeenCalled()
+    })
+
+    it('does not take an empty list for the answer while the other one is silent', async () => {
+      const games = await fetchInstalled()
+      takes = 60_000
+      expect(await fetchInstalled()).toBeNull()
+      expect(String(vi.mocked(console.warn).mock.calls[0]?.[1])).toContain('timed out')
+      expect(await savedInstalled()).toEqual(games)
+    })
+
+    it('forgets no game of the one that is silent', async () => {
+      await fetchInstalled()
+      takes = 60_000
+      front = { status: 0, games: [{ title_id: 'PPSA07777', name: 'From Kraken' }] }
+      expect(names(await fetchInstalled())).toEqual(['From Kraken', 'Astro', 'CUSA00001'])
+    })
+
+    it('says in the log when both know of none', async () => {
+      reply = front
+      expect(await fetchInstalled()).toEqual([])
+      expect(console.warn).toHaveBeenCalledWith('console: the list of games is empty')
+    })
+
+    it('still says so when an icon cannot be kept', async () => {
+      await fetchInstalled()
+      full = true
+      await expect(fetchIcons({ data: { titleIds: ['PPSA01234'] } })).rejects.toThrow('disk full')
+    })
   })
 
   it('still lists the games when the list cannot be kept', async () => {

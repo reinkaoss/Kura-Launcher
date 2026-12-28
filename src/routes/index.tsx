@@ -58,7 +58,7 @@ import { shelfName, TopBar } from '@/components/shelf/top-bar'
 import { dismissToast, toast, useToastsBesidePanel } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { leave, readyToLeave, stay } from '@/lib/leave'
-import { useHeroes, useLogos, useOnline, useSettings } from '@/lib/library'
+import { useHeroes, useLogos, useOnline, useScenes, useSettings } from '@/lib/library'
 import { useSafeStart } from '@/lib/safe-start'
 import { cue, useMusic } from '@/lib/sounds'
 import { stage, toShelf } from '@/lib/stage'
@@ -200,6 +200,7 @@ function ShelfPage() {
     () => [...onShelf.slice(index, index + AHEAD), ...onShelf.slice(Math.max(0, index - 1), index)],
     [onShelf, index],
   )
+  useScenes(near)
   useHeroes(near, settings.steamGridDbKey)
   useEffect(() => {
     at.current = index

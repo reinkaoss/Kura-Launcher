@@ -63,6 +63,10 @@ declare module '@prosperokit/native' {
       part(args: { uri: string; shape?: number }): Promise<Part>
       /** Whoever is signed in, by the console's own number; `null` when it does not say. */
       user(): Promise<{ id: number | null }>
+      /** The console's own address in the home network; `null` while it has none. */
+      address(): Promise<{ ip: string | null }>
+      /** This PNG as a JPEG that is no smaller than the size given, and less than twice that. */
+      smaller(args: { png: Uint8Array; width: number; height: number }): Promise<Uint8Array>
     }
     /** The console's own sounds. All of it returns at once, and none of it fails for want of them. */
     sound: {

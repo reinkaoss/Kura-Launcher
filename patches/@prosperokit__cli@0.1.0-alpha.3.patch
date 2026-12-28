@@ -204,3 +204,97 @@ index 1249d1d..b83cd65 100644
          }
      }
  }
+diff --git a/rust/crates/pk-runtime/csrc/shims.c b/rust/crates/pk-runtime/csrc/shims.c
+--- a/rust/crates/pk-runtime/csrc/shims.c
++++ b/rust/crates/pk-runtime/csrc/shims.c
+@@ -33,10 +33,9 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
+-/* libkernel / libSceRandom (SDK import stubs). */
++/* libkernel (SDK import stubs). */
+ int sceKernelSendNotificationRequest(uint32_t device, void *request, size_t size, int blocking);
+ int sceKernelUsleep(uint32_t microseconds);
+-int sceRandomGetRandomNumber(void *buf, size_t len);
+ 
+ struct pk_notification {
+     uint8_t reserved[45];
+@@ -91,14 +90,40 @@ int clock_nanosleep(clockid_t clock, int flags, const struct timespec *request,
+ }
+ 
+ /* Hash-map seeds (std on FreeBSD uses arc4random_buf). Only libScePosixForWebKit
+- * exports it, so it is implemented over libSceRandom. */
++ * exports it, and sceRandomGetRandomNumber was bound to address 0 in a title on
++ * firmware 13.60, so the bytes come from the processor, which needs no import.
++ * They are for seeds, not for secrets: without RDRAND, clock and address do. */
++static uint64_t pk_random_word(void)
++{
++    static uint64_t state;
++    uint32_t eax = 1, ebx, ecx = 0, edx;
++    __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
++    if (ecx & (1u << 30)) {
++        for (int tries = 0; tries < 16; tries++) {
++            uint64_t word;
++            uint8_t ok;
++            __asm__ volatile("rdrand %0; setc %1" : "=r"(word), "=qm"(ok) : : "cc");
++            /* Some AMD processors report success with all bits set after a sleep. */
++            if (ok && word != UINT64_MAX)
++                return word;
++        }
++    }
++    uint32_t low, high;
++    __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
++    uint64_t seed = ((uint64_t)high << 32 | low) ^ (uint64_t)(uintptr_t)&low;
++    uint64_t z = __atomic_add_fetch(&state, seed | 1, __ATOMIC_RELAXED) + 0x9e3779b97f4a7c15u;
++    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u;
++    z = (z ^ (z >> 27)) * 0x94d049bb133111ebu;
++    return z ^ (z >> 31);
++}
++
+ void arc4random_buf(void *buf, size_t len)
+ {
+     uint8_t *p = buf;
+     while (len > 0) {
+-        size_t chunk = len > 256 ? 256 : len;
+-        if (sceRandomGetRandomNumber(p, chunk) != 0)
+-            pk_abort("sceRandomGetRandomNumber failed");
++        uint64_t word = pk_random_word();
++        size_t chunk = len > sizeof word ? sizeof word : len;
++        memcpy(p, &word, chunk);
+         p += chunk;
+         len -= chunk;
+     }
+diff --git a/rust/crates/pk-js/src/runtime.rs b/rust/crates/pk-js/src/runtime.rs
+--- a/rust/crates/pk-js/src/runtime.rs
++++ b/rust/crates/pk-js/src/runtime.rs
+@@ -204,7 +204,9 @@ impl JsRuntime {
+         inbound: crossbeam_channel::Sender<Inbound>,
+         server_timeout_ms: u64,
+     ) -> Result<JsRuntime, String> {
+-        let rt = Runtime::new().map_err(|e| format!("failed to create the JS runtime: {e}"))?;
++        // With the memory that Rust has. A console's `malloc` has too little for an app's scripts.
++        let rt = Runtime::new_with_alloc(rquickjs::allocator::RustAllocator)
++            .map_err(|e| format!("failed to create the JS runtime: {e}"))?;
+         rt.set_memory_limit(cfg.memory_limit);
+         rt.set_max_stack_size(1 << 20);
+         rt.set_gc_threshold(16 << 20);
+diff --git a/rust/crates/pk-platform/src/ps5/ime.rs b/rust/crates/pk-platform/src/ps5/ime.rs
+--- a/rust/crates/pk-platform/src/ps5/ime.rs
++++ b/rust/crates/pk-platform/src/ps5/ime.rs
+@@ -70,6 +70,16 @@ impl Ps5Ime {
+                 return Err(failed("sceSysmoduleLoadModule(IME dialog)", r));
+             }
+         }
++        // They are at address 0 until the module is there. Calling one then ends the app.
++        let functions = [
++            sys::sceImeDialogInit as *const () as usize,
++            sys::sceImeDialogGetStatus as *const () as usize,
++            sys::sceImeDialogGetResult as *const () as usize,
++            sys::sceImeDialogTerm as *const () as usize,
++        ];
++        if std::hint::black_box(functions).contains(&0) {
++            return Err(failed("the keyboard's functions are missing", 0));
++        }
+         self.ready = true;
+         Ok(())
+     }
