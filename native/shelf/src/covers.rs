@@ -36,6 +36,8 @@ pub struct Game {
     pub spec: Arc<CaseSpec>,
     pub title: String,
     pub cover: Option<String>,
+    /// That is a picture and no scan of a box, even where it has the shape of one.
+    pub art: bool,
     /// The console's logo, for the strip above a cover that is no scan of a box.
     pub logo: Option<String>,
     /// The wide picture behind the cases while this game is in focus.
@@ -49,7 +51,7 @@ impl Game {
     pub fn key(&self) -> u64 {
         let mut h = DefaultHasher::new();
         format!("{:?}", self.spec).hash(&mut h);
-        (&self.title, &self.cover, &self.logo).hash(&mut h);
+        (&self.title, &self.cover, self.art, &self.logo).hash(&mut h);
         h.finish()
     }
 
@@ -308,6 +310,7 @@ pub fn make(
         &Inputs {
             title: &g.title,
             cover: cover.as_ref(),
+            art: g.art,
             logo: logo.as_ref(),
         },
     );
@@ -457,6 +460,7 @@ mod tests {
             logo: None,
             hero: hero.map(String::from),
             titled: false,
+            art: false,
         };
         let keys = [
             game(&spec, None, None),
