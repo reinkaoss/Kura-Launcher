@@ -422,7 +422,7 @@ mod tests {
 
     fn big() -> Case {
         let mut made = Case::default();
-        made.faces.front.levels = vec![Level { w: 1, px: vec![0; CACHE_BYTES / 4] }];
+        made.faces.front.levels = vec![Level::new(1, vec![0; CACHE_BYTES / 4])];
         made
     }
 

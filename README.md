@@ -1,11 +1,13 @@
 # PS5 Theme
 
-Your games as 3D cases on a shelf, over the artwork of the one you have selected. A homebrew app for a
+Your games as 3D cases: one big case in the middle, or a whole shelf with every spine to the front. A homebrew app for a
 jailbroken PS5: it looks like a theme, opens like any other app, and changes nothing about your console.
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/reinkaoss)
 
-![The shelf: 3D cases at the left, the selected game's title, play time, trophies and Play button at the right](docs/screenshots/shelf.jpg)
+![Showcase: the selected game as a big 3D case in the middle, with its title, play time and the Play button below](docs/screenshots/showcase.jpg)
+
+![Bookshelf: every game side by side with its spine to the front, and the selected one pulled out](docs/screenshots/bookshelf.jpg)
 
 > [!WARNING]
 > **Use this at your own risk.** I am not responsible for anything that happens to your console, your
@@ -42,7 +44,7 @@ download games are not mine, and I do not support them.
   Move it to N64 and it gets an N64 box on the N64 tab.
 - **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
 - **Shows play time, last played and trophies** of the selected game.
-- **Four views:** Shelf, Gallery, Compact and List, chosen for each tab.
+- **Five views:** Showcase, Bookshelf, Gallery, Compact and List, chosen for each tab.
 - **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
   playing, completed or abandoned.
 - **Media tab** for homebrew and media apps.
@@ -52,7 +54,7 @@ download games are not mine, and I do not support them.
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ![The page of a game, with its story, play time and trophies](docs/screenshots/details.jpg)<br>**Game details** | ![Choosing Nintendo 64 for a game that was detected as PS4: the case is now an N64 box](docs/screenshots/console.jpg)<br>**Pick the right console** |
 | ![Covers in rows of seven](docs/screenshots/gallery.jpg)<br>**Gallery view**                                    | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                   |
-| ![The panel to sort and filter a tab](docs/screenshots/sort.jpg)<br>**Sort and filter**                         | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
+| ![The list of views, with the one in focus shown beside it](docs/screenshots/view.jpg)<br>**Choose a view**     | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
 | ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                             | ![Only the artwork and the clock](docs/screenshots/cinema.jpg)<br>**Cinema**                                                                        |
 
 ## What you need
@@ -117,15 +119,18 @@ Try one new thing at a time:
 | L1 / R1      | Previous or next tab                                                 |
 | L2           | Game details                                                         |
 | R2           | Cinema: only the artwork                                             |
-| □            | Another view of this tab                                             |
+| □            | Choose a view, for this tab or for every tab                         |
 | △            | Customise tabs                                                       |
 | Touchpad     | Sort and filter                                                      |
-| ○            | The row at the bottom, and back                                      |
+| ○            | The menu at the bottom, and back                                     |
 
-In **Shelf view**, Up goes to _Play Game_, with the menu (•••) to the right of it, and then to the top bar. Down opens
-the details. In the **other views**, Up and Down move between the rows, then to the top bar or the row at the bottom.
+**□** opens the list of views, and each one is shown beside it as you move to it. ✕ keeps it for this tab, △ for every
+tab, and ○ goes back to the one you had.
 
-**Show files** in Options or the three-dot menu opens a read-only listing at the location reported
+In **Showcase** and **Bookshelf**, Down opens the details. Hold Left or Right to go faster. In the **other views**, Up and
+Down move between the rows, and Down from the last row leads to the menu.
+
+**Show files** in Options opens a read-only listing at the location reported
 by ShadowMountPlus. For images and packages, the file is selected in its folder. Press ✕ for folder
 navigation or file information and ○ to go up or close. Installed games may need websrv running.
 No file contents are opened. Titles without a reported location show a message.
@@ -166,18 +171,20 @@ Game titles are sent to those sites to search for them. PlayStation's own sites 
 - **Options → Collections** adds the selected game to one.
 - **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
   console or status. A filter lasts until you close the app.
-- **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), the size of the cases, how far
-  the background is dimmed, and when Cinema starts by itself.
+- **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases (moving
+  light, still light, or the picture of the game), the game's logo in the place of its title, the size of the covers in
+  Gallery and Compact, and when Cinema starts by itself.
 
 **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
 title in or out of it.
 
-### The row at the bottom
+### The menu at the bottom
 
-![Home, Continue playing, Messages, online artwork, controller light, profile, and close](docs/screenshots/row.jpg)
+![Home, Continue playing, Search, Messages, Cinema, Customise tabs, online artwork, controller light, Settings, profile, and close](docs/screenshots/row.jpg)
 
-Press ○. From left to right: Home, Continue playing, Messages (the last three things the app told you), online
-artwork, controller light, profile, and close this app. The PS button still opens the console's own Control Centre.
+Press ○. From left to right: Home, Continue playing, Search, Messages (the last three things the app told you), Cinema,
+Customise tabs, online artwork, controller light, Settings, profile, and close this app. A red dot at _Menu_ means that
+there is a new message. The PS button still opens the console's own Control Centre.
 
 ### Games you own but have not installed
 
@@ -281,7 +288,7 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 | Path                        | What                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `src/routes/`               | the shelf, search, profile, Settings and Customise tabs                                                        |
-| `src/components/shelf/`     | tabs, the game's name and buttons, the Options panel, the flat shelf                                           |
+| `src/components/shelf/`     | tabs, the game's name and buttons, the panels, the flat shelf                                                  |
 | `src/lib/systems.ts`        | every console: box size, colours, label. Add new ones here                                                     |
 | `src/lib/system-logos.ts`   | where each console's logo is looked up; the pictures are not in this repository                                |
 | `src/lib/descriptions.json` | the descriptions that come with the app                                                                        |

@@ -6,7 +6,7 @@ import { SYSTEM_IDS, system } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
 import { cn } from '@/lib/utils'
 import { Hint, Key } from './controls'
-import type { Layout, TabId as ShelfId } from './layout'
+import { type Layout, type TabId as ShelfId, UNSORTED } from './layout'
 import { BOLD } from './lines'
 
 /** More tabs than ever fit beside the clock. */
@@ -136,7 +136,7 @@ export function TopBar({
               numberOfLines={1}
               className={cn(
                 'max-w-[270px] text-[26px] font-semibold',
-                id === current ? 'text-white' : 'text-white/75',
+                id === current ? 'text-white' : 'text-white/95',
               )}
             >
               {shelfName(id, names)}
@@ -146,20 +146,27 @@ export function TopBar({
         <More icon={ChevronRight} on={tabs.at(-1) !== shelves.at(-1)} />
         <Shoulder button="r1" on={current !== shelves.at(-1) && shelves.length > 1} />
       </View>
-      {hints ? (
-        <View className="absolute left-[96px] top-[45px] h-[72px] flex-row items-center gap-9">
-          <View testID="menu-hint">
-            <Hint button="circle" label="Menu" />
+      <View className="absolute left-[96px] top-[45px] h-[72px] flex-row items-center gap-9">
+        {hints || unread ? (
+          <View testID="menu-hint" className="h-[36px] min-w-[14px] justify-center">
+            {hints ? <Hint button="circle" label="Menu" /> : null}
             {unread ? (
               <View
                 testID="unread"
-                className="absolute left-[26px] top-[-4px] h-[14px] w-[14px] rounded-full bg-[#ff5a52]"
+                className={cn(
+                  'absolute h-[14px] w-[14px] rounded-full bg-[#ff5a52]',
+                  hints ? 'left-[26px] top-[-4px]' : 'left-0 top-[11px]',
+                )}
               />
             ) : null}
           </View>
-          {sort ? <Hint button="touchpad" label={sort} /> : null}
-        </View>
-      ) : null}
+        ) : null}
+        {/* That games are left out is said in any case. */}
+        {hints && sort ? <Hint button="touchpad" label={sort} /> : null}
+        {!hints && sort && sort !== UNSORTED ? (
+          <Text className="text-[26px] font-semibold text-white">{sort}</Text>
+        ) : null}
+      </View>
       <View className="absolute right-[94px] top-[45px] h-[72px] flex-row items-center gap-10">
         {hints ? <Hint button="square" label={view} /> : null}
         {clock ? (

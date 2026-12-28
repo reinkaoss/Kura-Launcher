@@ -7,10 +7,12 @@ export const backdrops = ['Moving light', 'Still light', 'Game picture'] as cons
 export type Density = (typeof densities)[number]
 export type Spacing = (typeof spacings)[number]
 
-// The native shelf takes the size of a box in millimetres. None may be higher than a DVD
-// case, which is the most that fits between the tabs and the title.
-export function caseScale(h: number, size: Density) {
-  return size === 'Small' ? 0.79 : size === 'Large' ? Math.min(1.14, 190 / h) : 1
+// The native shelf takes the size of a box in millimetres, and makes one that is higher than
+// this smaller: it is the most that fits between the tabs and the title.
+const HIGHEST = 176
+
+function caseScale(h: number, size: Density) {
+  return size === 'Small' ? 0.79 : size === 'Large' ? Math.max(1, Math.min(1.14, HIGHEST / h)) : 1
 }
 
 export function resizeCase(box: CaseShape, size: Density): CaseShape {

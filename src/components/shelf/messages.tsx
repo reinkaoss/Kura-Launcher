@@ -37,7 +37,7 @@ export function Messages({
             <Text className="text-base text-white/80">Nothing since you opened this app.</Text>
           )}
         </Pressable>
-        <View className="flex-row justify-end px-5">
+        <View className="px-5">
           <Controls items={[{ button: 'circle', label: 'Back' }]} />
         </View>
       </FocusScope>

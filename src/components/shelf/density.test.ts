@@ -11,7 +11,7 @@ it('preserves proportions and keeps enlarged cases clear of the label and footer
       const scaled = resizeCase(box, size)
       expect(scaled.w / scaled.h).toBeCloseTo(box.w / box.h)
       expect(scaled.d / scaled.h).toBeCloseTo(box.d / box.h)
-      expect(scaled.h).toBeLessThanOrEqual(190.01)
+      expect(scaled.h).toBeLessThanOrEqual(Math.max(box.h, 176) + 0.01)
       if (box.band) expect((scaled.band?.size ?? 0) / scaled.h).toBeCloseTo(box.band.size / box.h)
     }
   }

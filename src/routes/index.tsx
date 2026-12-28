@@ -12,6 +12,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useArrived } from '@/components/shelf/arrived'
 import { resizeCase } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { Dock, type DockItem } from '@/components/shelf/dock'
@@ -100,11 +101,8 @@ const PANELS: Mode[] = ['panel', 'sort', 'messages', 'view']
 /** Said in place of what Cross does, while nothing else may be done. */
 const BUSY: Partial<Record<Mode, string>> = { launching: 'Starting…', closing: 'Closing…' }
 
-/** How many games fit on the screen: their pictures are looked for before they are in focus. */
+/** Pictures are looked for this many games ahead, before they are in focus. */
 const AHEAD = 7
-
-/** The next case is where it belongs after this time, and what is said about it can be read. */
-const ARRIVAL_MS = 240
 
 /** Held this many steps, the d-pad moves this many games at a time. */
 const HELD = 8
@@ -115,19 +113,6 @@ const REPEAT_MS = 500
 // Each is said once each time the app is started.
 let failureTold = false
 let listTold = false
-
-/** False from the moment that `what` changes until its case has arrived. */
-function useArrived(what: string | undefined, reduced: boolean) {
-  const [here, setHere] = useState<string>()
-  useEffect(() => {
-    // Going back at once to the one before is a way to go as well.
-    setHere(undefined)
-    if (reduced || !what) return
-    const timer = setTimeout(() => setHere(what), ARRIVAL_MS)
-    return () => clearTimeout(timer)
-  }, [what, reduced])
-  return reduced || here === what
-}
 
 function ShelfPage() {
   const router = useRouter()
@@ -260,7 +245,7 @@ function ShelfPage() {
   useEffect(() => {
     if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
   }, [drawing, settings.reducedMotion])
-  const arrived = useArrived(game && `${layout} ${game.id}`, settings.reducedMotion || !drawing)
+  const arrived = useArrived(game && `${layout} ${game.id}`, settings.reducedMotion || plain)
   const pictures = preferences.backdrop === 'Game picture'
   // Nothing flows where it cannot be seen, and nothing at all once the page is left.
   const flow = preferences.backdrop === 'Moving light' && mode !== 'details' && mode !== 'ambient'
@@ -564,6 +549,11 @@ function ShelfPage() {
 
   const messages = useMessages()
   const news = messages.some((m) => m.at.getTime() > seen.at)
+  /** Also when it closes: some may have come while it was open. */
+  const closeMessages = () => {
+    seen.at = Date.now()
+    setMode('shelf')
+  }
   const openMessages = () => {
     seen.at = Date.now()
     setMode('messages')
@@ -719,7 +709,7 @@ function ShelfPage() {
               game={game}
               view={view}
               // The buttons of the menu stand where the text is beside them.
-              shown={arrived && !(view === 'Bookshelf' && area === 'dock')}
+              shown={arrived && !(view === 'Bookshelf' && idle && area === 'dock')}
               aside={aside}
               reduced={reduced}
               logo={look.logo}
@@ -735,6 +725,7 @@ function ShelfPage() {
             hints={look.hints}
             details={browsing ? 'l2' : 'down'}
             play={missing || !canPlay(game) ? undefined : verb}
+            missing={missing}
             busy={BUSY[mode]}
           />
         </>
@@ -759,7 +750,7 @@ function ShelfPage() {
           Keyboard only · Q / E for tabs · Arrows to move{samples ? '  ·  Sample stats' : ''}
         </Text>
       ) : null}
-      {mode === 'messages' ? <Messages anchor={bellRef} close={() => setMode('shelf')} /> : null}
+      {mode === 'messages' ? <Messages anchor={bellRef} close={closeMessages} /> : null}
       {mode === 'sort' ? (
         <SortMenu
           anchor={shelfRef}
@@ -785,7 +776,7 @@ function ShelfPage() {
           view={layout}
           onTry={setTrying}
           onUse={(next) => leaveView(setView(preferences, shelf, next))}
-          onEvery={() => leaveView(setEveryView(preferences, layout))}
+          onEvery={(next) => leaveView(setEveryView(preferences, next))}
           close={() => leaveView()}
         />
       ) : null}

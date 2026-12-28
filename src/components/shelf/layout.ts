@@ -45,13 +45,38 @@ export type TabId = z.infer<typeof tab>
 export const statuses = ['Playing', 'Completed', 'Abandoned'] as const
 export const presets = ['Classic', 'Minimal', 'Collector', 'Cinematic'] as const
 export const looks = {
-  Classic: { clock: true, hints: true, stats: true, logo: false, description: true, idle: 60 },
-  Minimal: { clock: true, hints: false, stats: false, logo: false, description: false, idle: 60 },
-  Collector: { clock: true, hints: true, stats: true, logo: false, description: true, idle: 0 },
+  Classic: {
+    clock: true,
+    hints: true,
+    stats: true,
+    label: true,
+    logo: false,
+    description: true,
+    idle: 60,
+  },
+  Minimal: {
+    clock: true,
+    hints: false,
+    stats: false,
+    label: false,
+    logo: false,
+    description: false,
+    idle: 60,
+  },
+  Collector: {
+    clock: true,
+    hints: true,
+    stats: true,
+    label: true,
+    logo: false,
+    description: true,
+    idle: 0,
+  },
   Cinematic: {
     clock: false,
     hints: false,
     stats: false,
+    label: true,
     logo: false,
     description: false,
     idle: 30,
@@ -62,6 +87,8 @@ const appearance = z.object({
   clock: z.boolean(),
   hints: z.boolean(),
   stats: z.boolean(),
+  /** Not used any more, but the version before this one resets the whole look without it. */
+  label: z.boolean().catch(true),
   /** Newer than the others, so files may be without it. */
   logo: z.boolean().catch(false),
   description: z.boolean(),
@@ -249,12 +276,15 @@ export function filterGames(games: Game[], filter: Filter, prefs: Preferences, k
   )
 }
 
+/** Said on the button when a tab is as usual. */
+export const UNSORTED = 'Sort'
+
 /** What the button for it says: that some of the games are left out counts for more. */
 export function sortSummary(sort: Sort, { system: id, status }: Filter): string {
   if (id && status) return 'Filtered'
   if (id) return system(id).short
   if (status) return statusLabel(status)
-  return sort === 'Default' ? 'Sort' : sortLabels[sort]
+  return sort === 'Default' ? UNSORTED : sortLabels[sort]
 }
 export const statusLabel = (status: Status | 'None') => (status === 'None' ? 'No status' : status)
 

@@ -2,6 +2,7 @@
 //! colour per pixel, as premultiplied sRGB. Also puts the finished faces of cases
 //! together, at any angle, over what is behind them.
 
+use std::ops::Range;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -238,6 +239,8 @@ struct Placed<'a> {
     h: usize,
     first: usize,
     columns: Vec<Column>,
+    /// The columns of the face that hide all that is behind them.
+    solid: &'a Range<usize>,
     /// Screen rows it touches, its mirror image among them.
     rows: (usize, usize),
     level: f32,
@@ -288,6 +291,7 @@ impl<'a> Placed<'a> {
             h,
             first,
             columns,
+            solid: &level.solid,
             rows,
             level: q.level.clamp(0.0, 1.0),
             mirror,
@@ -306,16 +310,18 @@ impl<'a> Placed<'a> {
         if part == 0 || y + 1 >= self.h { row(y) } else { blend(row(y), row(y + 1), part) }
     }
 
-    fn row(&self, y: usize, row: &mut [u8]) {
+    /// Puts it on a row of the screen. `ON`: that row is opaque, and stays so.
+    fn row<const ON: bool>(&self, y: usize, row: &mut [u8]) {
         let y = y as f32;
         let mut put_on = |i: usize, p: u32, cover: f32, level: f32| {
             if p != 0 {
                 let o = &mut row[(self.first + i) * 4..][..4];
                 let cover = cover + 0.5;
-                put(o, over(weighed(p, (cover * level) as u32, cover as u32), get(o)));
+                let mixed = over(weighed(p, (cover * level) as u32, cover as u32), get(o));
+                put(o, if ON { mixed | 0xff00_0000 } else { mixed });
             }
         };
-        for (i, c) in self.columns.iter().enumerate() {
+        for (i, c) in self.columns.iter().enumerate().filter(|(_, c)| c.cover > 0.0) {
             if y + 1.0 > c.top && y < c.bottom {
                 let part = (y + 1.0).min(c.bottom) - y.max(c.top);
                 put_on(i, self.read(c, (y + 0.5 - c.top) * c.step), c.cover * part.min(1.0), self.level);
@@ -343,17 +349,87 @@ fn weighed(c: u32, colour: u32, cover: u32) -> u32 {
     rb | g | a
 }
 
+/// The faces as they are on the screen, without what another one hides: on a bookshelf the
+/// front or the back of nearly every case is behind the next spine.
+fn placed<'a>(scene: &Scene<'a>) -> Vec<Placed<'a>> {
+    let mut quads: Vec<Placed> = scene.quads.iter().filter_map(|q| Placed::new(q, scene)).collect();
+    // From where to where each column of the screen is hidden, by the highest one in front.
+    let mut hidden = vec![(f32::MAX, f32::MIN); scene.width];
+    for q in quads.iter_mut().rev() {
+        for (c, by) in q.columns.iter_mut().zip(&mut hidden[q.first..]) {
+            // Cases beside each other are not quite as high on the screen as each other.
+            if by.0 <= c.top + 1.0 && c.bottom <= by.1 + 1.0 {
+                c.cover = 0.0;
+            } else if c.cover >= 255.5
+                && q.solid.contains(&(c.from as usize))
+                && q.solid.contains(&(c.next as usize))
+                && c.bottom - c.top > by.1 - by.0
+            {
+                *by = (c.top, c.bottom);
+            }
+        }
+        let seen = |c: &Column| c.cover > 0.0;
+        q.columns.truncate(q.columns.iter().rposition(seen).map_or(0, |last| last + 1));
+        let first = q.columns.iter().position(seen).unwrap_or(0);
+        q.columns.drain(..first);
+        q.first += first;
+    }
+    quads.retain(|q| !q.columns.is_empty());
+    quads
+}
+
+fn stand<const ON: bool>(quads: &[Placed], first: usize, w: usize, rows: &mut [u8]) {
+    for (j, row) in rows.chunks_exact_mut(w * 4).enumerate() {
+        let y = first + j;
+        for q in quads.iter().filter(|q| (q.rows.0..q.rows.1).contains(&y)) {
+            q.row::<ON>(y, row);
+        }
+    }
+}
+
 impl Renderer {
     /// Puts a picture together: what is behind, then every face, in the order they come.
     pub fn compose(&self, scene: &Scene, out: &mut Vec<u8>) {
+        let quads = placed(scene);
+        self.bands(scene, out, |first, rows, scratch| {
+            behind(scene, first, rows, scratch);
+            stand::<true>(&quads, first, scene.width, rows);
+        });
+    }
+
+    /// Only the cases, with nothing behind them: `compose_with` puts them before anything.
+    pub fn cases(&self, scene: &Scene, out: &mut Vec<u8>) {
+        let quads = placed(scene);
+        self.bands(scene, out, |first, rows, _| {
+            rows.fill(0);
+            stand::<false>(&quads, first, scene.width, rows);
+        });
+    }
+
+    /// The same picture as `compose`, for cases that have not moved since `cases` drew them.
+    pub fn compose_with(&self, scene: &Scene, cases: &[u8], out: &mut Vec<u8>) {
+        self.bands(scene, out, |first, rows, scratch| {
+            behind(scene, first, rows, scratch);
+            let at = first * scene.width * 4;
+            let cases = cases.get(at..at + rows.len()).unwrap_or_default();
+            for (o, c) in rows.as_chunks_mut::<4>().0.iter_mut().zip(cases.as_chunks::<4>().0) {
+                match c[3] {
+                    0 => {}
+                    255 => *o = *c,
+                    _ => *o = (over(get(c), get(o)) | 0xff00_0000).to_le_bytes(),
+                }
+            }
+        });
+    }
+
+    /// Has the threads paint `out`, some rows at a time: which is the first, and its pixels.
+    fn bands(&self, scene: &Scene, out: &mut Vec<u8>, paint: impl Fn(usize, &mut [u8], &mut Scratch) + Sync) {
+        const BAND: usize = 16;
         let (w, h) = (scene.width, scene.height);
-        out.clear();
         out.resize(w * h * 4, 255);
         if w == 0 || h == 0 {
             return;
         }
-        let quads: Vec<Placed> = scene.quads.iter().filter_map(|q| Placed::new(q, scene)).collect();
-        const BAND: usize = 16;
         let bands: Vec<Mutex<(usize, &mut [u8])>> = out
             .chunks_mut(w * 4 * BAND)
             .enumerate()
@@ -365,18 +441,16 @@ impl Renderer {
             while let Some(m) = bands.get(next.fetch_add(1, Ordering::Relaxed)) {
                 let mut m = m.lock().unwrap_or_else(|e| e.into_inner());
                 let first = m.0;
-                match scene.behind {
-                    Behind::Waves(waves) => waves.rows(first, m.1, scene.dim, &mut scratch),
-                    Behind::Pictures { old, new, fade } => pictures(old, new, fade, scene.dim, first * w * 4, m.1),
-                }
-                for (j, row) in m.1.chunks_exact_mut(w * 4).enumerate() {
-                    let y = first + j;
-                    for q in quads.iter().filter(|q| (q.rows.0..q.rows.1).contains(&y)) {
-                        q.row(y, row);
-                    }
-                }
+                paint(first, m.1, &mut scratch);
             }
         });
+    }
+}
+
+fn behind(scene: &Scene, first: usize, rows: &mut [u8], scratch: &mut Scratch) {
+    match scene.behind {
+        Behind::Waves(waves) => waves.rows(first, rows, scene.dim, scratch),
+        Behind::Pictures { old, new, fade } => pictures(old, new, fade, scene.dim, first * scene.width * 4, rows),
     }
 }
 
@@ -409,7 +483,7 @@ fn put(p: &mut [u8], c: u32) {
     p.copy_from_slice(&c.to_le_bytes());
 }
 
-/// Premultiplied `c` over opaque `b`.
+/// Premultiplied `c` over `b`, which may be see-through as well.
 #[inline]
 fn over(c: u32, b: u32) -> u32 {
     const M: u32 = 0x00ff_00ff;
@@ -417,7 +491,7 @@ fn over(c: u32, b: u32) -> u32 {
     let k = k + (k >> 7);
     let lo = (((b & M) * k) >> 8) & M;
     let hi = (((b >> 8) & M) * k) & !M;
-    (c + (lo | hi)) | 0xff00_0000
+    c + (lo | hi)
 }
 
 /// Two packed colours mixed by `t` / 128.
@@ -698,8 +772,8 @@ mod tests {
     fn see_through_pixels_let_the_picture_through() {
         let half = u32::from_le_bytes([100, 0, 0, 128]);
         let on = over(half, u32::from_le_bytes([200, 200, 200, 255])).to_le_bytes();
-        assert!(on[0].abs_diff(199) <= 1 && on[1].abs_diff(99) <= 1);
-        assert_eq!(on[3], 255);
+        assert!(on[0].abs_diff(199) <= 1 && on[1].abs_diff(99) <= 1 && on[3] >= 254);
+        assert_eq!(over(half, 0), half, "on nothing it stays as it is");
         let white = u32::from_le_bytes([255; 4]);
         for a in 0..=255u8 {
             let c = u32::from_le_bytes([a, a, a, a]);
@@ -759,7 +833,7 @@ mod tests {
         // Left half dark red, right half bright.
         let mut face = Side::plain([0; 3]);
         let px = (0..100 * 30).map(|i| if i % 100 < 50 { 0xff00_0060 } else { 0xff00_00f0 }).collect();
-        (face.h, face.levels) = (30, vec![crate::sprite::Level { w: 100, px }]);
+        (face.h, face.levels) = (30, vec![crate::sprite::Level::new(100, px)]);
         let far = Edge { x: 90.0, scale: 0.5 };
         let at = picture(&b, vec![Quad { right: far, ..flat(&face, 10.0, 90.0) }]);
         assert!(at(12, 11)[0] > 0 && at(88, 11)[0] == 0, "the top slopes down to the far edge");
@@ -774,13 +848,64 @@ mod tests {
         // Its lowest part is brighter than the rest.
         let mut face = Side::plain([0; 3]);
         let px = (0..30).map(|y| if y < 20 { 0xff00_0010 } else { 0xff00_00ff }).collect();
-        (face.h, face.levels) = (30, vec![crate::sprite::Level { w: 1, px }]);
+        (face.h, face.levels) = (30, vec![crate::sprite::Level::new(1, px)]);
         let at = picture(&b, vec![flat(&face, 0.0, 20.0)]);
         assert_eq!(at(9, 38)[0], 255);
         let shine = |y: usize| at(9, y)[0];
         assert!((50..110).contains(&shine(41)), "{}", shine(41));
         assert!(shine(41) > shine(47) && shine(47) > shine(58), "upside down: the bright part first");
         assert_eq!(shine(40 + MIRROR as usize + 1), 0);
+    }
+
+    /// Red, green and blue, from the back to the front, on and beside each other.
+    fn three(sides: &[Side; 3]) -> Vec<Quad<'_>> {
+        let half = Quad { opacity: 0.5, ..flat(&sides[2], 20.0, 34.5) };
+        vec![flat(&sides[0], 2.0, 22.0), flat(&sides[1], 10.3, 30.0), half]
+    }
+
+    #[test]
+    fn cases_kept_apart_from_what_is_behind_look_the_same() {
+        let b = grey(40, 160, 90);
+        let sides = [[200, 0, 0], [0, 200, 0], [0, 0, 200]].map(Side::plain);
+        let behind = Behind::Pictures { old: &b, new: &b, fade: 1.0 };
+        let scene = Scene { width: 40, height: 160, behind, dim: 0.3, horizon: 20.0, eye: 20.0, quads: three(&sides) };
+        let r = Renderer::new(2);
+        let (mut whole, mut cases, mut both) = (Vec::new(), vec![7; 9], vec![7; 9]);
+        r.compose(&scene, &mut whole);
+        r.cases(&scene, &mut cases);
+        r.compose_with(&scene, &cases, &mut both);
+        assert!(whole.iter().zip(&both).all(|(a, b)| a.abs_diff(*b) <= 2));
+        assert_eq!(both.len(), 40 * 160 * 4);
+        assert!(both.chunks(4).all(|p| p[3] == 255) && cases[..4] == [0; 4]);
+    }
+
+    #[test]
+    fn only_what_is_quite_hidden_is_left_out() {
+        let sides = [[200, 0, 0], [0, 200, 0], [0, 0, 200]].map(Side::plain);
+        let b = grey(40, 80, 90);
+        let behind = Behind::Pictures { old: &b, new: &b, fade: 1.0 };
+        let spans = |quads: Vec<Quad>| {
+            let scene = Scene { width: 40, height: 80, behind, dim: 0.0, horizon: 20.0, eye: 20.0, quads };
+            placed(&scene).iter().map(|q| (q.first, q.columns.len())).collect::<Vec<_>>()
+        };
+        // Column 10 is only covered in part, and what is see-through hides nothing.
+        assert_eq!(spans(three(&sides)), [(2, 9), (10, 20), (20, 15)]);
+        // One that is higher than what stands before it is still seen above it.
+        let high = Quad { up: 15.0, ..flat(&sides[0], 2.0, 22.0) };
+        assert_eq!(spans(vec![high, flat(&sides[1], 0.0, 30.0)]), [(2, 20), (0, 30)]);
+        // All of it is hidden.
+        assert_eq!(spans(vec![flat(&sides[0], 12.0, 22.0), flat(&sides[1], 0.0, 30.0)]), [(0, 30)]);
+    }
+
+    #[test]
+    fn a_rounded_corner_hides_nothing() {
+        // See-through at the top of its first two columns.
+        let px = (0..10 * 30).map(|i| if i < 60 && i % 10 < 2 { 0 } else { 0xff00_00f0 }).collect();
+        let round = Side { h: 30, levels: vec![crate::sprite::Level::new(10, px)] };
+        assert_eq!(round.levels[0].solid, 2..10);
+        let green = Side::plain([0, 200, 0]);
+        let at = picture(&grey(40, 80, 90), vec![flat(&green, 0.0, 30.0), flat(&round, 10.0, 20.0)]);
+        assert_eq!((at(10, 12)[1], at(15, 12)[1]), (200, 0));
     }
 
     #[test]

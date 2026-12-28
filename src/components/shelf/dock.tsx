@@ -78,7 +78,8 @@ export function Dock({
   return (
     <View
       testID="dock"
-      className={`absolute left-0 right-0 top-[958px] flex-row items-center justify-center gap-4 ${fade(shown, reduced)}`}
+      // Below the last row of covers, and with room for the name of the button.
+      className={`absolute left-0 right-0 top-[978px] flex-row items-center justify-center gap-4 ${fade(shown, reduced)}`}
     >
       {items.map(({ id, label, off, dot, onPress }, i) => {
         const own = i === 0 ? first : i === items.length - 1 ? last : undefined
@@ -109,7 +110,7 @@ export function Dock({
                   <View className="absolute right-[2px] top-[2px] h-[14px] w-[14px] rounded-full bg-[#ff5a52]" />
                 ) : null}
                 {focused ? (
-                  <View className="absolute left-[-170px] top-[68px] w-[400px] items-center">
+                  <View className="absolute left-[-170px] top-[62px] w-[400px] items-center">
                     <Text numberOfLines={1} className="text-[24px] font-semibold text-white">
                       {label}
                     </Text>

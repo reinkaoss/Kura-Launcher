@@ -214,6 +214,11 @@ impl Stage {
         }
     }
 
+    /// The view that is shown, or will be in a moment.
+    pub fn shows(&self) -> View {
+        if self.view.target > 0.5 { View::Bookshelf } else { View::Showcase }
+    }
+
     /// Moves all of it over for a panel at the right, or back.
     pub fn aside(&mut self, on: bool) {
         self.aside.target = if on { 1.0 } else { 0.0 };
@@ -311,7 +316,13 @@ impl Stage {
     fn bookshelf(&self, near: impl Fn(usize) -> f32) -> Vec<Pose> {
         let pose = |i: usize| {
             let n = near(i);
-            Pose { x: 0.0, scale: mix(SPINE, OPENED, n), turn: mix(FRAC_PI_2, TURNED, n), level: mix(0.86, 1.0, n) }
+            let (w, _, d) = size(&self.slots[i].spec);
+            // The room it takes changes evenly, and the turn follows from that. The other way
+            // round two cases that change places would need more room than before and after,
+            // and push all the others aside.
+            let room = mix(d, w * TURNED.cos() + d * TURNED.sin(), n);
+            let turn = (d.atan2(w) + (room / w.hypot(d)).min(1.0).acos()).clamp(TURNED, FRAC_PI_2);
+            Pose { x: 0.0, scale: mix(SPINE, OPENED, n), turn, level: mix(0.86, 1.0, n) }
         };
         (0..self.slots.len()).map(pose).collect()
     }
@@ -368,6 +379,19 @@ impl Stage {
         let mut order: Vec<usize> =
             (0..poses.len()).filter(|&i| poses[i].x + reach(i) > 0.0 && poses[i].x - reach(i) < wide).collect();
         order.sort_by(|a, b| (poses[*b].x - middle).abs().total_cmp(&(poses[*a].x - middle).abs()));
+        if self.view.x > 0.0 && self.view.x < 1.0 {
+            // Half way to a bookshelf, those at the right that still show their front turn a
+            // corner to the viewer: it is before the far edge of the case on their left.
+            let turned = |i: &usize| {
+                let (pose, spec) = (&poses[*i], &self.slots[*i].spec);
+                let edge = corner(size(spec), pose, (middle, k));
+                pose.x > middle && pose.turn > TURNED && edge(1.0, 1.0).x > edge(-1.0, 1.0).x
+            };
+            let (mut last, first): (Vec<usize>, Vec<usize>) = order.into_iter().partition(turned);
+            last.sort_unstable();
+            order = first;
+            order.append(&mut last);
+        }
         for i in order {
             let (slot, pose) = (&self.slots[i], &poses[i]);
             let level = pose.level * (1.0 - 0.18 * aside);
@@ -376,10 +400,10 @@ impl Stage {
                 let same = |a: &Face, b: &Face| (a.h, a.levels[0].w) == (b.h, b.levels[0].w);
                 let stays = slot.now.as_ref().is_some_and(|now| same(&old.faces.front, &now.faces.front));
                 let opacity = if stays { 1.0 } else { 1.0 - slot.appear };
-                stand(&mut scene.quads, &old.faces, size(&slot.spec), pose, (middle, k), level, opacity);
+                stand(&mut scene.quads, &old.faces, &slot.spec, pose, (middle, k), level, opacity);
             }
             if let Some(now) = &slot.now {
-                stand(&mut scene.quads, &now.faces, size(&slot.spec), pose, (middle, k), level, slot.appear);
+                stand(&mut scene.quads, &now.faces, &slot.spec, pose, (middle, k), level, slot.appear);
             }
         }
         scene
@@ -402,39 +426,66 @@ fn between(a: &Pose, b: &Pose, t: f32) -> Pose {
     }
 }
 
-/// Adds the faces of one case that can be seen. `middle` is where the camera stands, on a
-/// screen 1080 high; `k` is how much larger this one is.
-fn stand<'a>(
-    quads: &mut Vec<Quad<'a>>,
-    faces: &'a Faces,
-    (w, h, d): (f32, f32, f32),
-    pose: &Pose,
-    (middle, k): (f32, f32),
-    level: f32,
-    opacity: f32,
-) {
+/// Where a corner of a case is on the screen, seen from above: the first number is how far it
+/// is to the right of the middle of the case, the second how far before it, from -1 to 1.
+/// `middle` is where the camera stands, on a screen 1080 high; `k` is how much larger this one is.
+fn corner((w, _, d): (f32, f32, f32), pose: &Pose, (middle, k): (f32, f32)) -> impl Fn(f32, f32) -> Edge + use<> {
     let (sin, cos) = pose.turn.sin_cos();
     // Millimetres before the place where a case in focus has its front.
     let nearest = DISTANCE * (1.0 - FOCUS / pose.scale);
     let z = nearest - (w * sin.abs() + d * cos.abs()) / 2.0;
     let x = (pose.x - middle) / pose.scale;
-    // A corner, seen from above: `a` to the right of the middle of the case, `b` before it.
-    let edge = |a: f32, b: f32| {
+    move |a, b| {
         let (a, b) = (a * w / 2.0, b * d / 2.0);
         let scale = FOCUS * DISTANCE / (DISTANCE - (z - a * sin + b * cos));
         Edge { x: (middle + (x + a * cos + b * sin) * scale) * k, scale: scale * k }
-    };
-    // Each face from its left edge to its right one, and how squarely it faces the viewer.
-    let sides = [
-        (&faces.back, edge(1.0, -1.0), edge(-1.0, -1.0), 1.0),
-        (&faces.edge, edge(1.0, 1.0), edge(1.0, -1.0), 1.0),
-        (&faces.spine, edge(-1.0, -1.0), edge(-1.0, 1.0), mix(0.62, 1.0, sin.max(0.0))),
-        (&faces.front, edge(-1.0, 1.0), edge(1.0, 1.0), mix(0.50, 1.0, smoothstep(0.0, 0.85, cos))),
+    }
+}
+
+/// Corners rounder than this, in millimetres, are seen as such: those of the tile of an app.
+const ROUND: f32 = 5.0;
+
+/// Adds the faces of one case that can be seen.
+fn stand<'a>(
+    quads: &mut Vec<Quad<'a>>,
+    faces: &'a Faces,
+    spec: &CaseSpec,
+    pose: &Pose,
+    camera: (f32, f32),
+    level: f32,
+    opacity: f32,
+) {
+    let (sin, cos) = pose.turn.sin_cos();
+    let edge = corner(size(spec), pose, camera);
+    // The sides are as high as the front, so beside a round corner they would stick out.
+    let side = if spec.spine_radius > ROUND { smoothstep(0.35, 0.95, sin.abs()) } else { 1.0 };
+    // Each face from its left edge to its right one, how squarely it faces the viewer, and how
+    // much of it there is.
+    let mut sides = [
+        (&faces.back, edge(1.0, -1.0), edge(-1.0, -1.0), 1.0, 1.0),
+        (&faces.edge, edge(1.0, 1.0), edge(1.0, -1.0), 1.0, side),
+        (&faces.spine, edge(-1.0, -1.0), edge(-1.0, 1.0), mix(0.62, 1.0, sin.max(0.0)), side),
+        (&faces.front, edge(-1.0, 1.0), edge(1.0, 1.0), mix(0.50, 1.0, smoothstep(0.0, 0.85, cos)), 1.0),
     ];
-    for (face, left, right, lit) in sides {
-        // From the left edge to the right one is backwards when it faces away.
-        if right.x > left.x {
-            quads.push(Quad { face, left, right, up: h - EYE, opacity, level: level * lit });
+    // From the left edge to the right one is backwards when it faces away.
+    let seen = sides.map(|(_, left, right, ..)| right.x > left.x);
+    let [_, right_side, spine, front] = seen;
+    // Two faces that share a column of pixels both cover it in part, which would let what is
+    // behind through. The one that is put on first reaches under the other.
+    if spine {
+        sides[0].2.x = sides[0].2.x.ceil();
+    }
+    if right_side {
+        sides[0].1.x = sides[0].1.x.floor();
+    }
+    if front {
+        sides[1].1.x = sides[1].1.x.floor();
+        sides[2].2.x = sides[2].2.x.ceil();
+    }
+    let up = size(spec).1 - EYE;
+    for (seen, (face, left, right, lit, much)) in seen.into_iter().zip(sides) {
+        if seen {
+            quads.push(Quad { face, left, right, up, opacity: opacity * much, level: level * lit });
         }
     }
 }
@@ -580,6 +631,79 @@ mod tests {
                 assert!(own.windows(2).all(|w| w[0][1] <= w[1][0] + 0.5), "{view:?} {own:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_spines_far_from_the_focus_hardly_move_in_a_step() {
+        let mut s = stage(20, View::Bookshelf);
+        s.focus(10);
+        settle(&mut s);
+        let start = only(&s, "spine");
+        s.focus(11);
+        let (mut last, mut most) = (start.clone(), 0.0_f32);
+        while s.step(1.0 / 60.0) {
+            last = only(&s, "spine");
+            for i in (0..9).chain(13..20) {
+                most = most.max((last[i][0] - start[i][0]).abs());
+            }
+        }
+        assert!(most < 20.0, "they sway by {most}");
+        close(last[3][0], start[3][0], 2.0, "and are back where they were");
+    }
+
+    #[test]
+    fn nothing_shines_through_where_two_faces_meet() {
+        for view in BOTH {
+            let mut s = stage(7, view);
+            s.focus(3);
+            for _ in 0..40 {
+                s.step(1.0 / 60.0);
+                let w = Waves::new(64, 36);
+                let scene = s.scene(Behind::Waves(&w));
+                // Two faces of one case are as large as each other at the edge they share.
+                let one = |a: Edge, b: Edge| a.scale == b.scale && (a.x - b.x).abs() < 1.5;
+                let mut count = 0;
+                for two in scene.quads.windows(2) {
+                    let (first, second) = (&two[0], &two[1]);
+                    if one(first.right, second.left) {
+                        assert_eq!(first.right.x, second.left.x.ceil(), "{view:?}");
+                        count += 1;
+                    } else if one(first.left, second.right) {
+                        assert_eq!(first.left.x, second.right.x.floor(), "{view:?}");
+                        count += 1;
+                    }
+                }
+                assert!(count > 0, "{view:?} shows no two faces of a case");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tile_has_no_square_side_beside_its_round_corners() {
+        let sides = |radius: f32, view: View| {
+            let mut s = stage(1, view);
+            s.reshape(0, Arc::new(CaseSpec { spine_radius: radius, ..item().0 }));
+            let w = Waves::new(64, 36);
+            let scene = s.scene(Behind::Waves(&w));
+            let front = std::ptr::from_ref(&s.slots[0].now.as_ref().unwrap().faces.front);
+            scene.quads.iter().filter(|q| !std::ptr::eq(q.face, front)).map(|q| q.opacity).sum::<f32>()
+        };
+        assert_eq!((sides(15.0, View::Showcase), sides(1.6, View::Showcase)), (0.0, 1.0));
+    }
+
+    #[test]
+    fn on_the_way_to_a_bookshelf_a_corner_is_before_the_edge_it_covers() {
+        let mut s = stage(20, View::Showcase);
+        s.focus(9);
+        settle(&mut s);
+        s.view(View::Bookshelf, false);
+        while s.view.x < 0.5 {
+            s.step(1.0 / 60.0);
+        }
+        // Those at the right of the one in focus come after each other, from left to right.
+        let fronts: Vec<[f32; 4]> = faces(&s).into_iter().filter(|(n, _)| *n == "front").map(|(_, p)| p).collect();
+        let right: Vec<f32> = fronts.iter().map(|p| p[0]).filter(|x| *x > 1300.0).collect();
+        assert!(right.len() > 2 && right.is_sorted(), "{right:?}");
     }
 
     #[test]

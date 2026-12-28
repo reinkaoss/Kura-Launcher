@@ -18,6 +18,8 @@ const GAP = { Showcase: [50, 87], Bookshelf: [7, 38] } as const
 /** What a panel leaves of the screen, and what is kept free at the ends of a bookshelf. */
 const LEFT_OVER = 1200
 const MARGIN = 96
+/** Millimetres: a box that is larger is shown smaller, or it would stand in the bar at the top. */
+const MOST = { w: 190, h: 176 }
 const DIM = 'rgba(0,0,0,0.3)'
 /** Millimetres: the hinge side, the opening side, and corners no system gives. */
 const SPINE = 4.5
@@ -49,8 +51,9 @@ export function flatPlaces(
   let x = 0
   const row = games.map((game, i): FlatPlace => {
     const focus = i === index
-    const { floor, scale } = STAND[view][focus ? 'focus' : 'other']
+    const { floor, scale: usual } = STAND[view][focus ? 'focus' : 'other']
     const { w, h, d } = system(game.system).case
+    const scale = usual * Math.min(1, MOST.w / w, MOST.h / h)
     const shut = view === 'Bookshelf' && !focus
     const wide = Math.round((shut ? d : w) * scale)
     const high = Math.round(h * scale)
@@ -226,7 +229,7 @@ export function FlatShelf({
             style={{ ...SCREEN, opacity: 0.9 }}
             testID="flat-hero"
           />
-          <Shade from={[0, '#070e1bb3']} to={[0.24, '#070e1b00']} />
+          <Shade from={[0.1, '#070e1bd9']} to={[0.26, '#070e1b00']} />
           <Shade from={[0.5, '#070e1b00']} to={[0.76, text]} />
         </>
       ) : game ? (
@@ -236,6 +239,9 @@ export function FlatShelf({
       {places.map((p) =>
         p.shut ? <FlatSpine key={p.game.id} {...p} /> : <FlatCase key={p.game.id} {...p} />,
       )}
+      {aside ? (
+        <View testID="dimmed" className="absolute bottom-0 left-0 right-0 top-0 bg-[#070e1b66]" />
+      ) : null}
     </View>
   )
 }

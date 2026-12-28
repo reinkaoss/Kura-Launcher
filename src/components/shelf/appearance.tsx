@@ -13,7 +13,7 @@ const adjustments = [
   [
     'density',
     '3D case size',
-    'Small fits more cases. Large brings shorter boxes up to DVD height.',
+    'Small fits more cases. Large makes low boxes bigger; those of a PS5 or PS4 hardly change.',
     densities,
   ],
   [
@@ -36,8 +36,8 @@ const delays = [0, 15, 30, 60, 120, 300]
 const captions = {
   Classic: 'Everything about the game with its case.',
   Collector: 'Tabs open as a gallery, and Cinema does not start by itself.',
-  Minimal: 'Only the title, the clock and the Play button.',
-  Cinematic: 'Only the title and the Play button, with Cinema after 30 seconds.',
+  Minimal: 'Only the title, the console, the clock and the Play button.',
+  Cinematic: 'Only the title, the console and the Play button, with Cinema after 30 seconds.',
 }
 const waits = (seconds: number) =>
   seconds === 0
@@ -71,7 +71,7 @@ export function Appearance({
         className="absolute bottom-0 left-0 right-0 top-0 gap-5 px-[96px] pb-[30px] pt-[48px]"
         style={{ backgroundGradient: pageGradient }}
       >
-        <Text className="px-6 text-3xl font-light text-white">Appearance</Text>
+        <Text className="px-6 text-3xl font-bold text-white">Appearance</Text>
         <SettingsList
           items={[
             {

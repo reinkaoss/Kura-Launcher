@@ -40,6 +40,7 @@ import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'
 import { cue } from '@/lib/sounds'
 import { system } from '@/lib/systems'
+import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
@@ -168,7 +169,7 @@ function TabsPage() {
   return (
     <View className="flex-1 gap-6 px-[96px] pb-[30px] pt-[48px]">
       <View className="gap-2 px-6">
-        <Text className="text-3xl font-light text-white">Customise tabs</Text>
+        <Text className="text-3xl font-bold text-white">Customise tabs</Text>
         <Text className="text-base text-ps-text-muted">
           Select a tab to rename it. To add a game to a collection, press Options on the game.
         </Text>
@@ -243,7 +244,7 @@ function TabsPage() {
         </ScrollView>
         {onReset ? (
           <View className="flex-1 gap-4 pt-4">
-            <Text className="text-2xl font-light text-white">Restore default tabs</Text>
+            <Text className="text-2xl font-bold text-white">Restore default tabs</Text>
             <Text className="text-base text-white/80">
               Every tab goes back to its original name, position, view and sorting, and hidden tabs
               are shown again. Your collections keep their names and games.
@@ -252,14 +253,14 @@ function TabsPage() {
         ) : (
           <View className="flex-1 gap-6 pt-4">
             <View className="flex-row items-baseline gap-5">
-              <Text numberOfLines={1} className="max-w-[560px] text-2xl font-light text-white">
+              <Text numberOfLines={1} className="max-w-[560px] text-2xl font-bold text-white">
                 {shelfName(selected, names)}
               </Text>
               <Text className="text-base text-white/80">{countOf(examples)}</Text>
             </View>
             <Preview games={examples} layout={layout} empty={emptyText(selected).title} />
             <View className="gap-2">
-              <Text className="text-xl font-light text-white">{layout} view</Text>
+              <Text className="text-xl font-bold text-white">{layout} view</Text>
               <Text className="text-base text-white/80">{`${viewLines[layout]}.`}</Text>
               <Text className="text-base text-white/80">
                 {selected === 'recent'
@@ -318,6 +319,8 @@ function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empt
   // As many as there are on the home screen, over the width of the panel.
   const width = shelf ? 118 : list ? 36 : Math.floor((730 - (columns - 1) * gap) / columns)
   const count = spines ? 12 : shelf || list ? 5 : columns * rows
+  /** The one in focus: in the middle, or pulled out of the row. */
+  const big = spines ? 0 : Math.floor((Math.min(count, games.length) - 1) / 2)
   return (
     <View className="h-[400px] justify-center gap-4 overflow-hidden rounded-xl bg-ps-surface px-9">
       {games.length === 0 ? (
@@ -333,7 +336,10 @@ function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empt
           </View>
         ))
       ) : (
-        <View className="flex-row flex-wrap items-end" style={{ gap }}>
+        <View
+          className={cn('flex-row flex-wrap items-end', shelf && !spines && 'justify-center')}
+          style={{ gap }}
+        >
           {games.slice(0, count).map((game, i) => {
             if (spines && i > 0) {
               return (
@@ -344,7 +350,7 @@ function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empt
                 />
               )
             }
-            const w = shelf && i === 0 ? 192 : width
+            const w = shelf && i === big ? 192 : width
             const room = { width: w, height: Math.round(w * 1.26) }
             // On a shelf each case takes its own width, so that the gaps between them are alike.
             const place = shelf ? boxSize(game.system, room.width, room.height) : room

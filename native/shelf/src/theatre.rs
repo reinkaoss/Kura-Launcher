@@ -28,7 +28,7 @@ const FLOW: Duration = Duration::from_millis(30);
 /// Of so many of them, the time each may take. A console that is slower than that has
 /// better things to do.
 const PACE: (u32, Duration) = (90, Duration::from_millis(45));
-/// After so many moving frames the log says how long they took.
+/// After so many pictures of a kind the log says how long they took.
 const MEASURED: usize = 120;
 
 pub enum Command {
@@ -96,6 +96,24 @@ impl Pace {
             self.tired |= self.since.is_some_and(|t| now - t > PACE.1 * PACE.0);
             (self.since, self.count) = (Some(now), 0);
         }
+    }
+}
+
+/// How long the first pictures of a kind took, for the log.
+#[derive(Default)]
+struct Times(Vec<f32>);
+
+impl Times {
+    /// The usual time and the longest, once there are enough of them.
+    fn add(&mut self, ms: f32) -> Option<(f32, f32)> {
+        if self.0.len() >= MEASURED {
+            return None;
+        }
+        self.0.push(ms);
+        (self.0.len() == MEASURED).then(|| {
+            self.0.sort_by(f32::total_cmp);
+            (self.0[MEASURED / 2], self.0[MEASURED - 1])
+        })
     }
 }
 
@@ -254,6 +272,9 @@ struct Show {
     waves: Waves,
     /// The light flows.
     flow: bool,
+    /// Whether it keeps up has to be measured again: it was asked for, or something else is
+    /// before it now.
+    anew: bool,
     /// The picture of each game is behind the cases, instead of the light.
     pictures: bool,
     scenery: Scenery,
@@ -274,6 +295,7 @@ impl Show {
             stage: Stage::new(width, height),
             waves: Waves::new(width, height),
             flow: false,
+            anew: false,
             pictures: false,
             scenery: Scenery {
                 old: plain.clone(),
@@ -298,7 +320,10 @@ impl Show {
         let renderer = Renderer::new(threads);
         let mut last = Instant::now();
         let mut resting = true;
-        let (mut frames, mut tired) = (Vec::with_capacity(MEASURED), false);
+        let (mut frames, mut light) = (Times::default(), Times::default());
+        let mut tired = false;
+        // The cases alone, while nothing but the light behind them moves.
+        let (mut cases, mut kept) = (Vec::new(), false);
         loop {
             let commands = {
                 let mut s = shared.lock();
@@ -308,7 +333,7 @@ impl Show {
                 s.resting = false;
                 if s.pace.tired && !tired {
                     tired = true;
-                    log("shelf: too slow for flowing light, which stands still from now on");
+                    log("shelf: too slow for flowing light, which stands still until it is chosen again");
                 }
                 std::mem::take(&mut s.commands)
             };
@@ -319,23 +344,39 @@ impl Show {
                 now - last
             };
             last = now;
+            kept &= commands.is_empty();
             for c in commands {
                 self.apply(c);
+            }
+            if std::mem::take(&mut self.anew) {
+                shared.lock().pace = Pace::default();
+                tired = false;
             }
             let dt = dt.as_secs_f32();
             let flowing = self.flow && !self.pictures && !self.stage.reduced_motion && !tired;
             let moving = self.step(dt, flowing);
+            let scene = self.stage.scene(self.behind());
             let mut rgba = Vec::new();
-            renderer.compose(&self.stage.scene(self.behind()), &mut rgba);
+            if flowing && !moving {
+                if !kept {
+                    renderer.cases(&scene, &mut cases);
+                }
+                renderer.compose_with(&scene, &cases, &mut rgba);
+            } else {
+                renderer.compose(&scene, &mut rgba);
+            }
+            kept = flowing && !moving;
+            if !flowing {
+                // As large as the screen, for nothing.
+                cases = Vec::new();
+            }
             let ms = now.elapsed().as_secs_f32() * 1000.0;
             resting = !moving && !flowing;
-            if moving && frames.len() < MEASURED {
-                frames.push(ms);
-                if frames.len() == MEASURED {
-                    frames.sort_by(f32::total_cmp);
-                    let (usual, most) = (frames[MEASURED / 2], frames[MEASURED - 1]);
-                    log(&format!("shelf: {usual:.1} ms a frame on {threads} threads, {most:.1} at most"));
-                }
+            if moving && let Some((usual, most)) = frames.add(ms) {
+                log(&format!("shelf: {usual:.1} ms a frame on {threads} threads, {most:.1} at most"));
+            }
+            if kept && let Some((usual, most)) = light.add(ms) {
+                log(&format!("shelf: {usual:.1} ms while only the light moves, {most:.1} at most"));
             }
             let mut s = shared.lock();
             s.ready = Some(Picture {
@@ -385,11 +426,13 @@ impl Show {
                 self.fetch();
             }
             Command::View(view) => {
+                self.anew |= view != self.stage.shows();
                 self.stage.view(view, self.games.is_empty());
                 self.fetch();
             }
             Command::Aside(on) => self.stage.aside(on),
             Command::Behind { pictures, flow } => {
+                self.anew |= flow && !self.flow;
                 self.flow = flow;
                 if self.pictures && !pictures {
                     // Two pictures as large as the screen, for nothing.
@@ -594,6 +637,14 @@ mod tests {
         // Whoever presses a button does not wait for it.
         t.send(Command::Focus(1));
         assert!(t.take().moving);
+        // It stands still for whoever wants less movement.
+        t.send(Command::ReducedMotion(true));
+        settle(&t);
+        assert!(!t.take().flowing);
+        t.send(Command::ReducedMotion(false));
+        while !{ t.take().flowing } {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         t.send(Command::Behind { pictures: false, flow: false });
         settle(&t);
         assert!(!t.take().flowing);
@@ -613,6 +664,35 @@ mod tests {
         assert!(run(slow, true, none));
         assert!(!run(fine, true, none) && !run(slow, false, none));
         assert!(!run(fine, true, Duration::from_secs(3600)), "back from rest mode");
+    }
+
+    #[test]
+    fn light_that_was_too_slow_gets_another_chance_when_it_is_asked_for_again() {
+        let t = Theatre::open(test_services().services, 480, 270);
+        t.send(Command::Show(games(3), 0));
+        let flow = |flow: bool| t.send(Command::Behind { pictures: false, flow });
+        let flows = || {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(5) {
+                if t.take().flowing {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            false
+        };
+        flow(true);
+        assert!(flows());
+        t.shared.lock().pace.tired = true;
+        settle(&t);
+        assert!(!t.take().flowing);
+        flow(false);
+        flow(true);
+        assert!(flows(), "chosen again");
+        t.shared.lock().pace.tired = true;
+        settle(&t);
+        t.send(Command::View(View::Bookshelf));
+        assert!(flows(), "another view");
     }
 
     #[test]

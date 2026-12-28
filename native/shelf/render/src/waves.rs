@@ -10,6 +10,8 @@ use crate::texture::encode;
 /// How long one game's colours take to turn into the next one's, about: 1/e of the way.
 const TINT_RATE: f32 = 5.0;
 /// Ribbons in each of the two sheets, and between how many columns a ribbon is a straight line.
+/// Seconds after which the light begins again.
+const AGAIN: f32 = 4000.0;
 const RIBBONS: usize = 7;
 const STRIDE: usize = 8;
 /// How far the light of a ribbon reaches below it, in pixels of a screen 1080 high.
@@ -187,8 +189,9 @@ impl Waves {
             *c = if (near - want).len() < 4e-3 { want } else { near };
         }
         if flow {
-            // An hour later it begins again: an f32 has no room for a second more by then.
-            self.time = (self.time + dt) % 3600.0;
+            // After an hour it begins again, before an f32 runs out of room. Every ribbon has
+            // swung a whole number of times in these seconds: only the dust starts anew.
+            self.time = (self.time + dt) % AGAIN;
             self.lay();
         }
     }
@@ -401,6 +404,18 @@ mod tests {
         assert!(after != before);
         let most = after.iter().zip(&before).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(most < 60, "jumps by {most}");
+    }
+
+    #[test]
+    fn the_ribbons_go_on_without_a_jump_when_it_begins_again() {
+        for speed in SHEETS.iter().flat_map(|s| [s.swings[0][2], s.swings[1][2], s.twist[1]]) {
+            let swings = speed * AGAIN;
+            assert!((swings - swings.round()).abs() < 1e-3, "{speed} has swung {swings} times");
+        }
+        let mut w = Waves::new(64, 36);
+        w.time = AGAIN - 0.01;
+        w.step(0.02, true);
+        assert!(w.time < 0.02);
     }
 
     #[test]

@@ -91,21 +91,11 @@ export function Key({
 }
 
 /** What a button does, beside it. */
-export function Hint({
-  button,
-  label,
-  ink = '#ffffff',
-}: {
-  button: HintItem['button']
-  label: string
-  ink?: string
-}) {
+export function Hint({ button, label }: { button: HintItem['button']; label: string }) {
   return (
     <View className="flex-row items-center gap-3">
-      <Key button={button} ink={ink} />
-      <Text className="text-[26px] font-semibold" style={{ color: ink }}>
-        {label}
-      </Text>
+      <Key button={button} ink="#ffffff" />
+      <Text className="text-[26px] font-semibold text-white">{label}</Text>
     </View>
   )
 }

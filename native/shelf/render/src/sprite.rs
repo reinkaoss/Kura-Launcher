@@ -3,6 +3,7 @@
 //! costs no more than copying them. That is what keeps the shelf quick on the console.
 
 use std::f32::consts::FRAC_PI_2;
+use std::ops::Range;
 
 use crate::format::CaseSpec;
 use crate::math::{V3, Xf, v3};
@@ -28,6 +29,20 @@ const NARROWER: [usize; 2] = [4, 16];
 pub struct Level {
     pub w: usize,
     pub px: Vec<u32>,
+    /// The columns that nothing behind it can be seen through, but for its rounded ends.
+    pub solid: Range<usize>,
+}
+
+impl Level {
+    pub fn new(w: usize, px: Vec<u32>) -> Level {
+        let h = px.len() / w.max(1);
+        // The first and the last rows are never quite full.
+        let rows = if h > 8 { 2..h - 2 } else { 0..h };
+        let full = |x: &usize| rows.clone().all(|y| px[y * w + x] >> 24 == 255);
+        let first = (0..w).find(full).unwrap_or(w);
+        let solid = first..(first..w).find(|x| !full(x)).unwrap_or(w);
+        Level { w, px, solid }
+    }
 }
 
 /// One side of a case.
@@ -41,7 +56,7 @@ pub struct Face {
 impl Face {
     fn new(rgba: &[u8], w: usize) -> Face {
         let px: Vec<u32> = rgba.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
-        let mut face = Face { h: px.len() / w.max(1), levels: vec![Level { w, px }] };
+        let mut face = Face { h: px.len() / w.max(1), levels: vec![Level::new(w, px)] };
         for by in NARROWER {
             if w / by >= 2 {
                 let narrow = narrower(&face.levels[0], by);
@@ -53,7 +68,7 @@ impl Face {
 
     /// The same colour all over.
     pub fn plain([r, g, b]: [u8; 3]) -> Face {
-        Face { h: 1, levels: vec![Level { w: 1, px: vec![u32::from_le_bytes([r, g, b, 255])] }] }
+        Face { h: 1, levels: vec![Level::new(1, vec![u32::from_le_bytes([r, g, b, 255])])] }
     }
 
     /// The copy to read when the face is `wide` pixels wide on the screen.
@@ -82,7 +97,7 @@ fn narrower(from: &Level, by: usize) -> Level {
             px.push(u32::from_le_bytes(sum.map(|s| ((s + n / 2) / n) as u8)));
         }
     }
-    Level { w, px }
+    Level::new(w, px)
 }
 
 /// Everything there is to see of one case.

@@ -1,8 +1,15 @@
-import { FocusScope, type NativeHandle, Pressable, Text, View } from '@prosperokit/react'
+import {
+  FocusScope,
+  type NativeHandle,
+  Pressable,
+  Text,
+  usePadButton,
+  View,
+} from '@prosperokit/react'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import type { RefObject } from 'react'
+import { type RefObject, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { BASIC, Controls } from './controls'
+import { Controls } from './controls'
 import { PANEL, PANEL_TITLE } from './game-panel'
 import { type Layout, layouts, viewLines } from './layout'
 
@@ -22,11 +29,14 @@ export function ViewPanel({
   view: Layout
   onTry: (view: Layout) => void
   onUse: (view: Layout) => void
-  /** The view that is shown now becomes that of all tabs. */
-  onEvery: () => void
+  /** The one in focus becomes that of all tabs. */
+  onEvery: (view: Layout) => void
   close: () => void
 }) {
   const focus = useDialogFocus({ returnFocusTo: anchor })
+  // `view` follows the focus, which must not follow it back.
+  const [first] = useState(view)
+  usePadButton('triangle', () => onEvery(view))
   return (
     <Overlay dim={false} align="none" onBack={close} testID="view-panel">
       <FocusScope {...focus} className={PANEL}>
@@ -41,7 +51,7 @@ export function ViewPanel({
             <Pressable
               key={id}
               testID={`view-${id}`}
-              autoFocus={id === view}
+              autoFocus={id === first}
               onFocus={() => onTry(id)}
               onPress={() => onUse(id)}
               className="h-[88px] justify-center rounded-xl px-5 focus:bg-ps-selection"
@@ -68,32 +78,15 @@ export function ViewPanel({
               )}
             </Pressable>
           ))}
-          <Pressable
-            testID="view-every"
-            onPress={onEvery}
-            className="mt-6 h-[72px] flex-row items-center justify-between rounded-xl px-5 focus:bg-ps-selection"
-          >
-            {({ focused }) => (
-              <>
-                <Text
-                  className={cn(
-                    'text-[29px] font-semibold',
-                    focused ? 'text-ps-on-selection' : 'text-white',
-                  )}
-                >
-                  Use for every tab
-                </Text>
-                <Text
-                  className={cn('text-[26px]', focused ? 'text-ps-on-selection' : 'text-white/80')}
-                >
-                  {view}
-                </Text>
-              </>
-            )}
-          </Pressable>
         </View>
         <View className="px-5">
-          <Controls items={BASIC} />
+          <Controls
+            items={[
+              { button: 'cross', label: 'This tab' },
+              { button: 'triangle', label: 'Every tab' },
+              { button: 'circle', label: 'Back' },
+            ]}
+          />
         </View>
       </FocusScope>
     </Overlay>

@@ -165,7 +165,7 @@ export function SortMenu({
             ))}
           </View>
         ) : null}
-        <View className="flex-row justify-end px-5">
+        <View className="px-5">
           <Controls items={BASIC} />
         </View>
       </FocusScope>

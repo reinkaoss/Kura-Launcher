@@ -63,7 +63,7 @@ function message(error: unknown): string {
     : 'Covers could not be loaded. Check the internet connection.'
 }
 
-/** The panel on the right that Options and Sort open. The hints stand where the page has them. */
+/** The panel on the right for Options, Sort, View and Messages. The hints stand where the page has them. */
 export const PANEL =
   'absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-ps-bg-elevated px-10 pb-[30px] pt-[48px]'
 
@@ -162,7 +162,7 @@ export function GamePanel(props: GamePanelProps) {
         {page === 'menu' ? <Menu {...props} from={from} onPage={setPage} /> : null}
         {page === 'system' ? <Systems {...props} onDone={back} /> : null}
         {page === 'cover' ? <Covers {...props} onDone={back} /> : null}
-        <View className="flex-row justify-end px-5">
+        <View className="px-5">
           <Controls items={BASIC} />
         </View>
       </FocusScope>
@@ -195,7 +195,7 @@ function Menu({
       {canPlay ? (
         <>
           <MenuRow testID="menu-play" icon={Play} autoFocus={from === 'menu'} onPress={onPlay}>
-            {isTile(game.system) ? 'Open' : 'Play Game'}
+            {isTile(game.system) ? 'Open' : 'Play'}
           </MenuRow>
           <View className="h-5" />
         </>

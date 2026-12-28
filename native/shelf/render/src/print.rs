@@ -25,7 +25,7 @@ const SCAN: f32 = 0.05;
 /// art keeps 0.61 on the narrowest case.
 const KEPT: f32 = 0.5;
 /// Spines narrower than this, in millimetres, carry no text.
-const SPINE_TEXT: f32 = 6.5;
+const SPINE_TEXT: f32 = 5.0;
 /// From this width on there is room for two lines of it.
 const SPINE_TWO: f32 = 20.0;
 /// A game's logo stands on a spine when it is at least this many times as wide as high:
@@ -327,7 +327,10 @@ fn spine(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
         return out;
     }
     // On a thick side a long title has two lines, the first one to the right.
-    let px = wide * 0.32;
+    let mut px = wide * 0.32;
+    while px > wide * 0.24 && wrap(SEMI, i.title, px, room).len() > 2 {
+        px -= wide * 0.01;
+    }
     let mut lines = wrap(SEMI, i.title, px, room);
     if lines.len() > 2 {
         let rest = lines.split_off(1).join(" ");
@@ -1113,6 +1116,24 @@ mod tests {
             assert!((0..p.spine.w).all(|x| p.spine.get(x, y) == row));
         }
         assert_eq!(first[3], 255);
+    }
+
+    #[test]
+    fn the_thinnest_boxes_still_name_their_game() {
+        // A Switch case and the tile of an app, at the smallest size there is of them.
+        for (d, bevel) in [(10.0 * 0.79, 0.9 * 0.79), (7.0 * 0.79, 0.0)] {
+            let thin = CaseSpec { d, bevel, ..keep() }.sanitised();
+            let [with, without] = ["Stray", ""].map(|title| compose(&thin, &inputs(title, None)).spine);
+            assert_ne!(with.px, without.px, "{d} mm");
+        }
+    }
+
+    #[test]
+    fn a_thick_box_has_the_whole_title_on_two_lines() {
+        let box_ = CaseSpec { w: 190.0, h: 135.0, d: 32.0, band: 0.0, ..keep() }.sanitised();
+        let whole = compose(&box_, &inputs("The Legend of Zelda: Ocarina of Time", None)).spine;
+        let longer = compose(&box_, &inputs("The Legend of Zelda: Ocarina of Time Tim", None)).spine;
+        assert_ne!(whole.px, longer.px, "the last word is there");
     }
 
     #[test]

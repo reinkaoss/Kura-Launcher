@@ -51,7 +51,8 @@ export function GameInfo({
   /** What else there is to say, such as that you are playing it. */
   notes: string[]
 }) {
-  const { stats } = useStats(game)
+  // Nothing is asked of the console that is not shown.
+  const { stats } = useStats(showStats ? game : undefined)
   const middle = view === 'Showcase'
   const width = aside ? BESIDE_PANEL : middle ? WIDE : LEFT_OF_BUTTONS
   const most = middle ? 50 : 54
@@ -120,6 +121,7 @@ export function Actions({
   hints,
   details,
   play,
+  missing,
   busy,
 }: {
   shown: boolean
@@ -129,8 +131,10 @@ export function Actions({
   hints: boolean
   /** The button that opens the page of the game. */
   details: HintItem['button']
-  /** What Cross does to it; nothing when it is not on this console. */
+  /** What Cross does to it, if anything. */
   play?: string
+  /** It is not on this console. */
+  missing: boolean
   /** Said in its place while the game is being started. */
   busy?: string
 }) {
@@ -159,11 +163,11 @@ export function Actions({
             {says}
           </Text>
         </View>
-      ) : (
+      ) : missing ? (
         <View className="h-[68px] items-center justify-center rounded-full border-2 border-white/40 px-8">
           <Text className="text-[26px] font-semibold text-white/80">Not installed</Text>
         </View>
-      )}
+      ) : null}
       {hints && !busy ? <Hint button="options" label="Options" /> : null}
     </View>
   )
