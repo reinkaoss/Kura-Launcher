@@ -55,6 +55,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The two programs beside the app are committed as they were built: from these sources.
       - run: sh native/shelf/launcher/build.sh --check
+      # zlib.net serves GitHub's machines something else than this file, which the build then refuses.
+      # It uses one that is already there, and compares its checksum all the same.
+      - run: |
+          mkdir -p .prosperokit/kit-work/.deps/native/zlib
+          wget -q -O .prosperokit/kit-work/.deps/native/zlib/zlib-1.3.2.tar.gz \
+            https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
       - run: pnpm exec prosperokit build --target ps5
       - uses: actions/upload-artifact@v4
         with:

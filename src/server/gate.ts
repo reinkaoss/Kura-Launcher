@@ -50,11 +50,10 @@ export async function mayAskSony(): Promise<boolean> {
 }
 
 /**
- * Whether anything on the internet may be asked. From a console only while that is
+ * Whether anything on the internet may be asked. Only while that is
  * switched on in Settings: the saved file decides, and without a good one the answer is no.
  */
 export async function mayGoOnline(): Promise<boolean> {
-  if ((await native.system.info()).platform !== 'ps5') return true
   try {
     const text = await native.fs.readFile({ path: 'data://settings.json', encoding: 'utf8' })
     return settingsSchema.parse(JSON.parse(text)).onlineArt
@@ -83,13 +82,50 @@ async function here(url: string): Promise<string> {
   return ip && ip === (await ownAddress()) ? url.replace(MOUNTS, 'http://127.0.0.1') : url
 }
 
-async function isAllowed({ url, method = 'GET' }: HttpRequest): Promise<boolean> {
+/** Paths from the console are literal UTF-8, never pre-encoded URL fragments. */
+export function safePath(path: string): boolean {
+  if (!path.startsWith('/') || path.length > 4096 || /[\\]|%(?:2e|2f|5c|00|25)/i.test(path))
+    return false
+  if (Array.from(path).some((c) => c.charCodeAt(0) < 32)) return false
+  try {
+    encodeURIComponent(path)
+  } catch {
+    return false
+  }
+  return (
+    path === '/' ||
+    path
+      .slice(1)
+      .split('/')
+      .every((part) => part !== '' && part !== '.' && part !== '..')
+  )
+}
+
+export function folderBody(path: string, offset: number) {
+  if (!safePath(path) || !Number.isSafeInteger(offset) || offset < 0)
+    throw new Error('gate: invalid folder')
+  return JSON.stringify({ path, include_files: true, offset })
+}
+
+function folderRequest(body: HttpRequest['body']): boolean {
+  if (typeof body !== 'string') return false
+  try {
+    const { path, offset } = JSON.parse(body)
+    return typeof path === 'string' && body === folderBody(path, offset)
+  } catch {
+    return false
+  }
+}
+
+async function isAllowed({ url, method = 'GET', body }: HttpRequest): Promise<boolean> {
   if (WEBSITE.test(url)) {
     if (method !== 'GET' || (SONY.test(url) && !(await mayAskSony()))) return false
     return mayGoOnline()
   }
   if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
   const question = await here(url)
+  if (question === 'http://127.0.0.1:10101/api/v1/files')
+    return method === 'POST' && folderRequest(body)
   return QUESTIONS.some(([m, u]) => m === method && u.test(question))
 }
 

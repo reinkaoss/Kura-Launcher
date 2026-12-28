@@ -12,21 +12,32 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 > games, your saves or your account. See the [disclaimer](#disclaimer).
 
 > [!NOTE]
-> This is an early version. It has been tested in a desktop preview and against simulated console services,
-> but **not yet on a real PS5**. Please read [the first time on your console](#the-first-time-on-your-console)
-> before you start.
+> This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
+> **Rest mode** and _Show files_ have not been tested on a console yet. Please read
+> [the first time on your console](#the-first-time-on-your-console) before you start.
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
 
-**Contents:** [What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
+**Contents:** [No piracy](#no-piracy) · [What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
 [Controls](#controls) · [Using it](#using-it) · [Is it safe?](#is-it-safe) ·
 [Turn it off or remove it](#turn-it-off-or-remove-it) · [Troubleshooting](#troubleshooting) ·
 [For developers](#for-developers) · [Support](#support) · [Disclaimer](#disclaimer) · [Licence](#licence)
 
+## No piracy
+
+**This project has nothing to do with piracy.** It is a different look for the games that are already on your console.
+- It contains no games, and it does not list, link to, download or install any.
+- It does not remove or get around copy protection, and it contains no jailbreak.
+- It is meant for homebrew and for your own backups of games that you own.
+- When artwork look-ups are on, it asks for pictures and descriptions only, never for games.
+
+Please do not ask here where to get games: such issues will be closed. Versions of this app that were changed to offer or
+download games are not mine, and I do not support them.
+
 ## What it does
 
 - **3D cases** in the shape of each console's real box, from the NES to the PS5, or a flat shelf if you prefer.
-- **Starts your games** with ✕, like the home screen of the console.
+- **Starts your games** with ✕. This app closes, the console's own home screen shows for a moment, and the game opens.
 - **Puts games under the right console.** An N64 game installed as a package is listed as a PS4 or PS5 game.
   Move it to N64 and it gets an N64 box on the N64 tab.
 - **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
@@ -98,21 +109,26 @@ Try one new thing at a time:
 
 ## Controls
 
-| Button       | What it does                                                  |
-| ------------ | ------------------------------------------------------------- |
-| ✕            | Start the selected game                                       |
-| Options      | Play, details, collections, console, rename, cover, pin, hide |
-| Left / Right | Previous or next game                                         |
-| L1 / R1      | Previous or next tab                                          |
-| L2           | Game details                                                  |
-| R2           | Cinema: only the artwork                                      |
-| □            | Another view of this tab                                      |
-| △            | Customise tabs                                                |
-| Touchpad     | Sort and filter                                               |
-| ○            | The row at the bottom, and back                               |
+| Button       | What it does                                                         |
+| ------------ | -------------------------------------------------------------------- |
+| ✕            | Start the selected game                                              |
+| Options      | Play, details, files, collections, console, rename, cover, pin, hide |
+| Left / Right | Previous or next game                                                |
+| L1 / R1      | Previous or next tab                                                 |
+| L2           | Game details                                                         |
+| R2           | Cinema: only the artwork                                             |
+| □            | Another view of this tab                                             |
+| △            | Customise tabs                                                       |
+| Touchpad     | Sort and filter                                                      |
+| ○            | The row at the bottom, and back                                      |
 
 In **Shelf view**, Up goes to _Play Game_, with the menu (•••) to the right of it, and then to the top bar. Down opens
 the details. In the **other views**, Up and Down move between the rows, then to the top bar or the row at the bottom.
+
+**Show files** in Options or the three-dot menu opens a read-only listing at the location reported
+by ShadowMountPlus. For images and packages, the file is selected in its folder. Press ✕ for folder
+navigation or file information and ○ to go up or close. Installed games may need websrv running.
+No file contents are opened. Titles without a reported location show a message.
 
 **In the desktop preview:** arrows to move, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1,
 Z / C = L2 / R2, F1 = Options, F2 = touchpad. A controller connected to your computer works too.
@@ -210,7 +226,8 @@ No homebrew is free of risk, but this app is built to stay out of the way:
 - **It is an ordinary app.** It does not replace the home screen, or patch or install anything in the system. It does not
   open by itself unless you [set that up](#open-it-by-itself-like-a-home-screen). Close it and your console is as it was.
 - **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and from Kraken Mount if you
-  use that too, and play times, trophies, sounds and backgrounds through websrv. It changes nothing there.
+  use that too, and play times, trophies, sounds, backgrounds, your user name and picture through websrv. _Show files_
+  asks them for the names, sizes and dates of a game's files. It changes nothing there.
 - **It is offline** until you switch artwork look-ups on.
 
 **Two small payloads.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
@@ -275,7 +292,7 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 ```
 
 - In the desktop window games cannot be started, `samples.json` is shown while `games.json` is empty, every listed game
-  counts as installed, artwork is always looked up, and play times and trophies are made up.
+  counts as installed, artwork requires the same opt-in as on console, and play times and trophies are made up.
 - `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
   puts the normal one back.
 - `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules

@@ -169,12 +169,12 @@ describe('Settings', () => {
     expect(row('lightBar').props.disabled).not.toBe(true)
   })
 
-  it('dims artwork in the preview, where it is always on, and the light on the flat shelf', async () => {
+  it('allows artwork opt-in in the preview and dims the light on the flat shelf', async () => {
     settings = { ...defaultSettings, cases3d: false }
     online = true
     const { row } = await open('host')
-    expect(row('onlineArt').props.disabled).toBe(true)
-    expect(row('onlineArt').text).toContain('Always on in this preview')
+    expect(row('onlineArt').props.disabled).toBeFalsy()
+    expect(row('onlineArt').text).toContain('When enabled')
     expect(row('cover-key').text).toContain('logos are found.')
     expect(row('lightBar').props.disabled).toBe(true)
   })
