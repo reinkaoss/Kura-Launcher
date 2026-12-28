@@ -15,8 +15,9 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 
 > [!NOTE]
 > This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
-> The **new 3D views** (Showcase and Bookshelf, with the moving light), **rest mode** and _Show files_ have not been
-> tested on a console yet. Please read [the first time on your console](#the-first-time-on-your-console) before you start.
+> The **new 3D views** (Showcase and Bookshelf, with the moving light), **rest mode**, _Show files_ and _Open by itself_
+> have not been tested on a console yet. Please read
+> [the first time on your console](#the-first-time-on-your-console) before you start.
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
 
@@ -108,6 +109,8 @@ Try one new thing at a time:
 4. Open the app again and switch on _3D cases_ in Settings.
 5. Then _Sounds_, first _Effects only_.
 6. Switch on _Look for artwork online_ if you want covers to be found.
+7. Only then [_Open by itself_](#open-it-by-itself-like-a-home-screen): first the switch alone with one game, then a rest,
+   and the autoload list last.
 
 ## Controls
 
@@ -205,6 +208,31 @@ The desktop preview is silent too, unless you give it the address of a console o
 running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`. Then you hear that console's interface sounds. The music of games plays
 on the console only.
 
+### Open it by itself, like a home screen
+
+Optional, and off until you switch it on. The app then opens after the jailbreak, and comes back when you close a game. The
+console's own home screen stays as it is: this app only opens in front of it, about ten seconds later.
+1. Switch on _Open by itself, like a home screen_ in Settings. That starts a small program, which works until you restart
+   the console.
+2. To have it after every jailbreak too, add [`home.elf`](native/shelf/launcher/home.elf) as the **last** entry of your
+   autoload list, after kstuff, ShadowMountPlus and websrv. It is in `native/shelf/launcher` on your computer.
+   - **With an `autoload.txt`:** copy it to the `ps5_autoloader` folder and put `home.elf` on the last line.
+   - **In Payload Manager:** copy it to a USB drive, or open Payload Manager's page on your computer. Import it there, add it
+     last on the Autoload tab, and save.
+
+- **A paused game is never closed.** When you press the PS button in a game, nothing happens until you really close it. The
+  same goes for any other app that is still open, such as the one you used for the jailbreak: close it, and this app opens.
+- **Starting another game right after one?** This app opens about ten seconds after a game has ended. A game that you start
+  from the home screen just then can collide with it.
+- **Rest mode** with this app open has not been tested yet, so close it before you use rest mode.
+- **There is always a way out.** Close this app or press the PS button in it, and you stay on the console's home screen.
+- **To turn it off,** use the same switch. The program ends, and ends at once after the next restarts too, until you switch
+  it on again. If it still opens, or complains, while the switch shows off, switch it on and off again once, or remove
+  `home.elf` from your autoload list. To be rid of it, remove it from that list and delete the folder `/data/ps5-theme`.
+- **After an update of this app,** switch it off and on once, and import `home.elf` again, or replace it in `ps5_autoloader`.
+  Otherwise the old program goes on running.
+- If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
+
 ### Extra details and screenshots
 
 Optional: `game-details.json` in the app's own folder can give a game a `genre`, a `release` date and up to three
@@ -213,17 +241,21 @@ Optional: `game-details.json` in the app's own folder can give a game a `genre`,
 ## Is it safe?
 
 No homebrew is free of risk, but this app is built to stay out of the way:
-- **It is an ordinary app.** It does not replace the home screen, start with the console, or patch or install
-  anything in the system. Close it and your console is as it was.
+- **It is an ordinary app.** It does not replace the home screen, or patch or install anything in the system. It does not
+  open by itself unless you [set that up](#open-it-by-itself-like-a-home-screen). Close it and your console is as it was.
 - **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and from Kraken Mount if you
   use that too, and play times, trophies, sounds, backgrounds, your user name and picture through websrv. _Show files_
   asks them for the names, sizes and dates of a game's files. It changes nothing there.
 - **It is offline** until you switch artwork look-ups on.
 
-**The one payload.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
+**Two small payloads.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
 has closed, starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Like
 every payload it is started with the loader's kernel access, so it carries the same small risk as any other. Switch off
-_Start games from this app_ in Settings and nothing is ever sent.
+_Start games from this app_ in Settings and it is never sent.
+
+The other one is only there if you switch on _Open by itself_. It keeps running, also while you play. About once a second it
+asks the console what is open and whether it is going to sleep, and it opens this app when a game has ended. It never closes
+anything. It writes one small file of its own, `/data/ps5-theme/home.txt`, and nothing else.
 
 **If the 3D cases or the sounds cause trouble**, four things guard against it:
 - _3D cases_ and _Sounds_ in Settings switch them off for good.
@@ -235,13 +267,14 @@ _Start games from this app_ in Settings and nothing is ever sent.
 ## Turn it off or remove it
 
 **Turn it off:** close it with the last button of the row at the bottom, or with the PS button like any other app.
-Nothing keeps running.
+Nothing keeps running, unless you switched on _Open by itself_: switch that off first.
 
 **Remove it:**
-1. Close the app.
-2. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
-3. Delete its tile on the console.
-4. What it saved is in `/user/download/PPSA91671/download0.dat`: settings, your changes, play times and artwork, and your
+1. If you used _Open by itself_: switch it off, take `home.elf` out of your autoload list, and delete `/data/ps5-theme`.
+2. Close the app.
+3. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
+4. Delete its tile on the console.
+5. What it saved is in `/user/download/PPSA91671/download0.dat`: settings, your changes, play times and artwork, and your
    SteamGridDB key in plain text. If that file is still there, delete it too.
 
 ## Troubleshooting
@@ -257,6 +290,7 @@ Nothing keeps running.
 | No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
 | No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
 | "ran out of memory"                      | Hold L2 while the app opens, to start without 3D cases.                                                                                 |
+| It does not open by itself               | Close every other app, also the one used for the jailbreak. Then check the switch in Settings and your autoload list.                   |
 | The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                                               |
 
 ## For developers
@@ -300,12 +334,12 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 | `native/shelf/render/`      | draws each case in 3D; `cargo run --release --example shots` to look                                           |
 | `native/shelf/sound/`       | reads the console's sound files                                                                                |
 | `native/shelf/src/`         | the render thread, sounds, and starting games                                                                  |
-| `native/shelf/launcher/`    | the helper that starts a game; `build.sh` rebuilds it with the PS5 SDK, for example for newer firmware         |
+| `native/shelf/launcher/`    | starts a game; `home.c` opens the app by itself. `build.sh` rebuilds both, `--check` compares them             |
 | `prosperokit.config.ts`     | app name, title ID, icon, FTP port                                                                             |
 
-Three things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), reading the console's sounds
-(`native/shelf/src/console_files.rs`), and the small pictures to choose a cover from, which the engine fetches itself.
-There are none of those while online look-ups are off.
+Four things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), the switch for opening the app by
+itself (`native/shelf/src/home.rs`), reading the console's sounds (`native/shelf/src/console_files.rs`), and the small
+pictures to choose a cover from, which the engine fetches itself. There are none of those while online look-ups are off.
 
 ## Support
 

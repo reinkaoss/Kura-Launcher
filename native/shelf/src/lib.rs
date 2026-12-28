@@ -8,6 +8,7 @@
 mod address;
 mod console_files;
 mod covers;
+mod home;
 mod launcher;
 #[cfg(any(target_vendor = "sie", all(test, unix)))]
 mod memory;
@@ -31,6 +32,7 @@ use theatre::{Command, Theatre, URI};
 pub fn register(reg: &mut ModuleRegistry) {
     #[cfg(target_vendor = "sie")]
     memory::tell_when_out();
+    home::register(reg);
     launcher::register(reg);
     sound::register(reg);
     user::register(reg);

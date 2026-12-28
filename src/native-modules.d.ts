@@ -92,6 +92,13 @@ declare module '@prosperokit/native' {
       /** `missing`: the interface sounds could not be read, and `why` that was. */
       state(): Promise<{ effects: 'off' | 'loading' | 'ready' | 'missing'; why: string | null }>
     }
+    /** The program that opens this app by itself, `native/shelf/launcher/home.c`. */
+    home: {
+      /** Whether it is running. */
+      state(): Promise<{ on: boolean }>
+      /** Sends it to the console's payload loader, or ends it. Both are kept for the next restart. */
+      set(args: { on: boolean; ownTitleId: string }): Promise<{ on: boolean }>
+    }
     launcher: {
       /** Asks the console to start a title. `exit`: it starts once this app has closed. */
       launch(args: { titleId: string; ownTitleId: string }): Promise<{ exit: boolean }>

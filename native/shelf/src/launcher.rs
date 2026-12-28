@@ -17,7 +17,7 @@ use pk_protocol::Value;
 
 static HELPER: &[u8] = include_bytes!("../launcher/launch.elf");
 
-const LOADER: u16 = 9021;
+pub const LOADER: u16 = 9021;
 const WEBSRV: u16 = 8080;
 
 pub fn register(reg: &mut ModuleRegistry) {
@@ -139,7 +139,9 @@ fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpSt
     s.write_all(HELPER)?;
     s.write_all(format!("SHELF2 {own} {title}\n").as_bytes())?;
     // Only close this app once the helper has the request.
-    answer(&mut s)?;
+    if answer(&mut s, &["ready", "blind"], LONGEST)? != "ready" {
+        return Err(Error::other("it cannot tell when this app has closed"));
+    }
     // A helper that was slow to start may answer when nobody waits for it any more.
     // Without this it leaves the game alone.
     s.write_all(b"go\n")?;
@@ -150,15 +152,19 @@ fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpSt
 const MOST_SAID: usize = 4096;
 const LONGEST: Duration = Duration::from_secs(8);
 
-/// Waits for the helper's word, on a line of its own. The loader hands over whatever the system
-/// writes while the helper starts as well, and that may come first. All of it goes into the
-/// error: it is the only thing that tells why a helper did not start.
-fn answer(s: &mut impl Read) -> std::io::Result<()> {
+/// Waits for one of these words, on a line of its own, from a program that was sent to the
+/// loader. That hands over whatever the system writes while the program starts as well, which
+/// may come first. All of it goes into the error: nothing else tells why one did not start.
+pub fn answer<'a>(
+    s: &mut impl Read,
+    words: &[&'a str],
+    longest: Duration,
+) -> std::io::Result<&'a str> {
     let since = Instant::now();
     let mut said = Vec::new();
     let mut byte = [0u8; 1];
     let why = loop {
-        if said.len() >= MOST_SAID || since.elapsed() > LONGEST {
+        if said.len() >= MOST_SAID || since.elapsed() > longest {
             break "no answer from it".to_owned();
         }
         match s.read(&mut byte) {
@@ -167,12 +173,9 @@ fn answer(s: &mut impl Read) -> std::io::Result<()> {
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) => break e.to_string(),
         }
-        match said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next()) {
-            Some(b"ready") => return Ok(()),
-            Some(b"blind") => {
-                return Err(Error::other("it cannot tell when this app has closed"));
-            }
-            _ => {}
+        let line = said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next());
+        if let Some(word) = words.iter().find(|w| line == Some(w.as_bytes())) {
+            return Ok(word);
         }
     };
     let text = String::from_utf8_lossy(&said);
@@ -257,25 +260,28 @@ mod tests {
         t.join().unwrap();
     }
 
+    fn hear(mut said: impl Read) -> std::io::Result<&'static str> {
+        answer(&mut said, &["ready", "blind"], LONGEST)
+    }
+
     #[test]
     fn what_the_system_writes_before_the_helper_is_passed_over() {
         for before in ["", "[loader] pid 97\n", "a\n\nnot ready\nready \n"] {
             let said = format!("{before}ready\n");
-            assert!(answer(&mut said.as_bytes()).is_ok(), "{before:?}");
+            assert_eq!(hear(said.as_bytes()).unwrap(), "ready", "{before:?}");
         }
-        let e = answer(&mut &b"warning\nblind\n"[..]).unwrap_err();
-        assert!(e.to_string().contains("cannot tell"), "{e}");
+        assert_eq!(hear(&b"warning\nblind\n"[..]).unwrap(), "blind");
     }
 
     #[test]
     fn a_helper_that_did_not_start_says_what_was_written() {
         for said in ["", "ready", "not ready\n", "already\n"] {
-            let e = answer(&mut said.as_bytes()).unwrap_err().to_string();
+            let e = hear(said.as_bytes()).unwrap_err().to_string();
             assert!(e.contains("ended without") && e.contains(said.trim()), "{e}");
         }
-        let e = answer(&mut &b"no such\n\x1b symbol\n"[..]).unwrap_err().to_string();
+        let e = hear(&b"no such\n\x1b symbol\n"[..]).unwrap_err().to_string();
         assert!(e.ends_with("it said \"no such  symbol\""), "{e}");
-        let e = answer(&mut std::io::repeat(b'x')).unwrap_err().to_string();
+        let e = hear(std::io::repeat(b'x')).unwrap_err().to_string();
         assert!(e.contains("no answer") && e.len() < 400, "{e}");
     }
 

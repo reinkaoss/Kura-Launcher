@@ -7,11 +7,16 @@ const navigate = vi.fn(async () => {})
 const toast = vi.fn()
 const update = vi.fn<(patch: Partial<Settings>) => Promise<boolean>>()
 let settings: Settings
+const home = {
+  state: vi.fn(async () => ({ on: false })),
+  set: vi.fn(async ({ on }: { on: boolean }) => ({ on })),
+}
 let online = false
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
   useRouter: () => ({ navigate }),
 }))
+vi.mock('@prosperokit/native/client', () => ({ custom: { home } }))
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('@/components/shelf/appearance', () => ({ Appearance: () => null }))
 vi.mock('@/components/shelf/keyboard', () => ({ askText: async () => 'a key' }))
@@ -77,6 +82,84 @@ describe('Settings', () => {
     expect(back.row('appearance').props.autoFocus).not.toBe(true)
     back.unmount()
     expect((await open('ps5')).row('appearance').props.autoFocus).toBe(true)
+  })
+
+  describe('opening by itself', () => {
+    const open_ = async () => {
+      const view = await open('ps5')
+      await act(async () => {})
+      return { ...view, press: () => act(async () => view.fireEvent(view.row('home'), 'press')) }
+    }
+
+    it('is switched by what runs on the console, not by what is saved', async () => {
+      const { press } = await open_()
+      await press()
+      expect(home.set.mock.calls).toEqual([[{ on: true, ownTitleId: 'X' }]])
+      expect(toast.mock.lastCall?.[0].description).toContain('home.elf')
+      await press()
+      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+      expect(toast).toHaveBeenLastCalledWith('This app no longer opens by itself.')
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('says so when there is no payload loader, and stays off', async () => {
+      const { press } = await open_()
+      home.set.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'ENOLOADER' }))
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await press()
+      expect(toast.mock.lastCall?.[0].description).toContain('port 9021')
+      expect(log).toHaveBeenCalled()
+      await press()
+      expect(home.set.mock.lastCall).toEqual([{ on: true, ownTitleId: 'X' }])
+    })
+
+    it('looks again after something went wrong', async () => {
+      const { press } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
+      home.state.mockResolvedValueOnce({ on: true })
+      await press()
+      expect(toast.mock.lastCall?.[0].description).toContain('restart the console')
+      // It had started after all.
+      await press()
+      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+    })
+
+    it('does not promise that it stays off when that was not saved', async () => {
+      home.state.mockResolvedValueOnce({ on: true })
+      const { press } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'EKEEP' }))
+      await press()
+      expect(toast.mock.lastCall?.[0].title).toBe('It is off until you restart the console')
+    })
+
+    it('can be switched off when the program is there but does not answer', async () => {
+      home.state.mockRejectedValueOnce(new Error('silent'))
+      const { press } = await open_()
+      await press()
+      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+    })
+
+    it('sends one thing at a time', async () => {
+      const { press } = await open_()
+      let done = (_: { on: boolean }) => {}
+      home.set.mockReturnValueOnce(
+        new Promise((resolve) => {
+          done = resolve
+        }),
+      )
+      await press()
+      await press()
+      expect(home.set).toHaveBeenCalledTimes(1)
+      await act(async () => done({ on: true }))
+    })
+
+    it('is not asked for in the preview', async () => {
+      const { row } = await open('host')
+      expect(row('home').props.disabled).toBe(true)
+      expect(home.state).not.toHaveBeenCalled()
+    })
   })
 
   it('has every switch on a console with the 3D shelf', async () => {

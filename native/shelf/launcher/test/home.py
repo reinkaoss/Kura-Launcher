@@ -1,0 +1,711 @@
+"""The cases for home.c. Run by run.py. A second of the program is a tenth of one here."""
+import os
+import signal
+import socket
+import subprocess
+import time
+
+import run
+
+SHELF, GAME, OTHER = run.SHELF, run.GAME, run.OTHER
+DISC, BROWSER = "NPXS40140", "NPXS40008"  # The console's own.
+OPENED = [f"start {SHELF}", "focus 900"]
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Console(run.Console):
+    """The home screen is in front, ShadowMountPlus answers, and nothing was switched on or off."""
+
+    def __init__(self, helper, root):
+        super().__init__(helper, root)
+        self.close(SHELF)
+        self.tidy()
+        self.set("power", 1000)
+        self.port, self.mounts = free_port(), socket.create_server(("127.0.0.1", 0))
+        self.process = None
+
+    def set(self, name: str, value):
+        (self.root / "new-value").write_text(str(value))
+        (self.root / "new-value").rename(self.root / name)
+
+    def begin(self, ask: str = "", mounts: int | None = None) -> str:
+        """The autoloader sends it, or the shelf, which asks for something and waits."""
+        env = {**os.environ, "CONSOLE": str(self.root), "PORT": str(self.port)}
+        env["MOUNTS"] = str(mounts or self.mounts.getsockname()[1])
+        ours, its = socket.socketpair()
+        self.process = subprocess.Popen([self.helper], stdin=its, stdout=its, env=env, cwd=self.root)
+        its.close()
+        ours.sendall(ask.encode())
+        if not ask:
+            ours.shutdown(socket.SHUT_WR)
+        ours.settimeout(8)
+        said = ours.recv(8)
+        # It lets go of the connection: an autoloader may wait for that.
+        assert ours.recv(8) == b""
+        ours.close()
+        return said.decode()
+
+    def ask(self, line: str) -> str:
+        with socket.create_connection(("127.0.0.1", self.port), 3) as s:
+            s.sendall(f"HOME1 {line}\n".encode())
+            return s.recv(8).decode()
+
+    def play(self, title: str = GAME):
+        self.open(title)
+        (self.root / "sandbox" / f"{title}_000").mkdir()
+
+    def quit(self, title: str = GAME):
+        self.close(title)
+        (self.root / "sandbox" / f"{title}_000").rmdir()
+
+    def log(self) -> list[str]:
+        log = self.root / "log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def pause(self, title: str = GAME):
+        """The PS button: the game waits behind the home screen, and may not be named any more."""
+        (self.root / f"run-{title}").rename(self.root / f"behind-{title}")
+
+    def end(self, title: str = GAME):
+        (self.root / f"behind-{title}").unlink()
+        (self.root / "sandbox" / f"{title}_000").rmdir()
+
+    def opens(self, within: float = 6):
+        """The shelf is opened once more, and nothing else happens."""
+        before = len(self.log())
+        end = time.monotonic() + within
+        while len(self.log()) < before + 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert self.log()[before:] == OPENED, self.log()
+
+    def stays(self, seconds: float = 2):
+        """Nothing at all happens."""
+        before = self.log()
+        time.sleep(seconds)
+        assert self.log() == before, self.log()[len(before) :]
+        assert self.process.poll() is None, "it has ended"
+
+    def started(self):
+        """It has opened the shelf, which stays open for a while."""
+        self.begin()
+        self.opens()
+        time.sleep(1.5)
+
+    def __del__(self):
+        if self.process:
+            self.process.kill()
+            self.process.wait()
+        self.mounts.close()
+
+
+def it_opens_the_shelf_once_after_the_jailbreak(c: Console):
+    c.begin()
+    c.opens()
+    c.stays()
+
+
+def it_waits_for_the_app_that_was_used_for_the_jailbreak(c: Console):
+    c.play(OTHER)
+    c.begin()
+    c.stays()
+    c.quit(OTHER)
+    c.opens()
+
+
+def it_waits_until_someone_has_logged_in(c: Console):
+    c.set("nobody", "")
+    c.begin()
+    # For longer than it would try to open the shelf.
+    c.stays(13)
+    (c.root / "nobody").unlink()
+    c.opens()
+
+
+def nor_does_it_give_up_when_it_is_refused_until_then(c: Console):
+    c.started()
+    c.set("unpicked", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    # For longer than it would try to open the shelf.
+    time.sleep(6)
+    assert len(c.log()) > 5 and set(c.log()[2:]) == {OPENED[0]}, c.log()
+    (c.root / "unpicked").unlink()
+    c.opens()
+
+
+def but_it_does_not_ask_all_night(c: Console):
+    c.set("unpicked", "")
+    c.begin()
+    end = time.monotonic() + 50
+    while len(c.log()) < 30 and time.monotonic() < end:
+        time.sleep(0.1)
+    c.stays(3)
+    # Nothing is said about it.
+    assert c.log() == [OPENED[0]] * 30
+    (c.root / "unpicked").unlink()
+    c.stays()
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def it_waits_a_minute_for_the_mounts(c: Console):
+    began = time.monotonic()
+    c.begin(mounts=free_port())
+    c.opens(12)
+    assert 6 < time.monotonic() - began
+
+
+def it_tries_again_while_the_shelf_is_not_mounted(c: Console):
+    c.set("unmounted", "")
+    c.begin()
+    time.sleep(3)
+    (c.root / "unmounted").unlink()
+    time.sleep(2)
+    assert c.log()[-2:] == OPENED
+    assert 1 < c.log().count(OPENED[0]) < 6
+
+
+def it_gives_up_with_a_reason(c: Console):
+    c.started()
+    c.set("unmounted", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    time.sleep(6)
+    tried = c.log()[2:]
+    assert tried[:3] == [OPENED[0]] * 3 and "ShadowMountPlus" in tried[3] and len(tried) == 4, tried
+    c.stays()
+
+
+def a_slow_start_is_not_taken_for_a_sleep(c: Console):
+    c.started()
+    c.set("unmounted", "")
+    c.set("slow", 1100)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    time.sleep(4)
+    assert c.log()[2:] == [OPENED[0]] * 2, c.log()
+    (c.root / "unmounted").unlink()
+    time.sleep(3)
+    assert c.log()[-2:] == OPENED, c.log()
+
+
+def it_comes_back_after_a_game(c: Console):
+    c.started()
+    for game in (GAME, OTHER):
+        c.close(SHELF)
+        c.play(game)
+        c.stays()
+        c.quit(game)
+        c.opens()
+        time.sleep(1.5)
+
+
+def a_closed_shelf_stays_closed(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.stays(3)
+
+
+def a_game_behind_the_home_screen_is_never_closed(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.stays(3)
+    c.end()
+    c.opens()
+
+
+def nor_when_it_has_no_folder(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.open(GAME)
+    time.sleep(0.5)
+    c.pause()
+    c.stays(3)
+
+
+def nor_one_from_before_it_was_there(c: Console):
+    c.play()
+    c.pause()
+    c.begin()
+    c.stays(3)
+    c.end()
+    c.opens()
+
+
+def nor_one_that_another_app_was_opened_after(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.play(OTHER)
+    time.sleep(0.5)
+    c.quit(OTHER)
+    c.stays(3)
+    c.end()
+    c.opens()
+
+
+def it_does_not_open_over_the_apps_of_the_console(c: Console):
+    c.play(DISC)
+    c.begin()
+    c.stays(3)
+    c.quit(DISC)
+    c.opens()
+    time.sleep(1.5)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.play(DISC)
+    c.stays(3)
+    c.quit(DISC)
+    c.opens()
+
+
+def nor_when_one_of_those_was_paused(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.play(BROWSER)
+    time.sleep(0.5)
+    c.pause(BROWSER)
+    c.stays(3)
+    c.end(BROWSER)
+    c.opens()
+
+
+def nor_over_a_film_that_was_paused_before(c: Console):
+    c.play(DISC)
+    c.pause(DISC)
+    c.begin()
+    c.stays(3)
+    c.end(DISC)
+    c.opens()
+
+
+def it_does_not_open_when_it_cannot_see_what_is_open(c: Console):
+    (c.root / "sandbox").rmdir()
+    c.begin()
+    assert c.process.wait(12) == 1
+    assert len(c.log()) == 1 and "does not say what is open" in c.log()[0]
+
+
+def the_end_of_the_shelf_is_not_the_end_of_an_app(c: Console):
+    c.started()
+    # The console no longer finds it by its name, but still has it in front.
+    (c.root / f"run-{SHELF}").rename(c.root / f"ending-{SHELF}")
+    time.sleep(0.5)
+    (c.root / f"ending-{SHELF}").unlink()
+    c.stays(3)
+
+
+def another_game_that_starts_meanwhile_is_left_alone(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    time.sleep(0.3)
+    # Its folder is there well before the game itself is seen.
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.stays(0.9)
+    c.open(OTHER)
+    c.stays()
+    c.quit(OTHER)
+    c.opens()
+
+
+def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.stays(0.1)
+    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.stays(0.7)
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.stays(0.2)
+    c.open(OTHER)
+    c.stays()
+    c.quit(OTHER)
+    c.opens()
+
+
+def the_folder_of_the_game_goes_first(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.stays(1.5)
+    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.opens()
+
+
+def a_folder_that_stays_only_delays_it(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.stays(1.8)
+    c.opens()
+
+
+def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.set("power", 300)
+    time.sleep(0.3)
+    c.quit()
+    c.stays(1)
+    c.set("power", 500)
+    c.stays(1)
+    # It can be asked, and switched off, all the while.
+    assert c.ask("ask") == "on\n"
+    c.set("power", 1000)
+    for _ in range(8):
+        assert c.ask("ask") == "on\n"
+        c.stays(0.1)
+    c.stays(3)
+    assert c.ask("ask") == "on\n"
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def nor_for_what_ended_in_a_sleep_that_it_did_not_see(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.process.send_signal(signal.SIGSTOP)
+    c.quit()
+    time.sleep(1.5)
+    c.process.send_signal(signal.SIGCONT)
+    c.stays(4)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def a_game_that_outlives_the_sleep_still_counts(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.set("power", 300)
+    time.sleep(0.5)
+    c.set("power", 1000)
+    c.stays(3)
+    c.end()
+    c.opens()
+
+
+def the_first_short_sign_of_a_sleep_is_enough(c: Console):
+    c.started()
+    c.close(SHELF)
+    # Looking once a second would find some of them.
+    for _ in range(3):
+        c.play()
+        time.sleep(0.5)
+        c.quit()
+        time.sleep(0.5)
+        c.set("closing", 0x40000)
+        time.sleep(0.04)
+        c.set("closing", 0x80004)
+        c.stays(3)
+    # What is left of it is there in normal use too.
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def so_is_one_that_comes_just_before_the_start(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.set("resting", 0x200000)
+    c.quit()
+    c.stays(3)
+    assert (c.root / "closing").exists(), "it did not get that far"
+
+
+def a_shelf_that_starts_into_a_sleep_is_not_brought_forward(c: Console):
+    c.started()
+    c.set("slow", 500)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    while len(c.log()) < 3:
+        time.sleep(0.02)
+    c.set("closing", 0x40000)
+    time.sleep(1)
+    c.set("power", 300)
+    c.stays(0.5)
+    c.set("power", 1000)
+    c.stays(3)
+    assert c.log()[2:] == OPENED[:1]
+
+
+def a_sleep_during_the_last_try_is_no_failure(c: Console):
+    c.started()
+    c.set("unmounted", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    while len(c.log()) < 5:
+        time.sleep(0.02)
+    c.set("power", 300)
+    c.stays()
+    assert c.log()[2:] == OPENED[:1] * 3
+
+
+def a_signal_that_is_still_there_after_the_sleep_is_an_old_one(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.set("closing", 0x200000)
+    time.sleep(0.3)
+    c.set("power", 300)
+    time.sleep(0.5)
+    c.set("power", 1000)
+    time.sleep(2.5)
+    c.quit()
+    c.opens()
+
+
+def there_are_never_two(c: Console):
+    c.started()
+    old = c.process
+    c.set("power", 300)
+    time.sleep(0.3)
+    c.set("power", 1000)
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
+    assert old.wait(4) == 0
+    c.stays(1)
+    assert c.ask("off") == "off\n" and c.process.wait(3) == 0
+
+
+def without_its_port_it_makes_way_for_another(c: Console):
+    c.started()
+    with socket.create_server(("127.0.0.1", 0)) as another:
+        c.set("power", 300)
+        time.sleep(0.3)
+        c.set("port", another.getsockname()[1])
+        c.set("power", 1000)
+        assert c.process.wait(3) == 0
+
+
+def nothing_opens_while_the_home_screen_closes(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.set("closing", 0x200000)
+    time.sleep(0.3)
+    c.quit()
+    c.stays(2)
+
+
+def it_ends_when_the_console_goes_off(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.set("power", 100)
+    assert c.process.wait(2) == 0 and c.log() == OPENED
+
+
+def it_ends_where_it_cannot_see_that(c: Console):
+    (c.root / "power").unlink()
+    c.begin()
+    assert c.process.wait(12) == 1
+    assert len(c.log()) == 1 and "does not say when it goes to sleep" in c.log()[0]
+
+
+def a_shelf_that_crashes_twice_is_left_alone(c: Console):
+    c.begin()
+    c.opens()
+    c.close(SHELF)
+    time.sleep(3)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+    c.close(SHELF)
+    time.sleep(3)
+    assert "twice" in c.log()[-1], c.log()
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.stays(3)
+
+
+def a_sleep_soon_after_it_was_opened_is_no_crash(c: Console):
+    c.begin()
+    for _ in range(2):
+        c.opens()
+        time.sleep(0.3)
+        c.set("power", 300)
+        time.sleep(0.3)
+        c.close(SHELF)
+        c.set("power", 1000)
+        c.stays(3.5)
+        c.play()
+        time.sleep(0.5)
+        c.quit()
+    c.opens()
+
+
+def opened_by_hand_it_comes_back_again(c: Console):
+    c.begin()
+    for _ in range(2):
+        c.opens()
+        c.close(SHELF)
+        time.sleep(3)
+        c.play()
+        time.sleep(0.5)
+        c.quit()
+    c.stays(2)
+    c.open(SHELF)
+    time.sleep(1.5)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def a_game_that_is_started_at_once_is_no_crash(c: Console):
+    c.begin()
+    for _ in range(3):
+        c.opens()
+        c.close(SHELF)
+        time.sleep(0.5)
+        c.play()
+        time.sleep(0.5)
+        c.quit()
+    c.opens()
+
+
+def the_shelf_switches_it_on(c: Console):
+    c.open(SHELF)
+    # On a line of its own, whatever the system has written before.
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
+    c.stays(1)
+    assert c.ask("ask") == "on\n"
+    c.close(SHELF)
+    c.play()
+    c.stays()
+    c.quit()
+    c.opens()
+
+
+def switched_off_it_ends_and_stays_off(c: Console):
+    c.started()
+    assert c.ask("off") == "off\n" and c.process.wait(3) == 0
+    c.close(SHELF)
+    # The autoloader sends it again after the next jailbreak.
+    assert c.begin() == "" and c.process.wait(5) == 0 and c.log() == OPENED
+    c.open(SHELF)
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n" and c.ask("ask") == "on\n"
+    assert sorted(p.name for p in (c.root / "own").iterdir()) == ["home.txt"]
+
+
+def it_says_when_off_cannot_be_kept(c: Console):
+    c.started()
+    (c.root / "own").write_text("in the way")
+    assert c.ask("off") == "bye\n" and c.process.wait(3) == 0
+
+
+def only_a_connection_is_listened_to(c: Console):
+    env = {**os.environ, "CONSOLE": str(c.root), "PORT": str(c.port), "MOUNTS": "1"}
+    out, into = os.pipe()
+    os.write(into, b"HOME1 on ABCD12345\n")
+    c.process = subprocess.Popen([c.helper], stdin=out, env=env, cwd=c.root)
+    os.close(out)
+    time.sleep(1)
+    assert c.ask("ask") == "on\n" and not (c.root / "own").exists()
+    os.close(into)
+
+
+def another_title_id_is_kept(c: Console):
+    c.open("ABCD12345")
+    assert c.begin("HOME1 on ABCD12345\n") == "\non\n"
+    c.process.kill()
+    c.process.wait()
+    c.close("ABCD12345")
+    c.begin()
+    end = time.monotonic() + 6
+    while not c.log() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert c.log()[0] == "start ABCD12345"
+
+
+def a_newer_one_takes_over(c: Console):
+    c.started()
+    old, c.process = c.process, None
+    c.begin()
+    assert old.wait(3) == 0 and c.ask("ask") == "on\n"
+    c.stays()
+
+
+def a_caller_that_is_gone_does_not_stop_it(c: Console):
+    c.started()
+    for _ in range(20):
+        s = socket.create_connection(("127.0.0.1", c.port), 3)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
+        s.close()
+    assert c.ask("ask") == "on\n"
+    c.set("power", 100)
+    assert c.process.wait(3) == 0
+
+
+def other_questions_change_nothing(c: Console):
+    c.started()
+    for line in ("on PPSA00000", "x" * 80, "", "OFF"):
+        try:
+            assert c.ask(line) == "", line
+        except ConnectionResetError:
+            pass
+    c.stays(1)
+    assert c.ask("ask") == "on\n" and not (c.root / "own").exists()
+
+
+def main() -> int:
+    flags = ["-include", "stdlib.h", "-DSECOND=100", '-DFOLDER="own"']
+    flags += ["-DPORT=({ int console_port(void); console_port(); })"]
+    flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))']
+    return run.check("home.c", flags, globals(), Console)

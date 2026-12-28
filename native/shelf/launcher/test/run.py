@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs launch.c against a pretend console (console.c): what does it start, and when not?
+"""Runs launch.c and home.c against a pretend console (console.c): what do they start, and when not?
 
-Needs a C compiler. The cases run side by side; the longest takes half a minute.
+Needs a C compiler. The cases of each run side by side; the longest takes three quarters of a minute.
 """
 import os
 import socket
@@ -276,14 +276,14 @@ def only_title_ids_are_taken(c: Console):
         connection.close()
 
 
-def main() -> int:
-    cases = [f for name, f in globals().items() if callable(f) and name[0] == name[0].lower()]
-    cases = [f for f in cases if f.__code__.co_varnames[:1] == ("c",)]
+def check(source: str, flags: list[str], names: dict, console=Console) -> int:
+    cases = [f for name, f in names.items() if callable(f) and name[0] == name[0].lower()]
+    cases = [f for f in cases if hasattr(f, "__code__") and f.__code__.co_varnames[:1] == ("c",)]
     with tempfile.TemporaryDirectory() as folder:
         helper = Path(folder) / "helper"
         subprocess.run(
-            [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror"]
-            + ["-Dopendir=console_opendir", "-c", HERE.parent / "launch.c", "-o", f"{helper}.o"],
+            [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror", *flags]
+            + ["-Dopendir=console_opendir", "-c", HERE.parent / source, "-o", f"{helper}.o"],
             check=True,
         )
         subprocess.run(
@@ -294,7 +294,7 @@ def main() -> int:
 
         def attempt(case) -> str | None:
             try:
-                case(Console(helper, Path(folder) / case.__name__))
+                case(console(helper, Path(folder) / case.__name__))
             except Exception as e:  # noqa: BLE001: every case is reported
                 log = Path(folder) / case.__name__ / "log"
                 return f"{e!r}\n{log.read_text() if log.exists() else '(it did nothing)'}"
@@ -311,4 +311,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import home
+
+    # Both, or the one that is named.
+    both = {"launch": lambda: check("launch.c", [], globals()), "home": home.main}
+    sys.exit(max([both[name]() for name in sys.argv[1:] or both]))
