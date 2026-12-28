@@ -12,11 +12,16 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
   icon: `data://icons/${i}.png`,
 }))
 const nothing = async () => null
+let cases3d = false
+/** The list from last time, and what the console says now. */
+let known = installed
+let answer: typeof installed | null = installed
+const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d: false, artTold: true },
+    settings: { ...defaultSettings, cases3d, artTold: true },
     edits: {},
-    installed,
+    installed: known,
     found: {},
     outdated: [],
     heroes: {},
@@ -24,7 +29,7 @@ const server = {
     logos: {},
     oldLogos: [],
   }),
-  fetchInstalled: async () => installed,
+  fetchInstalled: async () => answer,
   fetchIcons: async () => ({}),
   writeSettings: nothing,
   writeEdits: nothing,
@@ -33,7 +38,7 @@ const server = {
   fetchTrophies: nothing,
   readProfile: nothing,
   fetchProfile: nothing,
-  beginStart: async () => ({ crashed: false }),
+  beginStart,
   endStart: nothing,
 }
 // Look-ups are off, so nothing asks for these.
@@ -51,10 +56,12 @@ const launch = vi.fn()
 const exit = vi.fn()
 const cue = vi.fn()
 const useMusic = vi.fn()
+const toast = vi.fn()
+vi.mock('@/components/ui/toast', async (original) => ({ ...(await original<object>()), toast }))
 vi.mock('@/lib/sounds', () => ({ cue, useMusic, soundsRead: nothing }))
 vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
-  pad: { state: async () => ({ buttons: 0 }), setLightBar: nothing },
+  pad: { state: async () => ({ buttons: 0, connected: true }), setLightBar: nothing },
   app: { exit },
   custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) } },
 }))
@@ -111,6 +118,10 @@ beforeEach(() => {
   exit.mockReset()
   cue.mockReset()
   useMusic.mockReset()
+  toast.mockReset()
+  beginStart.mockClear()
+  cases3d = false
+  known = answer = installed
 })
 afterEach(() => {
   view.unmount()
@@ -165,6 +176,30 @@ it('works as before after a game that did not start', async () => {
   await send('shelf', 'press')
   await wait(1000)
   expect(launch).toHaveBeenCalledTimes(2)
+})
+
+it('starts the 3D shelf, and its guard, with the first game', async () => {
+  cases3d = true
+  known = answer = []
+  await open('Shelf')
+  await wait(4000)
+  expect(beginStart).not.toHaveBeenCalled()
+  answer = installed
+  // It goes no further here: there is no native code to draw them.
+  beginStart.mockResolvedValueOnce({ crashed: true })
+  await wait(2000)
+  expect(beginStart).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['names none, as it may still look for them', [], 0],
+  ['does not answer', null, 1],
+])('tells of the list from last time when the console %s', async (_, says, times) => {
+  answer = says
+  await open('Shelf')
+  await wait(1000)
+  expect(toast).toHaveBeenCalledTimes(times)
+  expect(view.find('play')).not.toBeNull()
 })
 
 it('sounds like the console when the shelf moves, and only then', async () => {

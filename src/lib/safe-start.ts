@@ -31,6 +31,10 @@ export type Unsafe = 'crashed' | 'held'
 /** L2 among the pressed buttons, as the console numbers them. */
 const L2 = 0x0100
 
+/** The controller may be there a little later than the app: how often it is asked, how far apart. */
+const PAD_ASKS = 20
+const PAD_MS = 50
+
 /** On its way there and back it may be waiting behind an artwork look-up of ten seconds. */
 let marker: 'none' | 'written' | 'there' | 'removed' = 'none'
 /** Whether this app is about to be closed. Nothing is started then. */
@@ -39,8 +43,9 @@ let leaving = false
 let decided = false
 /** How many starts have been waiting for long. */
 let overdue = 0
-/** Whether anything was started since the app was opened. */
-let opened = false
+/** Whether L2 was held when the app opened, and whether that has been acted on. */
+let held: Promise<boolean> | undefined
+let heeded = false
 /** What may be started, each once every time the app is opened. */
 const clear = new Set<NativeUse>()
 /** And has done its first work. */
@@ -77,18 +82,23 @@ async function idle(): Promise<void> {
   if (stage.hasGames) await pause(DRAWN_MS - IDLE_MS)
 }
 
+async function isHeld(): Promise<boolean> {
+  for (let ask = 0; ask < PAD_ASKS; ask++) {
+    if (ask > 0) await pause(PAD_MS)
+    const state = await pad.state().catch(() => null)
+    if (!state) return false
+    if (state.buttons & L2) return true
+    // The console says so of its own menus too, and then nothing of the buttons.
+    if (state.connected && !state.intercepted) return false
+  }
+  return false
+}
+
 /**
  * Whether L2 is held while the app opens: the way in when 3D cases or sounds stop the app
  * each time, and the marker is lost with them.
  */
-async function isHeld(): Promise<boolean> {
-  if (opened) return false
-  opened = true
-  return pad.state().then(
-    ({ buttons }) => (buttons & L2) !== 0,
-    () => false,
-  )
-}
+const wasHeld = () => (held ??= isHeld())
 
 function tell(): void {
   for (const listener of [...waiting]) listener()
@@ -180,7 +190,9 @@ async function unmark(): Promise<void> {
 
 /** Leaves the marker, unless there is a reason not to start. */
 async function reasonNotTo(): Promise<Unsafe | null> {
-  if (await isHeld()) return 'held'
+  const first = !heeded
+  heeded = true
+  if (first && (await wasHeld())) return 'held'
   return (await beginStart()).crashed ? 'crashed' : null
 }
 
@@ -257,11 +269,12 @@ async function begin(
  * Only on the console: a preview is closed and reloaded all the time, and cannot
  * take the computer down with it.
  *
- * `use` is `null` when nothing of it is wanted, and `undefined` as long as that is not known.
+ * `use` is `null` when nothing of it is wanted, `undefined` as long as that is not known, and
+ * `false` when it is wanted but has nothing to do yet: that would prove nothing.
  * `allowed`: it may be started now. `late`: that takes long, so show something else meanwhile.
  */
 export function useSafeStart(
-  use: Exclude<NativeUse, 'sound'> | null | undefined,
+  use: Exclude<NativeUse, 'sound'> | false | null | undefined,
   onUnsafe: (why: Unsafe) => void,
 ) {
   return useGuarded(use, onUnsafe, decide)
@@ -276,7 +289,7 @@ export function useSafeSound(
 }
 
 function useGuarded(
-  use: NativeUse | null | undefined,
+  use: NativeUse | false | null | undefined,
   onUnsafe: (why: Unsafe) => void,
   decide: () => void,
 ): { allowed: boolean; late: boolean } {
@@ -286,6 +299,7 @@ function useGuarded(
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, whoever asks
   useEffect(() => {
     if (use === undefined) return
+    if (guarded && use !== null) void wasHeld()
     if (!use || !guarded || isClear(use)) return decide()
     let leave = () => {}
     let isWanted = true

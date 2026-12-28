@@ -4,3 +4,7 @@ allowBuilds:
 # keep pnpm's one-day hold on new releases for these packages too.
 minimumReleaseAgeExclude:
   - '@prosperokit/*'
+# The PS5 may not have the controller ready when the app opens. The toolkit asks once; with
+# this it keeps asking.
+patchedDependencies:
+  '@prosperokit/cli@0.1.0-alpha.3': patches/@prosperokit__cli@0.1.0-alpha.3.patch

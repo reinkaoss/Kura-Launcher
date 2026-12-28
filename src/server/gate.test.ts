@@ -201,4 +201,16 @@ describe('the way around the gate', () => {
     expect(rust.size).toBeGreaterThan(5)
     expect(having(rust, /std::(fs|process)|fs\s*\.\s*(write|remove|rename|mkdir)/)).toEqual([])
   })
+
+  it('is not taken by what native code asks the system itself: for memory and a connection', () => {
+    const asks = [...rust.values()].flatMap((text) => text.match(/libc::\w+(?=\()/g) ?? [])
+    expect([...new Set(asks)].sort()).toEqual([
+      'libc::connect',
+      'libc::mmap',
+      'libc::munmap',
+      'libc::socket',
+    ])
+    expect(having(rust, /use libc|extern crate/)).toEqual([])
+    expect(having(rust, /extern "C"/), 'and who is signed in').toEqual(['native/shelf/src/user.rs'])
+  })
 })

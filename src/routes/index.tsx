@@ -76,6 +76,7 @@ const WEBSRV_MS = 5000
 /** Why a game did not start, by the codes of `native/shelf/src/launcher.rs`. */
 const WHY: Record<string, string> = {
   ENOLAUNCHER: 'Neither a payload loader (port 9021) nor websrv is running.',
+  ENOCONNECT: 'This app got no connection to your payload loader or to websrv.',
   EHELPER: 'The helper for that did not work with your payload loader.',
 }
 
@@ -218,8 +219,10 @@ function ShelfPage() {
   // take the app down the last time it was started, and is still answering.
   const canStart = settingsReady && layoutReady
   const failed = useSyncExternalStore(stage.subscribe, () => stage.failed)
-  // The other views only have it look at pictures, which is guarded just the same.
-  const use = !settings.cases3d || failed ? null : browsing ? 'pictures' : 'shelf'
+  // The other views only have it look at pictures, which is guarded just the same. An empty
+  // shelf would take the guard away before the first game is drawn.
+  const use =
+    !settings.cases3d || failed ? null : !games.length ? false : browsing ? 'pictures' : 'shelf'
   const { allowed, late } = useSafeStart(canStart ? use : undefined, useUnsafe())
   const three = allowed && !browsing
   const plain = canStart && !browsing && !three && (use === null || late)
@@ -301,14 +304,15 @@ function ShelfPage() {
 
   useEffect(() => {
     // With nothing at all to show, the page itself says so.
-    if (platform !== 'ps5' || !from || from === 'console' || listTold || !games.length) return
+    const missing = from === 'saved' || from === 'nowhere'
+    if (platform !== 'ps5' || !missing || listTold || !games.length) return
     listTold = true
     toast({
       title: 'Your installed games could not be read',
       description:
         from === 'saved'
           ? 'These are the games from last time. Is ShadowMountPlus running?'
-          : 'Start ShadowMountPlus 1.7 or newer, then open this app again.',
+          : 'They appear once ShadowMountPlus 1.7 or newer is running.',
       duration: 8000,
     })
   }, [platform, from, games.length])
@@ -563,6 +567,8 @@ function ShelfPage() {
   // What Cross does to the game in focus, and how the button for it says so.
   const [verb, playLabel] = game && isTile(game.system) ? ['Open', 'Open'] : ['Play', 'Play Game']
   const missing = onConsole && game !== undefined && !game.installed
+  /** The console may still say that there are games. */
+  const looking = !ready || (onConsole && asking && games.length === 0)
   /** Nothing to show, because the console did not say what is installed. */
   const unread = onConsole && !game && ready && from === 'nowhere' && games.length === 0
   /** There are games, but the filter leaves none of them. */
@@ -590,7 +596,7 @@ function ShelfPage() {
       { button: 'triangle', label: 'Edit tabs' },
     )
   } else {
-    if (unread && !asking) hints.push({ button: 'cross', label: 'Try again' })
+    if (unread) hints.push({ button: 'cross', label: 'Try again' })
     else if (none) hints.push({ button: 'cross', label: 'Clear filter' })
     tabHints.push({ button: 'triangle', label: 'Edit tabs' })
   }
@@ -769,7 +775,7 @@ function ShelfPage() {
             onMore={() => idle && open('panel')}
           />
         ) : null}
-        {game ? null : !ready || (unread && asking) ? (
+        {game ? null : looking ? (
           <Notice title="Looking for your games…" />
         ) : unread ? (
           <Notice
@@ -806,7 +812,7 @@ function ShelfPage() {
           onKey={onKey}
           onPress={() => {
             if (game && idle) void play(game)
-            else if (unread && !asking) askAgain()
+            else if (unread) askAgain()
             else if (none && idle) narrow({})
           }}
           onBack={(e) => {

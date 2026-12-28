@@ -79,6 +79,8 @@ enum Effects {
 struct Shared {
     mixer: Arc<Mutex<Mixer>>,
     effects: AtomicU8,
+    /// Why the interface sounds could not be read, the last time.
+    why: Mutex<Option<String>>,
     /// Goes up with every order, so that work for an earlier one can be given up.
     orders: AtomicU64,
 }
@@ -143,14 +145,19 @@ pub fn register(reg: &mut ModuleRegistry) {
         "sound",
         "state",
         Arc::new(move |_| {
-            let state = player.get().map_or(Effects::Off, |p| p.shared.state());
+            let player = player.get();
+            let state = player.map_or(Effects::Off, |p| p.shared.state());
             let name = match state {
                 Effects::Off => "off",
                 Effects::Loading => "loading",
                 Effects::Ready => "ready",
                 Effects::Missing => "missing",
             };
-            Ok(Value::obj([("effects", Value::from(name))]))
+            let why = player.and_then(|p| p.shared.why.lock().clone());
+            Ok(Value::obj([
+                ("effects", Value::from(name)),
+                ("why", why.map_or(Value::Null, Value::from)),
+            ]))
         }),
     );
 }
@@ -160,6 +167,7 @@ impl Player {
         let shared = Arc::new(Shared {
             mixer,
             effects: AtomicU8::new(Effects::Off as u8),
+            why: Mutex::new(None),
             orders: AtomicU64::new(0),
         });
         let (orders, inbox) = channel();
@@ -295,7 +303,10 @@ impl Band {
                     return;
                 }
                 if self.effects.is_none() {
-                    self.effects = self.read_effects();
+                    match self.read_effects() {
+                        Ok(effects) => self.effects = Some(effects),
+                        Err(e) => *self.shared.why.lock() = Some(e.to_string()),
+                    }
                 }
                 if self.effects.is_none() {
                     self.shared.set(Effects::Missing);
@@ -416,14 +427,14 @@ impl Band {
         Some(voice)
     }
 
-    fn read_effects(&self) -> Option<Vec<Vec<u8>>> {
+    fn read_effects(&self) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
         let until = Instant::now() + EFFECTS_TIME;
         let go_on = || Instant::now() < until;
-        let mut file = File::open(self.port, SOUNDS, &go_on).ok()?;
-        let mut head = file.read(0..rco::HEADER as u64, &go_on).ok()?;
-        let rest = rco::HEADER as u64..rco::head_len(&head).ok()? as u64;
-        head.extend(file.read(rest, &go_on).ok()?);
-        let places = rco::find(&head, &EFFECTS.map(|(_, name)| name)).ok()?;
+        let mut file = File::open(self.port, SOUNDS, &go_on)?;
+        let mut head = file.read(0..rco::HEADER as u64, &go_on)?;
+        let rest = rco::HEADER as u64..rco::head_len(&head)? as u64;
+        head.extend(file.read(rest, &go_on)?);
+        let places = rco::find(&head, &EFFECTS.map(|(_, name)| name))?;
         // In the order in which they are in the file, which may come in one go.
         let mut places: Vec<(usize, Range<u64>)> = places
             .into_iter()
@@ -436,7 +447,7 @@ impl Band {
         let mut wavs = vec![wav(RATES[0], &[[0; 2]]); EFFECTS.len()];
         let mut found = false;
         for (i, place) in places {
-            let clip = file.read(place, &go_on).ok()?;
+            let clip = file.read(place, &go_on)?;
             if let Ok(sound) = hevag::decode(&clip)
                 && RATES.contains(&sound.rate)
                 && !sound.frames.is_empty()
@@ -445,7 +456,7 @@ impl Band {
                 found = true;
             }
         }
-        found.then_some(wavs)
+        if found { Ok(wavs) } else { Err("none of them is in the file".into()) }
     }
 
     fn read_music(&self, title: &str, go_on: &dyn Fn() -> bool) -> Result<Vec<u8>, Silent> {
@@ -626,6 +637,17 @@ mod tests {
             room.player.play("no such sound");
             assert_eq!(room.voices(), 0);
         }
+    }
+
+    #[test]
+    fn it_can_say_why_there_are_none() {
+        let room = Room {
+            player: Player::open(Arc::default(), 1),
+            ..Room::new(Kind::New)
+        };
+        room.set(true, false);
+        room.until("missing", || room.player.shared.state() == Effects::Missing);
+        assert!(room.player.shared.why.lock().as_deref().is_some_and(|why| !why.is_empty()));
     }
 
     #[test]

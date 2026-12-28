@@ -79,6 +79,7 @@ function open() {
     { bridge },
   )
   closes.push(view.unmount)
+  return client
 }
 const closes: (() => void)[] = []
 const wait = (ms = 10) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -125,6 +126,103 @@ describe('useLibrary', () => {
     await wait()
     expect(titles()).toEqual(['Astro'])
     expect(last.from).toBe('saved')
+  })
+
+  it('asks again while the console does not answer, and stops once it has', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ installed: [] }))
+    server.fetchInstalled.mockImplementation(async () => null)
+    open()
+    await wait()
+    expect([last.from, last.ready, last.asking]).toEqual(['nowhere', true, false])
+    await wait(5000)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(2)
+
+    let answer = (_: Installed[]) => {}
+    server.fetchInstalled.mockImplementation(() => new Promise((done) => (answer = done)))
+    await wait(10_000)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(3)
+    expect(last.asking, 'nobody has to see that').toBe(false)
+    answer([astro, zelda])
+    await wait()
+    expect([last.from, titles()]).toEqual(['console', ['Astro', 'Zelda']])
+    await wait(600_000)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not ask for ever, but always when told to', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ installed: [] }))
+    server.fetchInstalled.mockImplementation(async () => null)
+    open()
+    await wait(3_600_000)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(9)
+
+    let answer = (_: null) => {}
+    server.fetchInstalled.mockImplementation(() => new Promise((done) => (answer = done)))
+    act(() => last.askAgain())
+    await wait()
+    expect([server.fetchInstalled.mock.calls.length, last.asking]).toEqual([10, true])
+    answer(null)
+    await wait()
+    expect([last.from, last.asking]).toEqual(['nowhere', false])
+    await wait(5000)
+    expect(server.fetchInstalled, 'and patiently again').toHaveBeenCalledTimes(11)
+  })
+
+  it('goes on asking when the console names no games, as it may still look for them', async () => {
+    server.readShelf.mockImplementation(async () => shelfWith({ installed: [] }))
+    server.fetchInstalled.mockImplementation(async () => [])
+    open()
+    await wait()
+    expect([last.from, titles()]).toEqual(['none', []])
+    server.fetchInstalled.mockImplementation(async () => [astro])
+    await wait(5000)
+    expect([last.from, titles()]).toEqual(['console', ['Astro']])
+  })
+
+  it('keeps the games from last time while the console names none', async () => {
+    server.fetchInstalled.mockImplementation(async () => [])
+    open()
+    await wait()
+    expect([last.from, titles()]).toEqual(['none', ['Astro']])
+  })
+
+  it('shows an ask that is under way instead of a second one behind it', async () => {
+    server.fetchInstalled.mockImplementation(async () => null)
+    open()
+    await wait()
+    let answer = (_: null) => {}
+    server.fetchInstalled.mockImplementation(() => new Promise((done) => (answer = done)))
+    await wait(5000)
+    expect(last.asking).toBe(false)
+    act(() => last.askAgain())
+    await wait()
+    expect([last.asking, server.fetchInstalled.mock.calls.length]).toEqual([true, 2])
+    answer(null)
+    await wait()
+    expect(last.asking).toBe(false)
+    server.fetchInstalled.mockImplementation(never)
+    await wait(10_000)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(3)
+    expect(last.asking, 'the next is unseen again').toBe(false)
+  })
+
+  it('never asks again beside a look-up, nor while the app is about to close', async () => {
+    let found = (_: string | null) => {}
+    server.readShelf.mockImplementation(async () => shelfWith({ found: {} }))
+    server.fetchScan.mockImplementation(() => new Promise((done) => (found = done)))
+    server.fetchInstalled.mockImplementation(async () => null)
+    const { freeLookUps, holdLookUps } = await import('./look-ups')
+    const client = open()
+    await wait(6000)
+    expect(server.fetchScan).toHaveBeenCalledTimes(1)
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(1)
+    holdLookUps(client)
+    found(null)
+    await wait()
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(1)
+    freeLookUps(client)
+    await wait()
+    expect(server.fetchInstalled).toHaveBeenCalledTimes(2)
   })
 
   it('gets the icons of games without a cover, some at a time and each once', async () => {

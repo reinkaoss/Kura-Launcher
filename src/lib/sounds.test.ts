@@ -212,11 +212,14 @@ describe('soundsRead', () => {
   })
 
   it('does not wait for native code that does not answer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     sound.state.mockRejectedValueOnce(new Error('unknown function'))
     const done = vi.fn()
     void sounds.soundsRead().then(done)
     await vi.advanceTimersByTimeAsync(250)
     expect(done).toHaveBeenCalled()
+    expect(warn.mock.calls[0]?.[1], 'and the log says why').toContain('unknown function')
+    warn.mockRestore()
   })
 })
 

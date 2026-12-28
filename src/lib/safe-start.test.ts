@@ -9,7 +9,8 @@ const server = {
 let drawn = () => {}
 const stage = { fail: vi.fn(), drawn: Promise.resolve(), hasGames: false }
 const L2 = 0x100
-const pad = { state: vi.fn<() => Promise<{ buttons: number }>>() }
+const none = { buttons: 0, connected: true, intercepted: false }
+const pad = { state: vi.fn<() => Promise<typeof none>>() }
 vi.mock('@/server/start', () => server)
 const soundsRead = vi.fn<() => Promise<void>>()
 vi.mock('./stage', () => ({ stage }))
@@ -23,7 +24,7 @@ let starting: boolean
 let close = () => {}
 let hooks: typeof import('./safe-start')
 
-let use: 'shelf' | 'pictures' | null | undefined = 'shelf'
+let use: 'shelf' | 'pictures' | false | null | undefined = 'shelf'
 let sound: boolean | undefined
 let audible: boolean
 let again = () => {}
@@ -56,7 +57,7 @@ describe('useSafeStart', () => {
     soundsRead.mockImplementation(async () => {})
     stage.drawn = Promise.resolve()
     stage.hasGames = false
-    pad.state.mockImplementation(async () => ({ buttons: 0 }))
+    pad.state.mockImplementation(async () => none)
     server.beginStart.mockImplementation(async () => ({ crashed: false }))
     server.endStart.mockImplementation(async () => {})
   })
@@ -109,7 +110,7 @@ describe('useSafeStart', () => {
   })
 
   it('does not start 3D while L2 is held, and only looks at that once', async () => {
-    pad.state.mockImplementation(async () => ({ buttons: L2 | 0x4000 }))
+    pad.state.mockImplementation(async () => ({ ...none, buttons: L2 | 0x4000 }))
     await open()
     await wait()
     expect(crashed).toHaveBeenCalledWith('held')
@@ -121,6 +122,80 @@ describe('useSafeStart', () => {
     act(again)
     await wait()
     expect([allowed, crashed.mock.calls.length]).toEqual([true, 1])
+  })
+
+  it('has the shelf wait for the first game, however late, and guards that', async () => {
+    use = false
+    await open()
+    await wait(25_000)
+    expect(server.beginStart).not.toHaveBeenCalled()
+    expect([allowed, late, starting]).toEqual([false, false, false])
+    await hooks.startMarked()
+    stage.hasGames = true
+    stage.drawn = new Promise((done) => setTimeout(done, 3000))
+    use = 'shelf'
+    act(again)
+    await wait()
+    expect(server.beginStart).toHaveBeenCalledTimes(1)
+    expect(allowed).toBe(true)
+    await wait(4900)
+    expect(server.endStart).not.toHaveBeenCalled()
+    await wait(200)
+    expect(server.endStart).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['held as the app opened, before there was a game', L2, 0, 1],
+    ['not held before there was one', 0, L2, 0],
+  ])('L2 is %s', async (_, before, after, times) => {
+    pad.state.mockImplementation(async () => ({ ...none, buttons: before }))
+    use = false
+    await open()
+    await wait()
+    pad.state.mockImplementation(async () => ({ ...none, buttons: after }))
+    use = 'shelf'
+    act(again)
+    await wait()
+    expect(crashed).toHaveBeenCalledTimes(times)
+  })
+
+  it.each([
+    ['the menus of the console have it', { ...none, intercepted: true }],
+    ['it has not connected', { ...none, connected: false }],
+  ])('looks again when the controller tells nothing, because %s', async (_, nothing) => {
+    const answers = [nothing, nothing]
+    pad.state.mockImplementation(async () => answers.shift() ?? { ...none, buttons: L2 })
+    await open()
+    await wait(100)
+    expect(crashed).toHaveBeenCalledWith('held')
+  })
+
+  it('waits a moment for a controller that is late', async () => {
+    const answers = [
+      { ...none, connected: false },
+      { ...none, connected: false },
+      { ...none, buttons: L2 },
+    ]
+    pad.state.mockImplementation(async () => answers.shift() ?? none)
+    await open()
+    await wait()
+    expect([allowed, crashed.mock.calls.length], 'nothing is started before that').toEqual([
+      false,
+      0,
+    ])
+    await wait(100)
+    expect(crashed).toHaveBeenCalledWith('held')
+    expect(server.beginStart).not.toHaveBeenCalled()
+  })
+
+  it('goes on without a controller after a second', async () => {
+    pad.state.mockImplementation(async () => ({ ...none, connected: false }))
+    await open()
+    await wait(900)
+    expect(allowed).toBe(false)
+    await wait(100)
+    expect(allowed).toBe(true)
+    expect(crashed).not.toHaveBeenCalled()
   })
 
   it('starts as ever when the controller cannot be read', async () => {
@@ -340,7 +415,7 @@ describe('useSafeStart', () => {
   })
 
   it.each(['held', 'crashed'])('starts neither 3D nor sounds: %s', async (why) => {
-    if (why === 'held') pad.state.mockImplementation(async () => ({ buttons: L2 }))
+    if (why === 'held') pad.state.mockImplementation(async () => ({ ...none, buttons: L2 }))
     else server.beginStart.mockImplementationOnce(async () => ({ crashed: true }))
     // As the app does it: everything is switched off.
     crashed.mockImplementationOnce(() => {
