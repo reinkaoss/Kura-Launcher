@@ -21,6 +21,7 @@ import {
   emptyText,
   gamesForTab,
   homeTabs,
+  isCases,
   type Layout,
   moveTab,
   orderedTabs,
@@ -31,12 +32,14 @@ import {
   sortLabels,
   tabNames,
   viewFor,
+  viewLines,
 } from '@/components/shelf/layout'
 import { useLayout } from '@/components/shelf/layout-store'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'
 import { cue } from '@/lib/sounds'
+import { system } from '@/lib/systems'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
@@ -257,7 +260,7 @@ function TabsPage() {
             <Preview games={examples} layout={layout} empty={emptyText(selected).title} />
             <View className="gap-2">
               <Text className="text-xl font-light text-white">{layout} view</Text>
-              <Text className="text-base text-white/80">{descriptions[layout]}</Text>
+              <Text className="text-base text-white/80">{`${viewLines[layout]}.`}</Text>
               <Text className="text-base text-white/80">
                 {selected === 'recent'
                   ? 'The game played last comes first.'
@@ -306,21 +309,15 @@ const sorted = (sort: Sort) =>
     ? 'your rating'
     : sortLabels[sort].charAt(0).toLowerCase() + sortLabels[sort].slice(1)
 
-const descriptions: Record<Layout, string> = {
-  Shelf: 'One row of cases, over the artwork of the selected game.',
-  Gallery: 'Seven large covers in a row, with their titles.',
-  Compact: 'Ten covers in a row, up to 30 games at once.',
-  List: 'The titles below each other, with the cover beside them.',
-}
-
 function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empty: string }) {
-  const shelf = layout === 'Shelf'
+  const shelf = isCases(layout)
+  const spines = layout === 'Bookshelf'
   const list = layout === 'List'
   const { columns, rows } = dimensions[layout]
   const gap = shelf ? 16 : layout === 'Gallery' ? 12 : 10
   // As many as there are on the home screen, over the width of the panel.
   const width = shelf ? 118 : list ? 36 : Math.floor((730 - (columns - 1) * gap) / columns)
-  const count = shelf ? 5 : list ? 5 : columns * rows
+  const count = spines ? 12 : shelf || list ? 5 : columns * rows
   return (
     <View className="h-[400px] justify-center gap-4 overflow-hidden rounded-xl bg-ps-surface px-9">
       {games.length === 0 ? (
@@ -338,6 +335,15 @@ function Preview({ games, layout, empty }: { games: Game[]; layout: Layout; empt
       ) : (
         <View className="flex-row flex-wrap items-end" style={{ gap }}>
           {games.slice(0, count).map((game, i) => {
+            if (spines && i > 0) {
+              return (
+                <View
+                  key={game.id}
+                  className="h-[220px] w-[22px] rounded-sm"
+                  style={{ backgroundColor: system(game.system).case.plastic }}
+                />
+              )
+            }
             const w = shelf && i === 0 ? 192 : width
             const room = { width: w, height: Math.round(w * 1.26) }
             // On a shelf each case takes its own width, so that the gaps between them are alike.

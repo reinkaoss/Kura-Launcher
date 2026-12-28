@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { SYSTEM_IDS, system } from '@/lib/systems'
-import { densities, gridCell, resizeCase, shelfShade, spacings } from './density'
+import { densities, gridCell, resizeCase, spacings } from './density'
 import { dimensions, layoutSchema } from './layout'
 
 it('preserves proportions and keeps enlarged cases clear of the label and footer', () => {
@@ -32,21 +32,8 @@ it('remembers the TV controls and safely reads old preferences', () => {
   expect(layoutSchema.parse({ density: 'bad' })).toMatchObject({
     density: 'Standard',
     spacing: 'Standard',
-    dimming: 'Standard',
+    backdrop: 'Moving light',
   })
-  const custom = { density: 'Small', spacing: 'Wide', dimming: 'Strong' }
+  const custom = { density: 'Small', spacing: 'Wide', backdrop: 'Game picture' }
   expect(layoutSchema.parse(custom)).toMatchObject(custom)
-})
-
-it('keeps the center of wide artwork clear and shades the reading column', () => {
-  for (const dimming of ['Light', 'Standard'] as const) {
-    const {
-      left,
-      backgroundGradient: { stops },
-    } = shelfShade(dimming, false, true, 420)
-    expect(left).toBeGreaterThanOrEqual(920)
-    expect(stops[0]?.color).toBe('#060c1800')
-    expect(stops[1]?.offset).toBeCloseTo((1200 - left) / (1920 - left))
-  }
-  expect(shelfShade('Strong', true, true, 420).left).toBe(420)
 })

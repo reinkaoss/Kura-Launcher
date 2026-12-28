@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { type Game, shelvesOf } from '@/lib/games'
 import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
 import { compareTitles, titleKey, withoutEdition } from '@/lib/titles'
-import { densities, dimmings, spacings } from './density'
+import { backdrops, densities, spacings } from './density'
 
 /** `Default`: by title, with media and apps after the games. */
 export const sorts = ['Default', 'Z–A', 'System', 'Recent', 'Rating'] as const
@@ -16,10 +16,22 @@ export const sortLabels: Record<Sort, string> = {
   Recent: 'Last played',
   Rating: 'My rating',
 }
-export const layouts = ['Shelf', 'Gallery', 'Compact', 'List'] as const
+export const layouts = ['Showcase', 'Bookshelf', 'Gallery', 'Compact', 'List'] as const
 export type Layout = (typeof layouts)[number]
+/** The views with cases that stand on a floor. The others are pages of covers. */
+export type CaseView = 'Showcase' | 'Bookshelf'
+export const isCases = (layout: Layout): layout is CaseView =>
+  layout === 'Showcase' || layout === 'Bookshelf'
+export const viewLines: Record<Layout, string> = {
+  Showcase: 'One big case in the middle',
+  Bookshelf: 'Every game side by side on a shelf',
+  Gallery: 'Large covers in rows',
+  Compact: 'Small covers, many at once',
+  List: 'Titles, with the cover beside them',
+}
 export const dimensions = {
-  Shelf: { columns: 1, rows: 1 },
+  Showcase: { columns: 1, rows: 1 },
+  Bookshelf: { columns: 1, rows: 1 },
   Gallery: { columns: 7, rows: 2 },
   Compact: { columns: 10, rows: 3 },
   List: { columns: 1, rows: 7 },
@@ -33,14 +45,14 @@ export type TabId = z.infer<typeof tab>
 export const statuses = ['Playing', 'Completed', 'Abandoned'] as const
 export const presets = ['Classic', 'Minimal', 'Collector', 'Cinematic'] as const
 export const looks = {
-  Classic: { clock: true, hints: true, stats: true, label: true, description: true, idle: 60 },
-  Minimal: { clock: true, hints: false, stats: false, label: false, description: false, idle: 60 },
-  Collector: { clock: true, hints: true, stats: true, label: true, description: true, idle: 0 },
+  Classic: { clock: true, hints: true, stats: true, logo: false, description: true, idle: 60 },
+  Minimal: { clock: true, hints: false, stats: false, logo: false, description: false, idle: 60 },
+  Collector: { clock: true, hints: true, stats: true, logo: false, description: true, idle: 0 },
   Cinematic: {
     clock: false,
     hints: false,
     stats: false,
-    label: true,
+    logo: false,
     description: false,
     idle: 30,
   },
@@ -50,7 +62,8 @@ const appearance = z.object({
   clock: z.boolean(),
   hints: z.boolean(),
   stats: z.boolean(),
-  label: z.boolean(),
+  /** Newer than the others, so files may be without it. */
+  logo: z.boolean().catch(false),
   description: z.boolean(),
   idle: z.number().int().min(0).max(600),
 })
@@ -81,9 +94,12 @@ const tableOf = <T extends z.ZodType>(entry: T) =>
       ),
     )
 
+/** `Shelf` is what older files call the first of them. */
+const view = z.enum([...layouts, 'Shelf']).transform((v) => (v === 'Shelf' ? 'Showcase' : v))
+
 export const layoutSchema = z.object({
   density: z.enum(densities).catch('Standard'),
-  dimming: z.enum(dimmings).catch('Standard'),
+  backdrop: z.enum(backdrops).catch('Moving light'),
   spacing: z.enum(spacings).catch('Standard'),
   appearance: appearance.catch(classic),
   collections: listOf(
@@ -99,8 +115,9 @@ export const layoutSchema = z.object({
   sorting: tableOf(z.enum([...sorts, 'A–Z'])),
   order: listOf(tab),
   hidden: listOf(tab),
-  views: tableOf(z.enum(layouts)),
-  browseView: z.enum(layouts).optional().catch(undefined),
+  views: tableOf(view),
+  /** For the tabs that have none of their own. */
+  browseView: view.optional().catch(undefined),
 })
 export type Preferences = z.infer<typeof layoutSchema>
 export const defaults = layoutSchema.parse({})
@@ -165,28 +182,30 @@ export function moveTab(ids: TabId[], prefs: Preferences, id: TabId, step: numbe
   }
 }
 
+export const setView = (prefs: Preferences, id: TabId, view: Layout): Preferences => ({
+  ...prefs,
+  views: { ...prefs.views, [id]: view },
+})
+
+/** Also for the tabs that have a view of their own, and for those still to come. */
+export const setEveryView = (prefs: Preferences, view: Layout): Preferences => ({
+  ...prefs,
+  browseView: view,
+  views: {},
+})
+
 export function cycleView(prefs: Preferences, id: TabId) {
   const current = viewFor(prefs, id)
-  const next = layouts[(layouts.indexOf(current) + 1) % layouts.length] ?? 'Shelf'
-  return { ...prefs, views: { ...prefs.views, [id]: next } }
-}
-
-/** The home shortcut carries the view to unconfigured tabs. The tab editor pins a view. */
-export function changeView(prefs: Preferences, id: TabId): Preferences {
-  const next = cycleView(prefs, id)
-  return {
-    ...prefs,
-    browseView: next.views[id],
-    views: prefs.views[id] ? next.views : prefs.views,
-  }
+  const next = layouts[(layouts.indexOf(current) + 1) % layouts.length] ?? 'Showcase'
+  return setView(prefs, id, next)
 }
 
 export function navigate(layout: Layout, index: number, count: number, key: string) {
   const by = key === 'right' ? 1 : key === 'left' ? -1 : 0
   const { columns, rows } = dimensions[layout]
-  // Along the shelf only left and right move: up and down lead to what is around it.
+  // Along the cases only left and right move: up and down lead to what is around them.
   // In a list they turn a page.
-  if (layout === 'Shelf' || (layout === 'List' && by)) {
+  if (isCases(layout) || (layout === 'List' && by)) {
     return Math.max(0, Math.min(count - 1, index + by * rows))
   }
   if (key === 'left' && index % columns) return index - 1
@@ -230,14 +249,12 @@ export function filterGames(games: Game[], filter: Filter, prefs: Preferences, k
   )
 }
 
-/** What is said on the button for it: what differs from the order and the games of every tab. */
+/** What the button for it says: that some of the games are left out counts for more. */
 export function sortSummary(sort: Sort, { system: id, status }: Filter): string {
-  const parts = [
-    sort !== 'Default' && sortLabels[sort],
-    id && system(id).short,
-    status && statusLabel(status),
-  ]
-  return parts.filter(Boolean).join('  ·  ')
+  if (id && status) return 'Filtered'
+  if (id) return system(id).short
+  if (status) return statusLabel(status)
+  return sort === 'Default' ? 'Sort' : sortLabels[sort]
 }
 export const statusLabel = (status: Status | 'None') => (status === 'None' ? 'No status' : status)
 
@@ -323,7 +340,7 @@ export function viewFor(prefs: Preferences, id: TabId): Layout {
   return (
     prefs.views[id] ??
     prefs.browseView ??
-    (prefs.appearance.preset === 'Collector' ? 'Gallery' : 'Shelf')
+    (prefs.appearance.preset === 'Collector' ? 'Gallery' : 'Showcase')
   )
 }
 export function toggleMember(prefs: Preferences, id: TabId, game: string) {

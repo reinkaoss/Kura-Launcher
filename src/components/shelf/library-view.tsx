@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
 import { gridCell, type Spacing } from './density'
 import { Figures } from './figures'
-import { dimensions, type Layout, windowStart } from './layout'
+import { type CaseView, dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
 
 /** The height of a cover's title, and what is above it. */
@@ -53,7 +53,7 @@ export function LibraryView({
   showStats: boolean
   description: boolean
   index: number
-  layout: Exclude<Layout, 'Shelf'>
+  layout: Exclude<Layout, CaseView>
   focused: boolean
   /** What there is to say of the game in focus, such as that it is not installed. */
   note: string
@@ -74,15 +74,14 @@ export function LibraryView({
     ) : null
   return (
     <View className="flex-1 px-[96px] pt-3">
-      {/* At the right: sorting and filtering has the left. */}
-      <View className="h-[88px] flex-row items-center justify-end gap-5">
-        {note ? <Text className="text-base text-white/80">{note}</Text> : null}
-        <SystemBadge id={game.system} />
-        <Text numberOfLines={1} className="max-w-[900px] text-2xl font-light text-white">
+      <View className="h-[88px] flex-row items-center gap-5">
+        <Text numberOfLines={1} className="max-w-[1100px] text-[38px] font-bold text-white">
           {game.title}
         </Text>
-        <Text className="ml-3 text-base text-white/80">
-          {index + 1} / {games.length}
+        <SystemBadge id={game.system} />
+        {note ? <Text className="text-[26px] font-medium text-white/80">{note}</Text> : null}
+        <Text className="flex-1 text-right text-[26px] font-medium text-white/80">
+          {index + 1} of {games.length}
         </Text>
       </View>
       {layout === 'List' ? (

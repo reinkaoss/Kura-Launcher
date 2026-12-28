@@ -3,45 +3,57 @@ import { UiIcon } from '@prosperokit/ui/primitives'
 import { colors } from '@prosperokit/ui/theme'
 import {
   Bell,
+  Clapperboard,
   GalleryHorizontalEnd,
   Gamepad2,
   House,
   type IconNode,
   Power,
+  Settings,
+  SquarePen,
   Wifi,
   WifiOff,
 } from 'lucide'
 import { type RefObject, useRef } from 'react'
 import { useProfile } from '@/lib/use-profile'
-import { cn } from '@/lib/utils'
 import { Avatar } from './avatar'
-import { Key } from './controls'
+import { fade } from './game-info'
 
-/** From left to right, in the order the console has them. */
-export type DockId = 'home' | 'recent' | 'messages' | 'online' | 'controller' | 'profile' | 'power'
+export const lens: IconNode = [
+  ['circle', { cx: '10', cy: '10', r: '7.25' }],
+  ['path', { d: 'M15.2 15.2 21.5 21.5' }],
+]
 
-export interface DockItem {
-  id: DockId
-  /** Shown above it while it has the focus. */
-  label: string
-  /** For what is switched on or off elsewhere. */
-  off?: boolean
-  onPress: () => void
-}
-
-const ICONS: Record<Exclude<DockId, 'profile'>, IconNode> = {
+const ICONS = {
   home: House,
   recent: GalleryHorizontalEnd,
+  search: lens,
   messages: Bell,
+  cinema: Clapperboard,
+  tabs: SquarePen,
   online: Wifi,
   controller: Gamepad2,
+  settings: Settings,
   power: Power,
 }
 
+export type DockId = keyof typeof ICONS | 'profile'
+
+export interface DockItem {
+  id: DockId
+  /** Shown below it while it has the focus. */
+  label: string
+  /** For what is switched on or off elsewhere. */
+  off?: boolean
+  /** Something new is behind it. */
+  dot?: boolean
+  onPress: () => void
+}
+
 /**
- * The row of round buttons at the bottom, where the console draws its Control Centre over any
- * app when the PS button is pressed. An app cannot open that one or put anything in it, so this
- * has only what can be done here.
+ * The menu: a row of round buttons at the bottom, where the console draws its Control Centre
+ * over any app when the PS button is pressed. An app cannot open that one or put anything in
+ * it, so this has only what can be done here.
  */
 export function Dock({
   items,
@@ -49,7 +61,7 @@ export function Dock({
   messages,
   up,
   shown,
-  hint,
+  reduced,
   onFocus,
 }: {
   items: DockItem[]
@@ -58,18 +70,17 @@ export function Dock({
   /** Where Up leads from here. Down leads nowhere, for whoever holds it on the way here. */
   up: RefObject<NativeHandle | null>
   shown: boolean
-  /** Says which button leads here. */
-  hint: boolean
+  reduced: boolean
   onFocus: () => void
 }) {
   const profile = useProfile()
   const last = useRef<NativeHandle | null>(null)
   return (
-    <View testID="dock" className={cn('flex-row items-center gap-2', !shown && 'opacity-0')}>
-      <View className={cn('absolute left-[-60px]', !hint && 'opacity-0')}>
-        <Key button="circle" />
-      </View>
-      {items.map(({ id, label, off, onPress }, i) => {
+    <View
+      testID="dock"
+      className={`absolute left-0 right-0 top-[958px] flex-row items-center justify-center gap-4 ${fade(shown, reduced)}`}
+    >
+      {items.map(({ id, label, off, dot, onPress }, i) => {
         const own = i === 0 ? first : i === items.length - 1 ? last : undefined
         return (
           <Pressable
@@ -81,12 +92,12 @@ export function Dock({
             nextFocusRight={i === items.length - 1 ? last : undefined}
             onFocus={onFocus}
             onPress={onPress}
-            className="h-[52px] w-[52px] items-center justify-center rounded-full transition-all duration-150 focus:bg-ps-selection focus:ring-[3px] focus:ring-ps-accent-strong focus:ring-offset-4"
+            className="h-[60px] w-[60px] items-center justify-center rounded-full bg-white/10 transition-all duration-150 focus:scale-[1.12] focus:bg-ps-selection"
           >
             {({ focused }) => (
               <>
                 {id === 'profile' ? (
-                  <Avatar profile={profile} size={36} />
+                  <Avatar profile={profile} size={42} />
                 ) : (
                   <UiIcon
                     icon={off && id === 'online' ? WifiOff : ICONS[id]}
@@ -94,14 +105,14 @@ export function Dock({
                     color={focused ? colors.onSelection : off ? '#ffffff80' : colors.text}
                   />
                 )}
+                {dot ? (
+                  <View className="absolute right-[2px] top-[2px] h-[14px] w-[14px] rounded-full bg-[#ff5a52]" />
+                ) : null}
                 {focused ? (
-                  <View className="absolute bottom-[68px] left-[-174px] w-[400px] items-center">
-                    {/* Dark, to be read on the case behind it. */}
-                    <View className="rounded-lg bg-black/75 px-4 py-2">
-                      <Text numberOfLines={1} className="text-base text-white">
-                        {label}
-                      </Text>
-                    </View>
+                  <View className="absolute left-[-170px] top-[68px] w-[400px] items-center">
+                    <Text numberOfLines={1} className="text-[24px] font-semibold text-white">
+                      {label}
+                    </Text>
                   </View>
                 ) : null}
               </>

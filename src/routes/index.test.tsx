@@ -71,8 +71,9 @@ vi.mock('@tanstack/react-router', async (original) => ({
   useRouter: () => ({ navigate: nothing }),
 }))
 let preferences = layoutSchema.parse({})
+const save = vi.fn((_: typeof preferences) => true)
 vi.mock('@/components/shelf/layout-store', () => ({
-  useLayout: () => ({ preferences, save: () => true, ready: true }),
+  useLayout: () => ({ preferences, save, ready: true }),
 }))
 
 let view: ReturnType<typeof renderNative>
@@ -93,7 +94,7 @@ const pad = async (button: string) => {
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
 
-async function open(layout: 'Shelf' | 'Gallery') {
+async function open(layout: 'Showcase' | 'Bookshelf' | 'Gallery') {
   preferences = layoutSchema.parse({ views: { all: layout } })
   const { Route } = await import('./index')
   const Page = Route.options.component as FunctionComponent
@@ -119,6 +120,7 @@ beforeEach(() => {
   cue.mockReset()
   useMusic.mockReset()
   toast.mockReset()
+  save.mockClear()
   beginStart.mockClear()
   cases3d = false
   known = answer = installed
@@ -152,18 +154,50 @@ it('goes to the bottom row with a quick second press', async () => {
   expect(wentTo('dock-home')).toBe(true)
 })
 
-it('shows that Up leads to the buttons, until it has', async () => {
-  await open('Shelf')
-  expect(at('way-up').children).toHaveLength(1)
-  await send('play', 'focus')
-  expect(at('way-up').children).toHaveLength(0)
-  await send('more', 'focus')
-  await send('more', 'press')
-  expect(view.find('game-panel')).not.toBeNull()
+it('shows each view while it is in focus in the panel, and keeps only what is chosen', async () => {
+  await open('Showcase')
+  const says = () => at('top-bar').text
+  await pad('square')
+  expect(view.find('view-panel')).not.toBeNull()
+  await send('view-Bookshelf', 'focus')
+  expect(says()).toContain('Bookshelf')
+  expect(at('view-every').text).toContain('Bookshelf')
+  await send('view-Gallery', 'focus')
+  expect(view.find('flat-shelf')).toBeNull()
+  await send('view-panel', 'back')
+  expect(view.find('view-panel')).toBeNull()
+  expect(says(), 'as it was').toContain('Showcase')
+  expect(save).not.toHaveBeenCalled()
+
+  await pad('square')
+  await send('view-Bookshelf', 'focus')
+  await send('view-Bookshelf', 'press')
+  expect(save.mock.lastCall?.[0].views).toEqual({ all: 'Bookshelf' })
+  await pad('square')
+  await send('view-List', 'focus')
+  await send('view-every', 'press')
+  expect(save.mock.lastCall?.[0]).toMatchObject({ views: {}, browseView: 'List' })
+})
+
+it('hides what is said about a game until its case is there', async () => {
+  cases3d = true
+  await open('Bookshelf')
+  expect(at('title').text).toBe('Game 10')
+  expect(at('facts').text).toContain('PS5')
+})
+
+it('opens the messages from the menu, and goes back to it', async () => {
+  await open('Showcase')
+  await send('dock-home', 'focus')
+  await send('dock-messages', 'press')
+  expect(view.find('messages')).not.toBeNull()
+  await send('messages', 'back')
+  expect(view.find('messages')).toBeNull()
+  expect(at('title').text).toBe('Game 10')
 })
 
 it('works as before after a game that did not start', async () => {
-  await open('Shelf')
+  await open('Showcase')
   launch.mockRejectedValueOnce(new Error('no'))
   await send('shelf', 'press')
   await wait(50)
@@ -181,7 +215,7 @@ it('works as before after a game that did not start', async () => {
 it('starts the 3D shelf, and its guard, with the first game', async () => {
   cases3d = true
   known = answer = []
-  await open('Shelf')
+  await open('Showcase')
   await wait(4000)
   expect(beginStart).not.toHaveBeenCalled()
   answer = installed
@@ -196,14 +230,14 @@ it.each([
   ['does not answer', null, 1],
 ])('tells of the list from last time when the console %s', async (_, says, times) => {
   answer = says
-  await open('Shelf')
+  await open('Showcase')
   await wait(1000)
   expect(toast).toHaveBeenCalledTimes(times)
   expect(view.find('play')).not.toBeNull()
 })
 
 it('sounds like the console when the shelf moves, and only then', async () => {
-  await open('Shelf')
+  await open('Showcase')
   const heard = async () => {
     await wait(400)
     return cue.mock.calls.splice(0).flat()
@@ -229,7 +263,7 @@ it('sounds like the console when the shelf moves, and only then', async () => {
 })
 
 it('has the music of the game in focus, until it is being started', async () => {
-  await open('Shelf')
+  await open('Showcase')
   const music = () => useMusic.mock.lastCall?.[0]
   const first = music()
   expect(first).toMatch(/^PPSA000/)

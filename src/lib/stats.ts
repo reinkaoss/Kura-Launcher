@@ -36,6 +36,13 @@ export function playTime(seconds: number): string {
   return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
 }
 
+/** `86 h played`, `45 min played`; nothing for a game that was only looked at. */
+export function played(seconds: number): string | undefined {
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return undefined
+  return minutes < 60 ? `${minutes} min played` : `${Math.floor(minutes / 60)} h played`
+}
+
 /** `Today`, `Yesterday`, `3 days ago`, and from a week on the date. By the clock on the wall. */
 export function lastPlayed(ms: number, now: number): string {
   const then = new Date(ms)

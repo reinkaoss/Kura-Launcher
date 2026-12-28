@@ -9,20 +9,19 @@ import {
   usePadButton,
   View,
 } from '@prosperokit/react'
-import type { HintItem } from '@prosperokit/ui/primitives'
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Controls } from '@/components/shelf/controls'
-import { caseScale, resizeCase, shelfShade } from '@/components/shelf/density'
+import { resizeCase } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { Dock, type DockItem } from '@/components/shelf/dock'
-import { FlatShelf, flatPlaces } from '@/components/shelf/flat-shelf'
-import { type Area, GameInfo } from '@/components/shelf/game-info'
+import { FlatShelf } from '@/components/shelf/flat-shelf'
+import { Actions, type Area, fade, GameInfo } from '@/components/shelf/game-info'
 import { GamePanel } from '@/components/shelf/game-panel'
 import {
   filters,
   lastPlace,
+  seen,
   setLastPlace,
   spots,
   useHistory,
@@ -30,17 +29,21 @@ import {
 } from '@/components/shelf/home'
 import { Idle, useInactivity } from '@/components/shelf/idle'
 import {
-  changeView,
   dimensions,
   emptyText,
   type Filter,
   filterGames,
   gamesForTab,
   homeTabs,
+  isCases,
   isFiltered,
+  type Layout,
   navigate,
   orderedTabs,
+  setEveryView,
+  setView,
   sortFor,
+  sortSummary,
   type TabId,
   tabNames,
   viewFor,
@@ -51,11 +54,11 @@ import { Messages } from '@/components/shelf/messages'
 import { Notice } from '@/components/shelf/notice'
 import { useUnsafe } from '@/components/shelf/safety'
 import { opensAt } from '@/components/shelf/settings-row'
-import { SortButton, SortMenu } from '@/components/shelf/sort-menu'
+import { SortMenu } from '@/components/shelf/sort-menu'
 import { StageView } from '@/components/shelf/stage-view'
-import { SystemBadge } from '@/components/shelf/system-badge'
 import { shelfName, TopBar } from '@/components/shelf/top-bar'
-import { dismissToast, toast, useToastsBesidePanel } from '@/components/ui/toast'
+import { ViewPanel } from '@/components/shelf/view-panel'
+import { dismissToast, toast, useMessages, useToastsBesidePanel } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
 import { leave, readyToLeave, stay } from '@/lib/leave'
 import { useHeroes, useLogos, useOnline, useScenes, useSettings } from '@/lib/library'
@@ -63,7 +66,6 @@ import { useSafeStart } from '@/lib/safe-start'
 import { cue, useMusic } from '@/lib/sounds'
 import { stage, toShelf } from '@/lib/stage'
 import { isTile, type SystemId } from '@/lib/systems'
-import { textWidth } from '@/lib/titles'
 
 export const Route = createFileRoute('/')({ component: ShelfPage })
 
@@ -80,9 +82,10 @@ const WHY: Record<string, string> = {
   EHELPER: 'The helper for that did not work with your payload loader.',
 }
 
-/** `panel`: the case in focus is held beside the Options panel. */
+/** `panel`: the Options of the game in focus are open. */
 type Mode =
   | 'sort'
+  | 'view'
   | 'messages'
   | 'details'
   | 'ambient'
@@ -91,14 +94,17 @@ type Mode =
   | 'launching'
   | 'closing'
 
+/** The cases stand beside these. */
+const PANELS: Mode[] = ['panel', 'sort', 'messages', 'view']
+
 /** Said in place of what Cross does, while nothing else may be done. */
 const BUSY: Partial<Record<Mode, string>> = { launching: 'Starting…', closing: 'Closing…' }
 
 /** How many games fit on the screen: their pictures are looked for before they are in focus. */
 const AHEAD = 7
 
-/** What the title above the case in focus takes besides its letters. */
-const LABEL = 200
+/** The next case is where it belongs after this time, and what is said about it can be read. */
+const ARRIVAL_MS = 240
 
 /** Held this many steps, the d-pad moves this many games at a time. */
 const HELD = 8
@@ -110,39 +116,17 @@ const REPEAT_MS = 500
 let failureTold = false
 let listTold = false
 
-// Let the cases glide, then finish the native blend before revealing both titles.
-// The renderer exposes a motion switch, but no backdrop-ready event.
-function useShelfTransition(id: string | undefined, reduced: boolean) {
-  const [shown, setShown] = useState<string>()
+/** False from the moment that `what` changes until its case has arrived. */
+function useArrived(what: string | undefined, reduced: boolean) {
+  const [here, setHere] = useState<string>()
   useEffect(() => {
-    if (!id) {
-      setShown(undefined)
-      return
-    }
-    if (reduced) {
-      setShown(id)
-      return
-    }
-    // A quick A → B → A must still wait for A's picture again.
-    setShown(undefined)
-    let reveal: ReturnType<typeof setTimeout> | undefined
-    let settling = false
-    const settle = setTimeout(() => {
-      settling = true
-      stage.do('motion', { reduced: true })
-      reveal = setTimeout(() => {
-        settling = false
-        stage.do('motion', { reduced: false })
-        setShown(id)
-      }, 34)
-    }, 120)
-    return () => {
-      clearTimeout(settle)
-      clearTimeout(reveal)
-      if (settling) stage.do('motion', { reduced: false })
-    }
-  }, [id, reduced])
-  return !!id && !reduced && shown !== id
+    // Going back at once to the one before is a way to go as well.
+    setHere(undefined)
+    if (reduced || !what) return
+    const timer = setTimeout(() => setHere(what), ARRIVAL_MS)
+    return () => clearTimeout(timer)
+  }, [what, reduced])
+  return reduced || here === what
 }
 
 function ShelfPage() {
@@ -154,13 +138,14 @@ function ShelfPage() {
     useLocalLibrary()
   const [place, setPlace] = useState(lastPlace)
   const [mode, setMode] = useState<Mode>('shelf')
-  useToastsBesidePanel(['panel', 'sort', 'messages'].includes(mode))
+  const aside = PANELS.includes(mode)
+  useToastsBesidePanel(aside)
+  /** The view that is looked at in the panel for it, before it is chosen. */
+  const [trying, setTrying] = useState<Layout>()
   const [asSystem, setAsSystem] = useState<SystemId | null>(null)
   const [started, setStarted] = useState(false)
   const [area, setArea] = useState<Area>('cases')
   const shelfRef = useRef<NativeHandle | null>(null)
-  const sortRef = useRef<NativeHandle | null>(null)
-  const firstButton = useRef<NativeHandle | null>(null)
   const dockRef = useRef<NativeHandle | null>(null)
   const bellRef = useRef<NativeHandle | null>(null)
 
@@ -175,8 +160,9 @@ function ShelfPage() {
   )
   const wanted = place ?? (settings.place as typeof place)
   const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
-  const layout = viewFor(preferences, shelf)
-  const browsing = layout !== 'Shelf'
+  const layout = trying ?? viewFor(preferences, shelf)
+  const browsing = !isCases(layout)
+  const view = isCases(layout) ? layout : 'Showcase'
   const onTab = useMemo(
     () => gamesForTab(games, shelf, preferences, history),
     [games, shelf, preferences, history],
@@ -250,29 +236,12 @@ function ShelfPage() {
       asSystem && tried ? onShelf.map((g) => (g.id === tried ? preview(g, asSystem) : g)) : onShelf,
     [onShelf, asSystem, tried, preview],
   )
-  // Mirror the projection for the label and shading. The flat fallback uses original sizes.
   const density = three ? preferences.density : 'Standard'
-
-  const places = browsing ? [] : flatPlaces(shown, index)
-  const busyColumn = places.some((p) => p.left + p.width > 1140)
-  const selected = places[0]
-  const selectedCase =
-    selected && game
-      ? {
-          ...selected,
-          width: Math.round(selected.width * caseScale(selected.height / selected.scale, density)),
-        }
-      : undefined
-  // Those that the title above the one in focus stands over: its logo, its name, its edges.
-  const reach = LABEL + (game ? Math.min(840, textWidth(game.title, 28)) : 0)
-  const under = places.filter((p) => p.focus || p.left < (selectedCase?.left ?? 0) + reach)
   const cases = useMemo(
     () =>
       shown.map((g) => {
         const item = toShelf(g, logos)
-        // Keep the original title metadata for Details, but skip the renderer's
-        // wide blur on the shelf. The reading column supplies contrast instead.
-        return { ...item, titled: false, case: resizeCase(item.case, density) }
+        return { ...item, case: resizeCase(item.case, density) }
       }),
     [shown, logos, density],
   )
@@ -291,11 +260,22 @@ function ShelfPage() {
   useEffect(() => {
     if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
   }, [drawing, settings.reducedMotion])
-  const changing = useShelfTransition(drawing ? game?.id : undefined, settings.reducedMotion)
-  // Before the games: a new list keeps a case held only if one still is.
+  const arrived = useArrived(game && `${layout} ${game.id}`, settings.reducedMotion || !drawing)
+  const pictures = preferences.backdrop === 'Game picture'
+  // Nothing flows where it cannot be seen, and nothing at all once the page is left.
+  const flow = preferences.backdrop === 'Moving light' && mode !== 'details' && mode !== 'ambient'
   useEffect(() => {
-    if (drawing) stage.do('lift', { on: mode === 'panel' })
-  }, [drawing, mode])
+    if (!drawing) return
+    stage.do('behind', { pictures, flow })
+    return () => stage.do('behind', { pictures, flow: false })
+  }, [drawing, pictures, flow])
+  // Before the games: an empty shelf takes the view on at once.
+  useEffect(() => {
+    if (drawing) stage.do('view', { name: view })
+  }, [drawing, view])
+  useEffect(() => {
+    if (drawing) stage.do('aside', { on: aside })
+  }, [drawing, aside])
   useEffect(() => {
     if (drawing && ready) stage.do('show', { games: cases, focus: at.current })
   }, [drawing, ready, cases])
@@ -512,11 +492,9 @@ function ShelfPage() {
   usePadButton('l1', () => idle && switchShelf(-1))
   usePadButton('r1', () => idle && switchShelf(1))
   usePadButton('square', () => {
-    if (idle) {
-      cue('enter')
-      save(changeView(preferences, shelf))
-      shelfRef.current?.focus()
-    }
+    if (!idle) return
+    cue('menu')
+    setMode('view')
   })
   usePadButton('triangle', () => {
     if (!idle) return
@@ -565,8 +543,8 @@ function ShelfPage() {
       cue('edge')
   }
 
-  // What Cross does to the game in focus, and how the button for it says so.
-  const [verb, playLabel] = game && isTile(game.system) ? ['Open', 'Open'] : ['Play', 'Play Game']
+  // What Cross does to the game in focus.
+  const verb = game && isTile(game.system) ? 'Open' : 'Play'
   const missing = onConsole && game !== undefined && !game.installed
   /** The console may still say that there are games. */
   const looking = !ready || (onConsole && asking && games.length === 0)
@@ -574,61 +552,48 @@ function ShelfPage() {
   const unread = onConsole && !game && ready && from === 'nowhere' && games.length === 0
   /** There are games, but the filter leaves none of them. */
   const none = !game && onTab.length > 0
-  // What the buttons do from where the focus is, the most used first.
-  const hints: HintItem[] = []
-  /** And those that are about the tab. */
-  const tabHints: HintItem[] = []
-  if (area !== 'cases') {
-    hints.push(
-      {
-        button: 'cross',
-        label: area === 'more' ? 'Options' : area === 'play' ? verb : 'Select',
-      },
-      { button: 'circle', label: 'Back' },
-    )
-  } else if (game) {
-    if (missing) hints.push({ button: 'cross', label: 'Details' })
-    else if (canPlay(game)) hints.push({ button: 'cross', label: verb })
-    hints.push({ button: 'options', label: 'Options' })
-    if (!missing) hints.push({ button: browsing ? 'l2' : 'down', label: 'Details' })
-    tabHints.push(
-      { button: 'r2', label: 'Cinema' },
-      { button: 'square', label: 'View' },
-      { button: 'triangle', label: 'Edit tabs' },
-    )
-  } else {
-    if (unread) hints.push({ button: 'cross', label: 'Try again' })
-    else if (none) hints.push({ button: 'cross', label: 'Clear filter' })
-    tabHints.push({ button: 'triangle', label: 'Edit tabs' })
+  const notes = game
+    ? [preferences.progress[game.id], game.hidden && 'Hidden'].filter((n) => typeof n === 'string')
+    : []
+
+  const leaveView = (next?: typeof preferences) => {
+    if (next) save(next)
+    setTrying(undefined)
+    setMode('shelf')
   }
 
+  const messages = useMessages()
+  const news = messages.some((m) => m.at.getTime() > seen.at)
+  const openMessages = () => {
+    seen.at = Date.now()
+    setMode('messages')
+  }
+  const goHome = (next: TabId) => {
+    openTab(next, true)
+    shelfRef.current?.focus()
+  }
   const settingsAt = (row: string) => {
     opensAt.row = row
     void router.navigate({ to: '/settings' })
   }
   const light = settings.cases3d && settings.lightBar
   const dock: DockItem[] = [
-    {
-      id: 'home',
-      label: 'Home',
-      onPress: () => {
-        openTab('all', true)
-        shelfRef.current?.focus()
-      },
-    },
+    { id: 'home', label: 'Home', onPress: () => goHome('all') },
     ...(shelves.includes('recent')
       ? [
           {
             id: 'recent' as const,
             label: shelfName('recent', settings.tabNames),
-            onPress: () => {
-              openTab('recent', true)
-              shelfRef.current?.focus()
-            },
+            onPress: () => goHome('recent'),
           },
         ]
       : []),
-    { id: 'messages', label: 'Messages', onPress: () => setMode('messages') },
+    { id: 'search', label: 'Search', onPress: () => void router.navigate({ to: '/search' }) },
+    { id: 'messages', label: 'Messages', dot: news, onPress: openMessages },
+    ...(game
+      ? [{ id: 'cinema' as const, label: 'Cinema', onPress: () => setMode('ambient') }]
+      : []),
+    { id: 'tabs', label: 'Edit tabs', onPress: () => void router.navigate({ to: '/tabs' }) },
     {
       id: 'online',
       label: `Online artwork: ${online ? 'on' : 'off'}`,
@@ -641,20 +606,19 @@ function ShelfPage() {
       off: !light,
       onPress: () => settingsAt(settings.cases3d ? 'lightBar' : 'cases3d'),
     },
+    {
+      id: 'settings',
+      label: 'Settings',
+      onPress: () => void router.navigate({ to: '/settings' }),
+    },
     { id: 'profile', label: 'Profile', onPress: () => void router.navigate({ to: '/profile' }) },
     { id: 'power', label: 'Close this app', onPress: () => void close() },
   ]
-  // From the cases to the buttons beside them, and from the first row to the one above it.
-  const above = !browsing
-    ? game && firstButton
-    : index >= dimensions[layout].columns
-      ? shelfRef
-      : sortable
-        ? sortRef
-        : undefined
   // The other views have no case to hold up beside the panel, so one is drawn for them.
   const beside = browsing && mode === 'panel'
   const samples = !onConsole && game && !isTile(game.system) && (look.stats || shelf === 'recent')
+  const { reducedMotion: reduced } = settings
+  const covered = mode === 'ambient' || mode === 'details'
   return (
     <View
       className="flex-1"
@@ -670,111 +634,22 @@ function ShelfPage() {
       {three ? (
         <StageView onReady={() => setStarted(true)} />
       ) : plain || beside ? (
-        <FlatShelf games={shown} index={index} lifted={mode === 'panel'} />
+        <FlatShelf games={shown} index={index} view={view} aside={aside} pictures={pictures} />
       ) : null}
-      {!browsing && (idle || BUSY[mode]) ? (
-        <>
-          <View
-            testID="info-shade"
-            className="absolute bottom-0 right-0 top-0"
-            style={shelfShade(
-              preferences.dimming,
-              busyColumn,
-              Boolean(game?.titled),
-              selectedCase ? selectedCase.left + selectedCase.width : 0,
-            )}
-          />
-          <View
-            className="absolute left-0 right-0 top-0 h-[244px]"
-            style={{
-              backgroundGradient: {
-                angle: 180,
-                stops: [
-                  { offset: 0, color: '#050a16ed' },
-                  { offset: 0.42, color: '#050a16ba' },
-                  { offset: 1, color: '#050a1600' },
-                ],
-              },
-            }}
-          />
-          <View
-            className="absolute bottom-0 left-0 right-0 h-[168px]"
-            style={{
-              backgroundGradient: {
-                angle: 180,
-                stops: [
-                  { offset: 0, color: '#050a1600' },
-                  { offset: 0.48, color: '#050a16df' },
-                  { offset: 1, color: '#050a16fa' },
-                ],
-              },
-            }}
-          />
-        </>
-      ) : null}
-      {!changing && look.label && selectedCase && game && mode !== 'panel' ? (
-        <View
-          testID="case-label"
-          className="absolute w-[1060px] items-start justify-end"
-          style={{
-            left: selectedCase.left,
-            top: 120,
-            // Clear of a taller case next to it, if it reaches that far.
-            height:
-              Math.min(
-                ...under.map(
-                  (place) =>
-                    place.top + place.height * (1 - caseScale(place.height / place.scale, density)),
-                ),
-              ) -
-              120 -
-              28,
-          }}
-        >
-          {/* Dark, to be read on any picture. */}
-          <View className="max-w-[1060px] flex-row items-center gap-4 rounded-lg bg-black/75 p-2 pr-6">
-            <SystemBadge id={game.system} />
-            <Text numberOfLines={1} className="max-w-[840px] text-lg font-normal text-white">
-              {game.title}
-            </Text>
-          </View>
-        </View>
-      ) : null}
-      <View
-        className={settings.reducedMotion ? undefined : 'transition-all duration-150'}
-        // Not behind a panel, which would cut it in half. The artwork has a clock of its own.
-        style={{ opacity: ['ambient', 'panel', 'sort', 'messages'].includes(mode) ? 0 : 1 }}
-      >
+      {/* A panel stands on its right half, and is dark enough to hide it. */}
+      <View className={fade(!covered, reduced)}>
         <TopBar
           clock={look.clock}
+          hints={look.hints}
           shelves={layoutReady ? shelves : []}
           current={shelf}
           names={tabNames(settings.tabNames, preferences)}
-          onFocus={() => setArea('bar')}
-          onSearch={() => idle && void router.navigate({ to: '/search' })}
-          onProfile={() => idle && void router.navigate({ to: '/profile' })}
-          onSettings={() => idle && void router.navigate({ to: '/settings' })}
+          view={layout}
+          unread={news}
+          sort={sortable ? sortSummary(order ?? 'Default', filter) : undefined}
         />
       </View>
       <View className="flex-1">
-        {!browsing && layoutReady && game && !['panel', 'sort', 'messages'].includes(mode) ? (
-          <GameInfo
-            changing={changing}
-            showStats={look.stats}
-            description={look.description}
-            game={game}
-            details={game.hidden ? 'Hidden' : ''}
-            play={BUSY[mode] ?? (canPlay(game) ? playLabel : undefined)}
-            missing={missing}
-            area={area}
-            hint={look.hints && idle && area === 'cases'}
-            first={firstButton}
-            left={sortable ? sortRef : shelfRef}
-            onArea={setArea}
-            onPlay={() => void play(game)}
-            onMore={() => idle && open('panel')}
-          />
-        ) : null}
         {game ? null : looking ? (
           <Notice title="Looking for your games…" />
         ) : unread ? (
@@ -798,16 +673,12 @@ function ShelfPage() {
         <Pressable
           ref={shelfRef}
           testID="shelf"
-          nextFocusUp={above}
+          nextFocusUp={shelfRef}
           nextFocusDown={game ? shelfRef : dockRef}
           nextFocusLeft={shelfRef}
           nextFocusRight={shelfRef}
           autoFocus
-          className={
-            browsing
-              ? 'absolute bottom-0 left-0 right-0 top-0'
-              : 'absolute bottom-0 left-0 right-0 top-[616px]'
-          }
+          className="absolute bottom-0 left-0 right-0 top-0"
           onFocus={() => setArea('cases')}
           onKey={onKey}
           onPress={() => {
@@ -831,58 +702,67 @@ function ShelfPage() {
                 games={shown}
                 index={index}
                 layout={layout}
-                focused={focused}
+                focused={focused || mode === 'view'}
                 absent={onConsole}
                 note={BUSY[mode] ?? (game.hidden ? 'Hidden' : missing ? 'Not installed' : '')}
               />
             ) : null
           }
         </Pressable>
-        {sortable && (mode === 'shelf' || mode === 'sort') ? (
-          <View className="absolute left-[96px] top-[28px]">
-            <SortButton
-              handle={sortRef}
-              sort={order ?? 'Default'}
-              filter={filter}
-              down={shelfRef}
-              right={!browsing && game ? firstButton : sortRef}
-              hint={look.hints}
-              onFocus={() => setArea('sort')}
-              onPress={() => idle && setMode('sort')}
-            />
-          </View>
-        ) : null}
       </View>
-      <View className="h-[96px] justify-center gap-1 px-[96px]">
-        <View className="flex-row items-center">
-          <View className="flex-1">
-            {look.hints && idle ? <Controls items={tabHints} /> : null}
-          </View>
-          {idle || mode === 'messages' ? (
-            <Dock
-              items={dock}
-              first={dockRef}
-              messages={bellRef}
-              up={shelfRef}
-              shown={idle && (look.hints || area === 'dock')}
-              hint={area === 'cases'}
-              onFocus={() => setArea('dock')}
+      {/* The last row of covers ends above it. */}
+      <View className="h-[96px]" />
+      {layoutReady && game && !covered ? (
+        <>
+          {browsing ? null : (
+            <GameInfo
+              game={game}
+              view={view}
+              // The buttons of the menu stand where the text is beside them.
+              shown={arrived && !(view === 'Bookshelf' && area === 'dock')}
+              aside={aside}
+              reduced={reduced}
+              logo={look.logo}
+              showStats={look.stats}
+              description={look.description}
+              notes={notes}
             />
-          ) : null}
-          <View className="flex-1 items-end">
-            {look.hints && idle ? <Controls items={hints} /> : null}
-          </View>
-        </View>
-        {!onConsole && idle ? (
-          <Text className="text-center text-base text-white/95">
-            Keyboard only · Q / E for tabs · Arrows to move{samples ? '    ·    Sample stats' : ''}
-          </Text>
-        ) : null}
-      </View>
+          )}
+          <Actions
+            shown={!aside && area === 'cases'}
+            reduced={reduced}
+            place={browsing ? 'low' : view === 'Showcase' ? 'middle' : 'right'}
+            hints={look.hints}
+            details={browsing ? 'l2' : 'down'}
+            play={missing || !canPlay(game) ? undefined : verb}
+            busy={BUSY[mode]}
+          />
+        </>
+      ) : null}
+      {idle || mode === 'messages' ? (
+        <Dock
+          items={dock}
+          first={dockRef}
+          messages={bellRef}
+          up={shelfRef}
+          shown={idle && area === 'dock'}
+          reduced={reduced}
+          onFocus={() => setArea('dock')}
+        />
+      ) : null}
+      {!onConsole && idle && area === 'cases' ? (
+        <Text
+          className={`absolute bottom-[10px] text-[18px] text-white/70 ${
+            browsing ? 'left-[96px]' : 'left-0 right-0 text-center'
+          }`}
+        >
+          Keyboard only · Q / E for tabs · Arrows to move{samples ? '  ·  Sample stats' : ''}
+        </Text>
+      ) : null}
       {mode === 'messages' ? <Messages anchor={bellRef} close={() => setMode('shelf')} /> : null}
       {mode === 'sort' ? (
         <SortMenu
-          anchor={area === 'sort' ? sortRef : shelfRef}
+          anchor={shelfRef}
           name={shelfName(shelf, tabNames(settings.tabNames, preferences))}
           games={onTab}
           preferences={preferences}
@@ -896,6 +776,17 @@ function ShelfPage() {
           }}
           onFilter={narrow}
           close={() => setMode('shelf')}
+        />
+      ) : null}
+      {mode === 'view' ? (
+        <ViewPanel
+          anchor={shelfRef}
+          name={shelfName(shelf, tabNames(settings.tabNames, preferences))}
+          view={layout}
+          onTry={setTrying}
+          onUse={(next) => leaveView(setView(preferences, shelf, next))}
+          onEvery={() => leaveView(setEveryView(preferences, layout))}
+          close={() => leaveView()}
         />
       ) : null}
       {mode === 'ambient' && game ? (

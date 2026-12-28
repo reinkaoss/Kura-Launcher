@@ -67,6 +67,9 @@ function message(error: unknown): string {
 export const PANEL =
   'absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-ps-bg-elevated px-10 pb-[30px] pt-[48px]'
 
+/** What the panel is about, at the top of it. */
+export const PANEL_TITLE = 'text-[38px] font-bold leading-[54px] text-white'
+
 /** The height of a row, and how many of them fit below a title of two lines. */
 const ROW = 72
 const MOST_ROWS = 10
@@ -130,7 +133,7 @@ export function GamePanel(props: GamePanelProps) {
               </Text>
             )}
           </View>
-          <Lines width={600} size={40} className="font-light text-ps-text">
+          <Lines width={600} size={38} bold className="text-white">
             {game.title}
           </Lines>
         </View>

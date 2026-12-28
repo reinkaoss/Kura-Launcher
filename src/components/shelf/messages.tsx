@@ -4,7 +4,7 @@ import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
 import { type RefObject, useEffect } from 'react'
 import { dismissToast, ToastCard, useMessages } from '@/components/ui/toast'
 import { Controls } from './controls'
-import { PANEL } from './game-panel'
+import { PANEL, PANEL_TITLE } from './game-panel'
 
 /** What this app has said since it was opened, for whoever was too slow to read it. */
 export function Messages({
@@ -23,9 +23,9 @@ export function Messages({
   return (
     <Overlay dim={false} align="none" onBack={close} testID="messages">
       <FocusScope {...focus} className={PANEL}>
-        <Text className="px-5 font-light text-ps-text" style={{ fontSize: 40, lineHeight: 54 }}>
-          Messages
-        </Text>
+        <View className="px-5">
+          <Text className={PANEL_TITLE}>Messages</Text>
+        </View>
         <Pressable autoFocus onPress={close} className="flex-1 gap-4 overflow-hidden px-5">
           {messages.map(({ at, ...item }) => (
             <View key={item.id} className="gap-1">
