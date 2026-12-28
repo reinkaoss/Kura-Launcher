@@ -14,18 +14,26 @@ const SHADOWMOUNT = 'http://127.0.0.1:10101/api/v1'
 const CACHE = 'data://installed.json'
 const ICONS = 'data://icons'
 
-const reply = z.object({
-  status: z.literal(0),
-  games: z.array(
-    z.object({
-      title_id: z.string(),
-      title_name: z.string().catch(''),
-      platform: z.string().catch('unknown'),
-      installed: z.boolean().catch(true),
-      icon_url: z.string().nullish().catch(null),
-    }),
-  ),
+/** It looks up each game before it answers at all, which takes long with many of them. */
+const LIST_MS = 10_000
+
+const reply = z.object({ status: z.literal(0), games: z.array(z.unknown()) })
+const listed = z.object({
+  title_id: z.string(),
+  title_name: z.string().catch(''),
+  platform: z.string().catch('unknown'),
+  installed: z.boolean().catch(true),
 })
+
+/** The games in an answer. One that makes no sense does not hide the others. */
+function gamesIn(body: Uint8Array) {
+  const { games } = reply.parse(JSON.parse(new TextDecoder().decode(body)))
+  const good = games.flatMap((g) => listed.safeParse(g).data ?? [])
+  const odd = games.length - good.length
+  if (odd) console.warn(`console: ${odd} of ${games.length} listed games could not be read`)
+  if (odd && !good.length) throw new Error('none of the listed games could be read')
+  return good
+}
 
 /** The games the console listed last time. */
 export async function savedInstalled(): Promise<Installed[]> {
@@ -36,33 +44,34 @@ export async function savedInstalled(): Promise<Installed[]> {
 
 /**
  * Asks the console for its games and saves the list; `null` when it does not answer.
- * It says "none" while it is still looking for them: then the list from last time stays.
+ * It may say "none" while it is still looking for them, so that is not saved.
  */
 export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
   async (): Promise<Installed[] | null> => {
     let games: Installed[]
-    const before = await savedInstalled()
     try {
       const res = await http.request({
         url: `${SHADOWMOUNT}/games`,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
-        timeoutMs: 4000,
+        timeoutMs: LIST_MS,
       })
-      const list = reply.parse(JSON.parse(new TextDecoder().decode(res.body)))
+      if (res.status !== 200) throw new Error(`ShadowMountPlus answered ${res.status}`)
+      const list = gamesIn(res.body)
       const { titleId: own } = await system.info()
-      games = list.games
+      games = list
         .filter((g) => g.installed && g.title_id !== own)
         .map((g) => ({
           titleId: g.title_id,
           name: g.title_name || g.title_id,
           system: systemOf(g.title_id, g.platform),
         }))
-    } catch {
+    } catch (e) {
+      console.warn('console: the installed games could not be read', e)
       return null
     }
-    if (games.length === 0 && before.length > 0) return before
+    if (games.length === 0) return games
     // By what is on the disk: a game comes and goes with the drive that it is on.
     games = await Promise.all(
       games.map(async (g) => {

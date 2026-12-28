@@ -1,0 +1,206 @@
+diff --git a/rust/crates/pk-platform/src/ps5/pad.rs b/rust/crates/pk-platform/src/ps5/pad.rs
+index 1249d1d..b83cd65 100644
+--- a/rust/crates/pk-platform/src/ps5/pad.rs
++++ b/rust/crates/pk-platform/src/ps5/pad.rs
+@@ -3,7 +3,7 @@
+ //!
+ //! Sample layout: buttons u32 at 0 (bit `0x8000_0000` = the system owns the
+ //! controller), sticks u8 at 4..8 (lx, ly, rx, ry; 128 at rest), touch count u8
+-//! at 52, first finger x/y u16 at 60/62. The touchpad resolution comes from
++//! at 52, first finger x/y u16 at 60/62, connected i32 at 76. The touchpad resolution comes from
+ //! `scePadGetControllerInformation` (u16 at 4 and 6).
+ 
+ use std::ffi::c_void;
+@@ -18,14 +18,28 @@ const INTERCEPTED: u32 = 0x8000_0000;
+ const TOUCH_COUNT_AT: usize = 52;
+ const TOUCH_X_AT: usize = 60;
+ const TOUCH_Y_AT: usize = 62;
++const CONNECTED_AT: usize = 76;
+ /// Every button bit the engine knows (`pk_protocol::BUTTON_NAMES`).
+ const BUTTON_MASK: u32 = 0x0010_0000 | 0xfffe;
++/// The controller service can start later than the app. It is tried every so many frames...
++const SOON: u32 = 3;
++/// ...and after this many tries once a second.
++const PATIENT: u32 = 40;
++const LATER: u32 = 60;
+ 
+ #[repr(C, align(16))]
+ struct Samples([[u8; sys::PAD_SAMPLE_SIZE]; SAMPLES]);
+ 
+ pub struct Ps5Pad {
+     handle: i32,
++    /// The initial user, and whether `scePadInit` has succeeded.
++    user: Option<i32>,
++    ready: bool,
++    /// How often the controller was tried, and the frames until the next time.
++    tries: u32,
++    wait: u32,
++    /// By the last sample. There is none at first.
++    connected: bool,
+     samples: Box<Samples>,
+     /// The last sample of the previous read, to find presses inside a batch.
+     last_buttons: u32,
+@@ -43,60 +57,88 @@ fn stick(raw: u8) -> i8 {
+ 
+ impl Ps5Pad {
+     /// Opens the initial user's controller. A missing controller is not an
+-    /// error: the snapshots then report `connected: false`.
++    /// error: the snapshots then report `connected: false`, and `poll` keeps trying.
+     pub fn new(log: Arc<dyn Log>) -> Ps5Pad {
+-        let mut handle = -1;
+-        let (mut touch_w, mut touch_h) = (1920.0, 1080.0);
++        let mut pad = Ps5Pad {
++            handle: -1,
++            user: None,
++            ready: false,
++            tries: 0,
++            wait: 0,
++            connected: false,
++            samples: Box::new(Samples([[0; sys::PAD_SAMPLE_SIZE]; SAMPLES])),
++            last_buttons: 0,
++            touch_w: 1920.0,
++            touch_h: 1080.0,
++            log,
++            reported_light: false,
++            reported_vibration: false,
++        };
++        pad.open();
++        pad
++    }
++
++    fn open(&mut self) {
++        let mut code = 0;
+         // SAFETY: plain FFI calls with valid out-pointers.
+         unsafe {
+-            // Refused when already initialised: harmless.
+-            sys::sceUserServiceInitialize(ptr::null());
+-            let mut user: i32 = -1;
+-            if sys::sceUserServiceGetInitialUser(&mut user) >= 0
+-                && user >= 0
+-                && sys::scePadInit() >= 0
+-            {
+-                handle = sys::scePadOpen(user, 0, 0, ptr::null());
+-                if handle < 0 {
+-                    handle = sys::scePadGetHandle(user, 0, 0);
+-                }
++            if self.user.is_none() {
++                // Refused when already initialised: harmless.
++                sys::sceUserServiceInitialize(ptr::null());
++                let mut user = -1;
++                code = sys::sceUserServiceGetInitialUser(&mut user);
++                self.user = (code >= 0 && user >= 0).then_some(user);
++            }
++            if self.user.is_some() && !self.ready {
++                code = sys::scePadInit();
++                self.ready = code >= 0;
+             }
+-            if handle >= 0 {
+-                let mut info = [0u8; 64];
+-                if sys::scePadGetControllerInformation(handle, info.as_mut_ptr().cast::<c_void>())
+-                    == 0
+-                {
+-                    let rx = u16::from_le_bytes([info[4], info[5]]);
+-                    let ry = u16::from_le_bytes([info[6], info[7]]);
+-                    if rx > 100 && ry > 100 {
+-                        touch_w = f32::from(rx);
+-                        touch_h = f32::from(ry);
+-                    }
++            if let (Some(user), true) = (self.user, self.ready) {
++                code = sys::scePadOpen(user, 0, 0, ptr::null());
++                if code < 0 {
++                    code = sys::scePadGetHandle(user, 0, 0);
+                 }
++                self.handle = code.max(-1);
+             }
+         }
+-        if handle < 0 {
+-            log.log(
+-                LogLevel::Warn,
+-                &format!("pad: no controller handle ({handle:#x})"),
+-            );
++        self.tries += 1;
++        self.wait = if self.tries < PATIENT { SOON } else { LATER };
++        if self.handle < 0 {
++            if self.tries == 1 || self.tries == PATIENT {
++                let message = format!("pad: no controller handle ({code:#x}), try {}", self.tries);
++                self.log.log(LogLevel::Warn, &message);
++            }
++            return;
+         }
+-        Ps5Pad {
+-            handle,
+-            samples: Box::new(Samples([[0; sys::PAD_SAMPLE_SIZE]; SAMPLES])),
+-            last_buttons: 0,
+-            touch_w,
+-            touch_h,
+-            log,
+-            reported_light: false,
+-            reported_vibration: false,
++        if self.tries > 1 {
++            let message = format!("pad: controller opened at try {}", self.tries);
++            self.log.log(LogLevel::Info, &message);
++        }
++        let mut info = [0u8; 64];
++        // SAFETY: a valid handle, and more room than the call writes.
++        let known = unsafe {
++            sys::scePadGetControllerInformation(self.handle, info.as_mut_ptr().cast::<c_void>())
++        };
++        if known == 0 {
++            let rx = u16::from_le_bytes([info[4], info[5]]);
++            let ry = u16::from_le_bytes([info[6], info[7]]);
++            if rx > 100 && ry > 100 {
++                self.touch_w = f32::from(rx);
++                self.touch_h = f32::from(ry);
++            }
+         }
+     }
+ 
+     /// The controller state since the last call.
+     pub fn poll(&mut self) -> PadSnapshot {
+         if self.handle < 0 {
+-            return PadSnapshot::default();
++            self.wait = self.wait.saturating_sub(1);
++            if self.wait == 0 {
++                self.open();
++            }
++            if self.handle < 0 {
++                return PadSnapshot::default();
++            }
+         }
+         // SAFETY: `samples` holds SAMPLES records of the size the call writes.
+         let count = unsafe {
+@@ -108,10 +150,10 @@ impl Ps5Pad {
+         };
+         let count = usize::try_from(count).unwrap_or(0).min(SAMPLES);
+         if count == 0 {
+-            // Nothing new: the controller is still connected, the state unchanged.
++            // Nothing new: the state is unchanged.
+             return PadSnapshot {
+                 buttons: self.last_buttons & BUTTON_MASK,
+-                connected: true,
++                connected: self.connected,
+                 ..PadSnapshot::default()
+             };
+         }
+@@ -124,10 +166,11 @@ impl Ps5Pad {
+         }
+         self.last_buttons = previous;
+         let newest = &self.samples.0[count - 1];
++        self.connected = newest[CONNECTED_AT..CONNECTED_AT + 4] != [0; 4];
+         if previous & INTERCEPTED != 0 {
+             return PadSnapshot {
+                 intercepted: true,
+-                connected: true,
++                connected: self.connected,
+                 ..PadSnapshot::default()
+             };
+         }
+@@ -154,7 +197,7 @@ impl Ps5Pad {
+             ry: stick(newest[7]),
+             touch,
+             intercepted: false,
+-            connected: true,
++            connected: self.connected,
+         }
+     }
+ }

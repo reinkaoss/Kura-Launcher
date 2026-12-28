@@ -18,7 +18,7 @@ import { findArt, LISTED } from './collection'
 import { FACT_RULES } from './facts'
 import { buildGames, type Edit, type Edits, type Game, mergeEdit } from './games'
 import { isSettled } from './heroes'
-import { useLookUps } from './look-ups'
+import { lookNow, useLookUps } from './look-ups'
 import { startMarked, startProven, useStarting } from './safe-start'
 import { defaultSettings, type Settings } from './settings'
 import { SYSTEM_LOGOS } from './system-logos'
@@ -130,29 +130,53 @@ export function useSettings() {
   return { settings: data?.settings ?? UNKNOWN, ready: isFetched || overdue, update }
 }
 
+const CONSOLE = ['console', 'games']
+
 /**
- * Asks the console what is installed, once each time the app is started, and only when
- * the shelf is open: it may take seconds. `ask` does so again.
+ * How long after each time without an answer the console is asked again, in seconds. After
+ * the jailbreak ShadowMountPlus does not answer before it has looked for all games once.
+ */
+const AGAIN = [5, 10, 20, 30, 60, 60, 60, 60]
+
+/**
+ * Asks the console what is installed when the shelf is open: it may take seconds. Until it
+ * has named a game it is asked again a few times, unseen. `ask` begins anew, for all to see.
  */
 function useConsole() {
   const client = useQueryClient()
   const { data: shelf } = useQuery(SHELF)
-  const { data, isFetched, isFetching, refetch } = useQuery({
-    queryKey: ['console', 'games'],
+  const { data, isFetched, isFetching } = useQuery({
+    queryKey: CONSOLE,
     enabled: shelf !== undefined,
     gcTime: Number.POSITIVE_INFINITY,
+    refetchInterval: ({ state: { data, dataUpdateCount } }) =>
+      data !== undefined && data !== 'console' && (AGAIN[dataUpdateCount - 1] ?? 0) * 1000,
     queryFn: async () => {
       // The answer may take seconds, and the start of the 3D shelf is marked in the same
       // queue. With a list from last time there is no hurry.
       await (shelf?.installed.length ? startProven() : startMarked())
-      const installed = await fetchInstalled().catch(() => null)
-      if (installed) change(client, () => ({ installed }))
-      if (installed) return 'console'
+      const look = () => fetchInstalled().catch(() => null)
+      // Later ones wait in line, so that nothing that is being saved waits for two of them.
+      const first = !client.getQueryState(CONSOLE)?.dataUpdateCount
+      const installed = await (first ? look() : lookNow(client, look))
+      if (installed?.length) {
+        change(client, () => ({ installed }))
+        return 'console'
+      }
+      if (installed) return 'none'
       return (await saved(client)).installed.length ? 'saved' : 'nowhere'
     },
   })
-  const ask = useCallback(() => void refetch(), [refetch])
-  return { from: data, asked: isFetched, asking: isFetching, ask }
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    if (!isFetching) setSeen(false)
+  }, [isFetching])
+  const ask = useCallback(() => {
+    // One that is under way cannot be stopped, and the next would only have to wait for it.
+    if (client.isFetching({ queryKey: CONSOLE })) setSeen(true)
+    else void client.resetQueries({ queryKey: CONSOLE })
+  }, [client])
+  return { from: data, asked: isFetched, asking: isFetching && (seen || !isFetched), ask }
 }
 
 /** The games on the shelf, and the one way to change them. */

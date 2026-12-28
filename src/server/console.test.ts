@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const files = new Map<string, string | Uint8Array>()
 let reply: unknown
+let status = 200
+/** How long the console takes for the list. */
+let takes = 0
 let icon: Uint8Array | undefined
 const asked: string[] = []
 let full = false
@@ -31,13 +34,14 @@ vi.mock('@prosperokit/native/server', () => ({
     remove: async ({ path }: { path: string }) => files.delete(path),
   },
   http: {
-    request: async ({ url }: { url: string }) => {
+    request: async ({ url, timeoutMs }: { url: string; timeoutMs: number }) => {
       if (reply === undefined) throw new Error('connection refused')
       if (url.includes('/icon?')) {
         asked.push(url)
         return { status: icon ? 200 : 404, body: icon ?? new Uint8Array() }
       }
-      return { status: 200, body: new TextEncoder().encode(JSON.stringify(reply)) }
+      if (takes > timeoutMs) throw new Error('timed out')
+      return { status, body: new TextEncoder().encode(JSON.stringify(reply)) }
     },
   },
   system: { info: async () => ({ platform: 'ps5', titleId: 'PPSA91671' }) },
@@ -55,6 +59,9 @@ describe('installed games', () => {
   beforeEach(() => {
     files.clear()
     full = false
+    status = 200
+    takes = 0
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     icon = png(512)
     asked.length = 0
     reply = {
@@ -86,14 +93,40 @@ describe('installed games', () => {
     expect(await savedInstalled()).toEqual(games)
   })
 
+  it('has patience with a console that has many games to look up', async () => {
+    takes = 9000
+    expect(await fetchInstalled()).toHaveLength(2)
+  })
+
+  it('says in the log why there is no list', async () => {
+    const why = async () => {
+      vi.mocked(console.warn).mockClear()
+      expect(await fetchInstalled()).toBeNull()
+      return String(vi.mocked(console.warn).mock.calls[0]?.[1])
+    }
+    status = 503
+    expect(await why()).toContain('503')
+    reply = undefined
+    expect(await why()).toContain('connection refused')
+  })
+
+  it('lists the others when one entry makes no sense', async () => {
+    const { games } = reply as { games: unknown[] }
+    for (const odd of [null, 7, {}, { title_id: 5, title_name: 'Odd' }]) {
+      reply = { status: 0, games: [odd, ...games] }
+      expect(await fetchInstalled()).toHaveLength(2)
+      expect(console.warn).toHaveBeenLastCalledWith(expect.stringContaining('1 of 5'))
+    }
+    // That is no console without games.
+    reply = { status: 0, games: [{}] }
+    expect(await fetchInstalled()).toBeNull()
+  })
+
   it('keeps the games from last time while the console finds none', async () => {
     const games = await fetchInstalled()
     reply = { status: 0, games: [] }
-    expect(await fetchInstalled()).toEqual(games)
-    expect(await savedInstalled()).toEqual(games)
-
-    files.clear()
     expect(await fetchInstalled()).toEqual([])
+    expect(await savedInstalled()).toEqual(games)
   })
 
   it('keeps the icon of a game, also while the drive that the game is on is away', async () => {
@@ -157,7 +190,6 @@ describe('installed games', () => {
 
   it('still lists the games when the list cannot be kept', async () => {
     full = true
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await fetchInstalled()).toHaveLength(2)
   })
 })

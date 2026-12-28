@@ -239,17 +239,19 @@ Nothing keeps running, unless you switched on _Open by itself_: switch that off 
 
 ## Troubleshooting
 
-| What you see                             | What to do                                                                                                            |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer, then open the app again. Until then it shows the games from last time.            |
-| A game does not start                    | Give it half a minute, as a busy console is asked again. Then check your payload loader, websrv and ShadowMountPlus.  |
-| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                          |
-| "3D cases and sounds are turned off"     | The app closed too early last time, or you held L2. Switch them on again in Settings.                                 |
-| No sounds                                | Start websrv, then open the app again. Not every game has music.                                                      |
-| No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                    |
-| No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                  |
-| It does not open by itself               | Close every other app, also the one used for the jailbreak. Then check the switch in Settings and your autoload list. |
-| The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                             |
+| What you see                             | What to do                                                                                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer. The app goes on asking for some minutes, and shows the games from last time until it has an answer. |
+| A game does not start                    | Give it half a minute, as a busy console is asked again. Then check your payload loader, websrv and ShadowMountPlus.                    |
+| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                                            |
+| "3D cases and sounds are turned off"     | The app closed too early last time, or you held L2. Switch them on again in Settings.                                                   |
+| No sounds                                | Start websrv, then open the app again. Not every game has music.                                                                        |
+| No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                                      |
+| No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
+| No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
+| "ran out of memory"                      | Hold L2 while the app opens, to start without 3D cases.                                                                                 |
+| It does not open by itself               | Close every other app, also the one used for the jailbreak. Then check the switch in Settings and your autoload list.                   |
+| The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                                               |
 
 ## For developers
 

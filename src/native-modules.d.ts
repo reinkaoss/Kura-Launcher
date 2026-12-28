@@ -71,8 +71,8 @@ declare module '@prosperokit/native' {
       play(args: { name: Cue }): Promise<void>
       /** Fades to the music of this title, or to silence. */
       music(args: { titleId: string | null }): Promise<void>
-      /** `missing`: the interface sounds could not be read. */
-      state(): Promise<{ effects: 'off' | 'loading' | 'ready' | 'missing' }>
+      /** `missing`: the interface sounds could not be read, and `why` that was. */
+      state(): Promise<{ effects: 'off' | 'loading' | 'ready' | 'missing'; why: string | null }>
     }
     /** The program that opens this app by itself, `native/shelf/launcher/home.c`. */
     home: {

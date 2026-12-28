@@ -140,9 +140,10 @@ export async function soundsRead(): Promise<void> {
   let effects = 'loading'
   while (effects === 'loading') {
     await new Promise((done) => setTimeout(done, LOOK_MS))
-    effects = await native.custom.sound.state().then(
-      (state) => state.effects,
-      () => 'missing',
-    )
+    const state = await native.custom.sound
+      .state()
+      .catch((e: unknown) => ({ effects: 'missing', why: String(e) }))
+    effects = state.effects
+    if (effects === 'missing') console.warn('sounds: none could be read:', state.why)
   }
 }
