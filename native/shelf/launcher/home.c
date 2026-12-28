@@ -132,7 +132,7 @@ static void read_line(int fd, char *line, size_t size, int ms) {
 static const char *reason(uint32_t code) {
   switch (code) {
     case 0x80940031: return "it is not installed";
-    case 0x80940033: return "the console starts no mounted game right now. Is ShadowMountPlus running?";
+    case 0x80940033: return "the console is still busy, or ShadowMountPlus is not running";
     case 0x80a40009: return "it needs its disc";
     case 0x80a40027: return "the wrong disc is in the drive";
     case 0x80a40028: return "the disc is still being read, try again";

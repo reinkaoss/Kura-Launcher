@@ -39,6 +39,10 @@ class Console:
     def tidy(self):
         (self.root / "sandbox" / f"{SHELF}_000").rmdir()
 
+    def busy(self, starts: int):
+        for i in range(1, starts + 1):
+            (self.root / f"busy{i}").touch()
+
     def helper_runs(self):
         ours, its = socket.socketpair()
         env = {**os.environ, "CONSOLE": str(self.root)}
@@ -121,6 +125,76 @@ def a_refused_game_is_asked_for_twice_and_then_the_shelf_is_back(c: Console):
     ]
 
 
+def a_busy_console_is_asked_again_each_second(c: Console):
+    c.busy(4)
+    c.tidy()
+    c.leave(c.press())
+    began = time.monotonic()
+    assert c.did() == [f"start {GAME}"] * 4 + STARTED
+    assert 4 < time.monotonic() - began < 7
+
+
+def a_game_that_comes_up_while_it_is_busy_is_enough(c: Console):
+    c.busy(9)
+    c.tidy()
+    c.leave(c.press())
+    time.sleep(2)
+    c.open(GAME)
+    asked = c.did()
+    assert asked.pop() == f"focus {c.apps}"
+    assert 1 <= len(asked) <= 3 and set(asked) == {f"start {GAME}"}
+
+
+def a_game_that_comes_up_between_two_looks_is_shown(c: Console):
+    c.busy(9)
+    c.tidy()
+    (c.root / "late").write_text("150")
+    c.leave(c.press())
+    assert c.did() == [f"start {GAME}", "focus 150"]
+
+
+def what_was_opened_while_it_is_busy_is_left_alone(c: Console):
+    c.busy(9)
+    c.tidy()
+    c.leave(c.press())
+    time.sleep(2)
+    c.open(OTHER)
+    asked = c.did()
+    assert 1 <= len(asked) <= 3 and set(asked) == {f"start {GAME}"}
+
+
+def a_console_that_stays_busy_is_not_asked_for_ever(c: Console):
+    (c.root / "unmounted").touch()
+    c.tidy()
+    c.leave(c.press())
+    asked = c.did()
+    why = "the console is still busy. Try again soon, or check ShadowMountPlus (0x80940033)"
+    assert asked[:14] == [f"start {GAME}"] * 13 + [f"notify {GAME} did not start: {why}"]
+    assert asked[14:] == [f"start {SHELF}"] * 13
+
+
+def the_reason_is_the_one_after_it_was_busy(c: Console):
+    c.busy(2)
+    (c.root / "refuse").touch()
+    c.tidy()
+    c.leave(c.press())
+    why = "it needs its disc (0x80940033, then 0x80a40009)"
+    assert c.did() == [f"start {GAME}"] * 4 + [
+        f"notify {GAME} did not start: {why}",
+        f"start {SHELF}",
+        "focus 900",
+    ]
+
+
+def the_way_back_waits_for_a_busy_console_too(c: Console):
+    (c.root / "refuse").touch()
+    c.tidy()
+    c.leave(c.press())
+    time.sleep(6)
+    c.busy(2)
+    assert c.did()[3:] == [f"start {SHELF}"] * 3 + ["focus 900"]
+
+
 def after_a_refusal_what_was_opened_is_left_alone(c: Console):
     (c.root / "refuse").touch()
     c.tidy()
@@ -128,6 +202,16 @@ def after_a_refusal_what_was_opened_is_left_alone(c: Console):
     time.sleep(3)
     c.open(OTHER)
     assert c.did() == [f"start {GAME}"]
+
+
+def what_is_opened_last_does_not_hide_the_reason(c: Console):
+    (c.root / "refuse").touch()
+    c.tidy()
+    c.leave(c.press())
+    time.sleep(6.5)
+    c.open(OTHER)
+    why = "it needs its disc (0x80a40009)"
+    assert c.did() == [f"start {GAME}"] * 2 + [f"notify {GAME} did not start: {why}"]
 
 
 def a_refusal_that_starts_the_game_all_the_same_is_enough(c: Console):
