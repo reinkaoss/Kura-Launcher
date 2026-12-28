@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Eye,
   EyeOff,
+  Folder,
   FolderPlus,
   Gamepad2,
   Image as ImageIcon,
@@ -23,6 +24,7 @@ import { isTile, SYSTEM_IDS, type SystemId, system } from '@/lib/systems'
 import { type CoverChoice, saveCover, searchCovers } from '@/server/covers'
 import { BASIC, Controls } from './controls'
 import { CoverGrid } from './cover-grid'
+import { GameFiles } from './game-files'
 import { createCollection } from './home'
 import { askText } from './keyboard'
 import { toggleMember } from './layout'
@@ -31,7 +33,7 @@ import { ScrollBar, scrolled } from './library-view'
 import { Lines } from './lines'
 import { SystemBadge } from './system-badge'
 
-type Page = 'collections' | 'menu' | 'system' | 'cover'
+type Page = 'files' | 'collections' | 'menu' | 'system' | 'cover'
 
 interface GamePanelProps {
   game: Game
@@ -107,6 +109,8 @@ export function GamePanel(props: GamePanelProps) {
     setPage('menu')
   }
 
+  if (page === 'files')
+    return <GameFiles key={game.id} game={game} anchor={returnFocusTo} close={back} />
   return (
     <Overlay dim={false} align="none" onBack={back} testID="game-panel">
       <FocusScope key={page} {...focus} className={PANEL}>
@@ -200,6 +204,14 @@ function Menu({
         onPress={onDetails}
       >
         {kind === 'app' ? 'Details' : 'Game details'}
+      </MenuRow>
+      <MenuRow
+        icon={Folder}
+        testID="menu-files"
+        autoFocus={from === 'files'}
+        onPress={() => onPage('files')}
+      >
+        Show files
       </MenuRow>
       <MenuRow
         icon={FolderPlus}

@@ -90,6 +90,20 @@ describe('installed games', () => {
     }
   })
 
+  it('retains valid locations across duplicate lists and a restart', async () => {
+    own = '192.168.0.5'
+    front = {
+      status: 0,
+      games: [
+        { title_id: 'PPSA01234', path: '/data/games/example.ffpkg' },
+        { title_id: 'CUSA00001', path: '/user/app/../x' },
+      ],
+    }
+    const games = await fetchInstalled()
+    expect(games?.[0]?.path).toBe('/data/games/example.ffpkg')
+    expect(games?.[1]?.path).toBeUndefined()
+    expect(await savedInstalled()).toEqual(games)
+  })
   it('lists what is installed, without this app, and keeps the list', async () => {
     const games = await fetchInstalled()
     expect(games?.map((g) => [g.name, g.system])).toEqual([

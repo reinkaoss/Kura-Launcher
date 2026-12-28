@@ -175,10 +175,9 @@ function SettingsPage() {
             key: 'onlineArt',
             title: 'Look for artwork online',
             description: preview
-              ? 'Always on in this preview, which also asks the PlayStation Store.'
+              ? 'When enabled, the preview also asks the PlayStation Store.'
               : 'Finds covers, backgrounds, logos and descriptions. PlayStation is never contacted.',
             on: online,
-            disabled: preview,
           }),
           {
             key: 'cover-key',

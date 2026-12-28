@@ -10,6 +10,7 @@ export const installedSchema = z.object({
   titleId: z.string(),
   name: z.string(),
   system: z.enum(SYSTEM_IDS),
+  path: z.string().optional().catch(undefined),
   icon: z.string().optional(),
   /** What the console's own home screen has behind it. */
   scene: z.string().optional(),
@@ -78,6 +79,7 @@ export interface Game {
   titled?: boolean
   /** The game's name as its own artwork, shown in place of the plain title. */
   logo?: string
+  path?: string
   icon?: string
   /** What the console's own home screen has behind it. */
   scene?: string
@@ -187,6 +189,7 @@ export function buildGames({
         Boolean(from?.file) &&
         (from?.titled ?? nintendo(from === here ? system : detected)),
       logo: here?.logo ?? before?.logo ?? undefined,
+      path: have?.path,
       icon,
       scene,
       art: file,
