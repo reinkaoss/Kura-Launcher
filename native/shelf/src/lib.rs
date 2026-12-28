@@ -4,6 +4,7 @@
 
 mod console_files;
 mod covers;
+mod home;
 mod launcher;
 mod parse;
 mod sound;
@@ -22,6 +23,7 @@ use shelf_render::backdrop::Backdrop;
 use theatre::{Command, Theatre, URI};
 
 pub fn register(reg: &mut ModuleRegistry) {
+    home::register(reg);
     launcher::register(reg);
     sound::register(reg);
     user::register(reg);

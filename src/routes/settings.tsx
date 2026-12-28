@@ -9,6 +9,7 @@ import { askText } from '@/components/shelf/keyboard'
 import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
+import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
@@ -98,6 +99,7 @@ function SettingsPage() {
   const { settings, update } = useSettings()
   const online = useOnline()
   const preview = useAppInfo().platform !== 'ps5'
+  const home = useHome()
 
   const askKey = async () => {
     const typed = await askText({
@@ -129,20 +131,23 @@ function SettingsPage() {
     void update({ effects, music })
   }
 
+  const showSwitch =
+    (on: boolean, doing?: string) =>
+    ({ focused }: { focused: boolean }) => (
+      <View className="flex-row items-center gap-5">
+        {doing ? (
+          <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>{doing}</Text>
+        ) : null}
+        <Switch focusable={false} checked={on} className="min-h-0 px-0" />
+      </View>
+    )
   const toggle = ({ key, title, description, on = settings[key], disabled }: ToggleRow) => ({
     key,
     title,
     description,
     disabled,
     onPress: () => void flip(key, !on),
-    trailing: ({ focused }: { focused: boolean }) => (
-      <View className="flex-row items-center gap-5">
-        {saving === key ? (
-          <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>Saving…</Text>
-        ) : null}
-        <Switch focusable={false} checked={on} className="min-h-0 px-0" />
-      </View>
-    ),
+    trailing: showSwitch(on, saving === key ? 'Saving…' : undefined),
   })
 
   return (
@@ -205,13 +210,23 @@ function SettingsPage() {
             // Only the 3D shelf sets the light.
             toggle({ ...row, disabled: row.key === 'lightBar' && !settings.cases3d }),
           ),
+          {
+            key: 'home',
+            title: 'Open by itself, like a home screen',
+            description: preview
+              ? 'On the console only: opens this app after the jailbreak, and when you close a game.'
+              : 'After the jailbreak, and when you close a game. A small program keeps running for that.',
+            disabled: preview || !home.known,
+            onPress: () => void home.flip(),
+            trailing: showSwitch(home.on, home.busy ? 'One moment…' : undefined),
+          },
         ].map((item) => ({
           ...item,
           title: <Line>{item.title}</Line>,
           description: <Line muted>{item.description}</Line>,
           autoFocus: item.key === first,
           // All of them fit on the page, so that none is ever cut in half.
-          className: 'h-[76px] min-h-0 py-0',
+          className: 'h-[70px] min-h-0 py-0',
         }))}
       />
       <View className="flex-row justify-end">

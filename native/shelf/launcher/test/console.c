@@ -1,6 +1,10 @@
-/* A pretend console for launch.c, kept in the folder $CONSOLE: `run-<title id>` holds the
- * app id of what is open, `sandbox/` stands for /mnt/sandbox, `refuse` makes games fail to
- * start and `log` lists what the helper did. */
+/* A pretend console for launch.c and home.c, kept in the folder $CONSOLE: `run-<title id>` holds
+ * the app id of what is open, `sandbox/` stands for /mnt/sandbox, `refuse` makes games fail to
+ * start and `log` lists what the helper did. For home.c an app that starts is open from then on,
+ * `behind-<title id>` is an app that only waits behind the home screen, `ending-<title id>` one
+ * that is in front but no longer found by its name, `unmounted` makes the
+ * shelf fail to start, `nobody` is there before anyone has logged in, and `power` and `closing`
+ * hold the console's two signals. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -33,20 +37,70 @@ static void did(const char *what, const char *to) {
 }
 
 int sceUserServiceInitialize(void *p) { return p != 0; }
-int sceUserServiceGetForegroundUser(uint32_t *user) { return *user = 1, 0; }
+int sceUserServiceGetForegroundUser(uint32_t *user) {
+  if (access(in("nobody"), F_OK) == 0) return (int)0x80960009;
+  return *user = 1, 0;
+}
 int sceLncUtilInitialize(void) { return 0; }
 
 int sceLncUtilGetAppId(const char *title) {
   char file[32];
+  snprintf(file, sizeof file, "behind-%s", title);
+  int app = app_of(file);
+  if (app > 0) return app;
   snprintf(file, sizeof file, "run-%s", title);
   return app_of(file);
+}
+
+/* The title ID in the name of a file for an app that is in front. */
+static const char *front(const char *file) {
+  return strncmp(file, "run-", 4) == 0 ? file + 4 : strncmp(file, "ending-", 7) == 0 ? file + 7 : 0;
+}
+
+int sceLncUtilGetAppTitleId(uint32_t app, char *title) {
+  DIR *dir = opendir(in(""));
+  int found = -1;
+  for (struct dirent *e; dir && (e = readdir(dir));) {
+    const char *id = front(e->d_name);
+    if (!id || app_of(e->d_name) != (int)app) continue;
+    strcpy(title, id);
+    found = 0;
+  }
+  if (dir) closedir(dir);
+  return found;
+}
+
+/* Where home.c listens: $PORT, or what `port` says since. */
+int console_port(void) {
+  int port = app_of("port");
+  return port > 0 ? port : atoi(getenv("PORT"));
+}
+
+static const char *const SIGNALS[] = {"SceSystemStateMgrInfo", "SceSystemStateMgrStatus"};
+static const char *const SIGNAL_FILES[] = {"power", "closing"};
+
+int sceKernelOpenEventFlag(intptr_t *flag, const char *name) {
+  for (int i = 0; i < 2; i++) {
+    if (strcmp(name, SIGNALS[i]) != 0 || access(in(SIGNAL_FILES[i]), F_OK) != 0) continue;
+    *flag = 70 + i;
+    return 0;
+  }
+  return (int)0x80020003;
+}
+
+int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t *found) {
+  if (flag < 70 || flag > 71 || bits != UINT64_MAX || mode != 2) abort();
+  int now = app_of(SIGNAL_FILES[flag - 70]);
+  if (now <= 0) return (int)0x80020010;
+  *found = (uint64_t)now;
+  return 0;
 }
 
 int sceLncUtilGetAppIdOfRunningBigApp(void) {
   int newest = (int)0x80940004;
   DIR *dir = opendir(in(""));
   for (struct dirent *e; dir && (e = readdir(dir));) {
-    int app = strncmp(e->d_name, "run-", 4) == 0 ? app_of(e->d_name) : newest;
+    int app = front(e->d_name) ? app_of(e->d_name) : newest;
     if (app > newest) newest = app;
   }
   if (dir) closedir(dir);
@@ -63,6 +117,13 @@ int sceLncUtilSetAppFocus(int app, int flag) {
 static int start(const char *title) {
   did("start", title);
   if (access(in("refuse"), F_OK) == 0 && strncmp(title, "CUSA", 4) == 0) return (int)0x80a40009;
+  if (access(in("unmounted"), F_OK) == 0) return (int)0x80940033;
+  if (access(in("power"), F_OK) == 0) {
+    char file[32];
+    snprintf(file, sizeof file, "run-%s", title);
+    FILE *f = fopen(in(file), "w");
+    if (!f || fprintf(f, "900") != 3 || fclose(f) != 0) abort();
+  }
   return 900;
 }
 int sceLncUtilLaunchApp(const char *title, const char *argv[], void *param) {

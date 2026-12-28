@@ -163,13 +163,66 @@ describe('the way around the gate', () => {
   it('is taken by the launcher alone, and only when a game is started', () => {
     expect(having(app, /custom\.launcher/)).toEqual(['src/routes/index.tsx'])
     expect(app.get('src/routes/index.tsx')?.match(/custom\.launcher/g)).toHaveLength(1)
-    expect(having(rust, /launch\.elf|9021/)).toEqual(['native/shelf/src/launcher.rs'])
+    expect(having(rust, /launch\.elf/)).toEqual(['native/shelf/src/launcher.rs'])
+  })
+
+  it('is taken by the switch for opening by itself, and only when it is pressed', () => {
+    const home = 'native/shelf/src/home.rs'
+    expect(having(rust, /home\.elf/)).toEqual([home])
+    expect(having(rust, /9021|\bLOADER\b/)).toEqual([home, 'native/shelf/src/launcher.rs'])
+    expect(having(app, /custom\.home/)).toEqual(['src/lib/home.ts'])
+    expect(app.get('src/lib/home.ts')?.match(/custom\.home\.\w+/g)).toEqual([
+      'custom.home.state',
+      'custom.home.set',
+    ])
+  })
+
+  it('is not taken further by the two programs that run outside the app', () => {
+    const c = sources('native/shelf/launcher', /launcher\/\w+\.c$/)
+    expect([...c.keys()].sort()).toEqual(
+      ['home.c', 'launch.c'].map((name) => `native/shelf/launcher/${name}`),
+    )
+    const code = [...c.values()].join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
+    // Of the console they ask what is open and whether it stays on, and they start an app.
+    expect([...new Set(code.match(/\bsce\w+/g))].sort()).toEqual([
+      'sceKernelOpenEventFlag',
+      'sceKernelPollEventFlag',
+      'sceKernelSendNotificationRequest',
+      'sceLncUtilGetAppId',
+      'sceLncUtilGetAppIdOfRunningBigApp',
+      'sceLncUtilGetAppTitleId',
+      'sceLncUtilInitialize',
+      'sceLncUtilLaunchApp',
+      'sceLncUtilSetAppFocus',
+      'sceSystemServiceLaunchApp',
+      'sceUserServiceGetForegroundUser',
+      'sceUserServiceInitialize',
+    ])
+    expect([...new Set(code.match(/"\/[^"]*"/g))].sort()).toEqual([
+      '"/data/ps5-theme"',
+      '"/dev/null"',
+      '"/home.new"',
+      '"/home.txt"',
+      '"/mnt/sandbox"',
+    ])
+    expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
+      'mkdir(FOLDER, 0755)',
+      'open(FOLDER "/home.new", O_WRONLY | O_CREAT | O_TRUNC, 0644)',
+      'rename(FOLDER "/home.new", FOLDER "/home.txt")',
+      'open(FOLDER "/home.txt", O_RDONLY)',
+      'open("/dev/null", O_RDWR)',
+    ])
+    expect(code).not.toMatch(
+      /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_\w+)\s*\(/,
+    )
+    expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
   })
 
   it('is taken for sounds too, which only reads two kinds of file', () => {
     const files = 'native/shelf/src/console_files.rs'
     expect(having(rust, /TcpStream|UdpSocket|std::net/)).toEqual([
       files,
+      'native/shelf/src/home.rs',
       'native/shelf/src/launcher.rs',
     ])
     expect(having(rust, /console_files::/)).toEqual(['native/shelf/src/sound.rs'])

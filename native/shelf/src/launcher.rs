@@ -15,7 +15,7 @@ use pk_protocol::Value;
 
 static HELPER: &[u8] = include_bytes!("../launcher/launch.elf");
 
-const LOADER: u16 = 9021;
+pub const LOADER: u16 = 9021;
 const WEBSRV: u16 = 8080;
 
 pub fn register(reg: &mut ModuleRegistry) {

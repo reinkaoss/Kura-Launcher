@@ -53,6 +53,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
+      # The two programs beside the app are committed as they were built: from these sources.
+      - run: sh native/shelf/launcher/build.sh --check
       - run: pnpm exec prosperokit build --target ps5
       - uses: actions/upload-artifact@v4
         with:
