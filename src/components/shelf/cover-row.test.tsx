@@ -1,6 +1,7 @@
 import { renderNative } from '@prosperokit/testing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Game } from '@/lib/games'
+import { SYSTEM_IDS } from '@/lib/systems'
 import { CoverRow, rowOffset, rowWindow } from './cover-row'
 
 vi.mock('@/lib/library', () => ({
@@ -57,6 +58,12 @@ describe('CoverRow', () => {
     title: `Game ${i}`,
     system: 'ps5',
   })) as Game[]
+
+  it.each(SYSTEM_IDS)('has the title on a cover of %s without a picture', (system) => {
+    const list = games.slice(0, 3).map((game) => ({ ...game, system }))
+    view = renderNative(<CoverRow games={list} index={0} shown aside={false} reduced />)
+    for (const { title } of list) expect(view.find('cover-row')?.text).toContain(title)
+  })
 
   it('marks the game in focus, and only that one', () => {
     view = renderNative(<CoverRow games={games} index={20} shown aside={false} reduced />)

@@ -230,6 +230,10 @@ impl Stage {
             (Some(a), Some(b)) if Arc::ptr_eq(a, b) => {}
             (_, None) => (slot.now, slot.old, slot.appear) = (None, None, 1.0),
             _ => {
+                // Its disc waits until the case is there.
+                if slot.now.is_none() && index == self.focus.target as usize {
+                    self.still = 0.0;
+                }
                 slot.old = slot.now.take();
                 slot.now = case;
                 slot.appear = 0.0;
@@ -249,9 +253,10 @@ impl Stage {
         self.focus.target = target;
     }
 
-    /// Hands over the disc of a game. The one before it goes back into its case first.
+    /// Hands over the disc of a game. The one before it goes back into its case first, unless
+    /// it is the same one, printed again.
     pub fn disc(&mut self, index: usize, face: Arc<Face>) {
-        let same = |d: &Disc| d.index == index && Arc::ptr_eq(&d.face, &face);
+        let same = |d: &Disc| d.index == index && (Arc::ptr_eq(&d.face, &face) || d.face == face);
         if !self.next.as_ref().or(self.disc.as_ref()).is_some_and(same) {
             self.next = Some(Disc { index, face });
         }
@@ -336,6 +341,10 @@ impl Stage {
         self.out.step(dt, if self.out.target > 0.0 { DISC_OUT } else { DISC_IN } * fast);
         if self.next.is_some() && self.out.x < 0.01 {
             (self.disc, self.out) = (self.next.take(), Spring::default());
+        }
+        if self.shows() != View::Disc && self.out.x < 0.01 {
+            // It is painted again when it is wanted.
+            (self.disc, self.next, self.out) = (None, None, Spring::default());
         }
         self.out.moving() || self.next.is_some() || (ready(self) && self.out.target == 0.0)
     }
@@ -931,8 +940,13 @@ mod tests {
         }
     }
 
+    fn printed(rgb: [u8; 3]) -> Arc<Face> {
+        let [r, g, b] = rgb;
+        Arc::new(crate::disc::draw(&crate::texture::Bitmap::new(4, 4, [r, g, b, 255]), 120.0, 1.0))
+    }
+
     fn disc() -> Arc<Face> {
-        Arc::new(crate::disc::draw(&crate::texture::Bitmap::new(4, 4, [90, 120, 40, 255]), 120.0, 1.0))
+        printed([90, 120, 40])
     }
 
     /// The view with the disc, at rest with the disc of the first game out.
@@ -1005,6 +1019,42 @@ mod tests {
     }
 
     #[test]
+    fn a_disc_waits_for_a_case_that_is_drawn_late() {
+        let mut s = alone(3);
+        let case = s.slots[0].now.clone();
+        s.set(s.slots.iter().map(|slot| slot.spec.clone()).collect(), 0);
+        s.disc(0, disc());
+        for _ in 0..30 {
+            s.step(1.0 / 60.0);
+        }
+        s.put(0, case);
+        let mut out = 0.0;
+        for _ in 0..90 {
+            s.step(1.0 / 60.0);
+            assert!(s.slots[0].appear >= 1.0 || s.out.x < 0.004, "{} out of half a case", s.out.x);
+            out = s.out.x;
+        }
+        close(out, 1.0, 0.02, "and then it comes");
+    }
+
+    #[test]
+    fn the_same_disc_printed_again_stays_where_it_is() {
+        let mut s = alone(3);
+        // To a game without one, and back.
+        s.focus(1);
+        settle(&mut s);
+        s.focus(0);
+        settle(&mut s);
+        s.disc(0, disc());
+        s.step(1.0 / 60.0);
+        close(s.out.x, 1.0, 0.02, "it does not go in and come out again");
+        assert!(s.next.is_none());
+        s.view(View::Showcase, false);
+        settle(&mut s);
+        assert!(s.disc.is_none(), "and it is not kept for the other views");
+    }
+
+    #[test]
     fn no_disc_comes_out_while_the_button_is_held_or_of_a_game_without_one() {
         let mut s = alone(30);
         for i in 1..12 {
@@ -1031,7 +1081,7 @@ mod tests {
     #[test]
     fn a_disc_with_a_better_picture_goes_in_and_comes_out_again() {
         let mut s = alone(3);
-        let better = disc();
+        let better = printed([200, 30, 60]);
         s.disc(0, better.clone());
         s.step(1.0 / 60.0);
         assert!(!Arc::ptr_eq(&s.disc.as_ref().unwrap().face, &better), "not in plain sight");
@@ -1054,6 +1104,8 @@ mod tests {
                     let last = place(&s);
                     if back {
                         s.view(from, false);
+                        // It is painted anew for every change of the view.
+                        s.disc(4, disc());
                     }
                     s.step(1.0 / 60.0);
                     let now = place(&s);

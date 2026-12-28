@@ -75,7 +75,7 @@ function Shelf({ games }: { games: Game[] }) {
   let room = INSIDE
   const shown = games.filter((game, i) => {
     room -= (i ? caseSize(game).spine : caseSize(game).width) + gap
-    return room > -gap
+    return room >= -gap
   })
   return (
     <View className="flex-row items-end" style={{ gap }}>

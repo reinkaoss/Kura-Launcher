@@ -19,7 +19,7 @@ const adjustments = [
   [
     'backdrop',
     'Behind the cases',
-    'Light in the colours of the game, which can move or stand still, or its picture.',
+    'Light in the colours of the game, moving or still, or its picture, which Disc always has.',
     backdrops,
   ],
   ['spacing', 'Grid spacing', 'Adjust the space between covers in Gallery and Compact.', spacings],

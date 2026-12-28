@@ -12,7 +12,7 @@ import { LogoMark, useLogo } from './system-badge'
 /** How far a scan's shape may be off its box's; art made for a screen is further off. */
 const SCAN = 0.05
 /** Narrower than this there is no room for letters. */
-const LETTERS = 74
+const LETTERS = 68
 /** The same for what is printed on a strip: a logo falls apart into loose strokes. */
 const PRINT = 20
 
@@ -133,6 +133,8 @@ export function Jacket({ game, width, height }: { game: Game; width: number; hei
     () => (width < LETTERS ? 0 : titleSize(game.title, width, height, room)),
     [game.title, width, height, room],
   )
+  // A low box has room for fewer lines.
+  const most = Math.max(1, Math.min(MOST, Math.floor((height * 0.8) / (size * 1.34 || 1))))
   return (
     <View
       style={{
@@ -151,7 +153,7 @@ export function Jacket({ game, width, height }: { game: Game; width: number; hei
     >
       {size ? (
         <>
-          <Lines width={room} size={size} most={MOST} bold className="text-white">
+          <Lines width={room} size={size} most={most} bold className="text-white">
             {game.title}
           </Lines>
           <View

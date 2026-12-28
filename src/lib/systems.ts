@@ -18,7 +18,7 @@ export interface CaseShape {
   spineRadius?: number
   plastic: string
   label: string
-  /** How wide the disc in it is. Without one the game came on a card or a cartridge. */
+  /** How wide the loose disc in it is, if there is one. That of a PSP game is in a shell. */
   disc?: number
   /** Branding printed on covers that are not box scans already. */
   band?: {

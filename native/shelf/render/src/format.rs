@@ -49,7 +49,8 @@ pub struct CaseSpec {
     pub ink: V3,
     /// Text in the header strip and at the top of the spine.
     pub label: String,
-    /// How wide the disc in it is. 0: a game on a card, a cartridge or no game at all.
+    /// How wide the loose disc in it is. 0: a game on a card, a cartridge or in a shell like a
+    /// UMD, or no game at all.
     pub disc: f32,
 }
 

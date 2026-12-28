@@ -13,7 +13,7 @@ use shelf_render::math::smoothstep;
 use shelf_render::raster::{Behind, Renderer};
 use shelf_render::sprite::Face;
 use shelf_render::stage::{Stage, View};
-use shelf_render::waves::Waves;
+use shelf_render::waves::{Scratch, Waves};
 
 use crate::covers::{Covers, Done, Game, Orders, RETRY};
 
@@ -243,6 +243,11 @@ struct Scenery {
 }
 
 impl Scenery {
+    fn of(picture: Backdrop) -> Scenery {
+        let new = Arc::new(picture);
+        Scenery { old: new.clone(), new, fade: 1.0, key: None, poor: None, disc: None }
+    }
+
     fn change(&mut self, to: Backdrop) {
         // Interrupted half way: carries on from what is on screen.
         self.old = match self.blend() {
@@ -282,6 +287,8 @@ struct Show {
     anew: bool,
     /// The picture of each game is behind the cases, instead of the light.
     pictures: bool,
+    /// The last of them still fades over to the light.
+    leaving: bool,
     scenery: Scenery,
     covers: Covers,
     games: Vec<Game>,
@@ -293,7 +300,6 @@ struct Show {
 
 impl Show {
     fn new(width: usize, height: usize, covers: Covers) -> Show {
-        let plain = Arc::new(Backdrop::plain(width, height));
         Show {
             width,
             height,
@@ -302,14 +308,8 @@ impl Show {
             flow: false,
             anew: false,
             pictures: false,
-            scenery: Scenery {
-                old: plain.clone(),
-                new: plain,
-                fade: 1.0,
-                key: None,
-                poor: None,
-                disc: None,
-            },
+            leaving: false,
+            scenery: Scenery::of(Backdrop::plain(width, height)),
             covers,
             games: Vec::new(),
             keys: Vec::new(),
@@ -363,7 +363,7 @@ impl Show {
                 tired = false;
             }
             let dt = dt.as_secs_f32();
-            let flowing = self.flow && !self.pictures && !self.stage.reduced_motion && !tired;
+            let flowing = self.flow && !self.pictures && !self.leaving && !self.stage.reduced_motion && !tired;
             let moving = self.step(dt, flowing);
             let scene = self.stage.scene(self.behind());
             let mut rgba = Vec::new();
@@ -407,9 +407,15 @@ impl Show {
     /// Goes on by `dt` seconds. False once nothing but the light may still move.
     fn step(&mut self, dt: f32, flowing: bool) -> bool {
         let moving = self.stage.step(dt);
-        if self.pictures {
+        if self.pictures || self.leaving {
             let seconds = if self.text() == Text::Beside { QUICK_FADE_SECONDS } else { FADE_SECONDS };
-            return self.scenery.step(dt, seconds, self.stage.reduced_motion) | moving;
+            let fading = self.scenery.step(dt, seconds, self.stage.reduced_motion);
+            if self.leaving && !(fading && self.scenery.fade < 1.0) {
+                self.leaving = false;
+                // Two pictures as large as the screen, for nothing.
+                self.scenery = Scenery::of(Backdrop::plain(self.width, self.height));
+            }
+            return fading | moving;
         }
         if let Some(colours) = self.stage.colours() {
             self.waves.tint(colours);
@@ -421,8 +427,15 @@ impl Show {
         self.waves.turning() | moving
     }
 
+    /// A picture of the light as it is now.
+    fn still(&self) -> Backdrop {
+        let mut px = vec![0; self.width * self.height * 4];
+        self.waves.rows(0, &mut px, 0.0, &mut Scratch::default());
+        Backdrop { w: self.width, h: self.height, px }
+    }
+
     fn behind(&self) -> Behind<'_> {
-        if !self.pictures {
+        if !self.pictures && !self.leaving {
             return Behind::Waves(&self.waves);
         }
         Behind::Pictures { old: &self.scenery.old, new: &self.scenery.new, fade: self.scenery.blend() }
@@ -450,12 +463,22 @@ impl Show {
             Command::Behind { pictures, flow } => {
                 self.anew |= flow && !self.flow;
                 self.flow = flow;
+                // One fades over to the other: a view can have its own.
                 if self.pictures && !pictures {
-                    // Two pictures as large as the screen, for nothing.
-                    let none = Arc::new(Backdrop::plain(self.width, self.height));
-                    self.scenery =
-                        Scenery { old: none.clone(), new: none, fade: 1.0, key: None, poor: None, disc: None };
+                    if let Some(colours) = self.stage.colours() {
+                        self.waves.tint(colours);
+                        self.waves.settle();
+                    }
+                    self.scenery.change(self.still());
+                    (self.scenery.key, self.scenery.poor, self.scenery.disc) = (None, None, None);
                     self.covers.paint(None);
+                    self.leaving = true;
+                } else if pictures && !self.pictures {
+                    // Nobody has seen the light yet when there are no games.
+                    if !self.leaving && !self.games.is_empty() {
+                        self.scenery = Scenery::of(self.still());
+                    }
+                    self.leaving = false;
                 }
                 self.pictures = pictures;
                 self.scene();
@@ -869,6 +892,51 @@ mod tests {
         assert_eq!(settled(&mut show), bare + 1, "and that of a game with the same picture");
         show.apply(Command::View(View::Showcase));
         assert!(show.scenery.disc.is_none(), "painted anew for the text below the case");
+    }
+
+    #[test]
+    fn the_light_and_the_pictures_fade_over_to_each_other() {
+        let mut show = show(64, 36);
+        show.apply(Command::Behind { pictures: false, flow: true });
+        show.show(games(2), 0);
+        for _ in 0..200 {
+            show.step(1.0 / 60.0, true);
+        }
+        let on_screen = |show: &Show| {
+            let mut out = Vec::new();
+            let scene = shelf_render::raster::Scene { quads: Vec::new(), ..show.stage.scene(show.behind()) };
+            Renderer::new(1).compose(&scene, &mut out);
+            out
+        };
+        let apart = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+        let light = on_screen(&show);
+        show.apply(Command::Behind { pictures: true, flow: false });
+        assert!(apart(&light, &on_screen(&show)) <= 1, "the light stands still until the picture is painted");
+        let key = show.games[0].backdrop_key(Text::Below);
+        let red = Backdrop { w: 64, h: 36, px: [90, 0, 0, 255].repeat(64 * 36) };
+        show.apply(Command::Done(Done::Backdrop { key, made: Scene { behind: red.clone(), disc: None }, whole: true }));
+        while show.step(1.0 / 60.0, false) {}
+        assert!(apart(&red.px, &on_screen(&show)) <= 1);
+
+        show.apply(Command::Behind { pictures: false, flow: true });
+        let mut before = on_screen(&show);
+        assert!(apart(&red.px, &before) <= 1, "the picture is still there");
+        let mut frames = 0;
+        while show.leaving {
+            assert!(show.step(1.0 / 60.0, false), "it does not come to rest on the way");
+            let now = on_screen(&show);
+            assert!(apart(&before, &now) < 24, "no jump");
+            (before, frames) = (now, frames + 1);
+        }
+        assert!(frames > 5);
+        assert!(matches!(show.behind(), Behind::Waves(_)));
+        // Back again half way.
+        show.apply(Command::Behind { pictures: true, flow: false });
+        show.apply(Command::Behind { pictures: false, flow: true });
+        show.step(0.1, false);
+        let half = on_screen(&show);
+        show.apply(Command::Behind { pictures: true, flow: false });
+        assert!(!show.leaving && apart(&half, &on_screen(&show)) <= 1);
     }
 
     #[test]

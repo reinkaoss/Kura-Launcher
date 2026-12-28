@@ -27,6 +27,8 @@ const MARGIN = 96
 /** Millimetres: a box that is larger is shown smaller, or it would stand in the bar at the top. */
 const MOST = { w: 190, h: 176 }
 const DIM = 'rgba(0,0,0,0.3)'
+/** The type on a spine is no smaller: a title that is too long for it ends in dots. */
+const SMALLEST = 14
 /** Millimetres: the hinge side, the opening side, and corners no system gives. */
 const SPINE = 4.5
 const EDGE = 1.6
@@ -115,8 +117,12 @@ export function Spine({
   const colours = printColours(game.system)
   const size = Math.min(24, Math.round(width * 0.5))
   const square = width - 2 * rim
-  // Its name would not fit there.
-  const sign = band && logo ? square : 0
+  // As on the 3D shelf: a wide logo is turned, and has more room along the spine. Without one
+  // there is none: the name of the console would not fit.
+  const shape = logo ? logo.ratio / (logo.part ?? 1) : 0
+  const turned = shape < 0.55 || shape > 1.7
+  const along = Math.round(Math.min(height * 0.28, Math.max(2 * square, height * 0.2)))
+  const sign = band && logo ? (turned ? along : square) : 0
   const above = sign ? 2 * rim + sign : 0
   const room = height - above - Math.round(height * (sign ? 0.05 : 0.11))
   return (
@@ -141,16 +147,28 @@ export function Spine({
         }}
       />
       {band && sign ? (
-        <View className="absolute" style={{ left: rim, top: rim * 2 }}>
+        <View
+          testID="spine-sign"
+          className="absolute"
+          style={{
+            // Turned about its middle.
+            left: rim + (square - sign) / 2,
+            top: rim * 2 + (sign - square) / 2,
+            width: sign,
+            height: square,
+            ...(turned && { transform: [{ rotate: '90deg' }] }),
+          }}
+        >
           <Strip
             id={game.system}
             band={{ ...band, at: 'top', centred: true, rule: undefined }}
             width={sign}
-            height={sign}
+            height={square}
           />
         </View>
       ) : null}
       <Text
+        testID="spine-title"
         numberOfLines={1}
         className="absolute text-center font-semibold text-white"
         style={{
@@ -160,7 +178,10 @@ export function Spine({
           width: room,
           height: width,
           lineHeight: width,
-          fontSize: Math.max(11, Math.min(size, Math.floor(room / textWidth(game.title, BOLD)))),
+          fontSize: Math.max(
+            SMALLEST,
+            Math.min(size, Math.floor(room / textWidth(game.title, BOLD))),
+          ),
           transform: [{ rotate: '90deg' }],
         }}
       >

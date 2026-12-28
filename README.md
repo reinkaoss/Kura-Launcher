@@ -49,7 +49,7 @@ download games are not mine, and I do not support them.
 - **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
 - **Shows play time, last played and trophies** of the selected game.
 - **Six views:** Showcase, Bookshelf, Disc, Gallery, Compact and List, chosen for each tab.
-  In Disc, only games that came on a disc have one.
+  In Disc, only consoles with loose discs have one: not cards or cartridges, nor the UMDs of the PSP.
 - **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
   playing, completed or abandoned.
 - **Media tab** for homebrew and media apps.
@@ -179,8 +179,9 @@ Game titles are sent to those sites to search for them. PlayStation's own sites 
 - **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
   console or status. A filter lasts until you close the app.
 - **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases (moving
-  light, still light, or the picture of the game), the game's logo in the place of its title, the size of the 3D cases,
-  the space between the covers in Gallery and Compact, and when Cinema starts by itself.
+  light, still light, or the picture of the game), the game's logo in the place of its title (Disc always has the
+  picture and the logo), the size of the 3D cases, the space between the covers in Gallery and Compact, and when Cinema
+  starts by itself.
 
 **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
 title in or out of it.
