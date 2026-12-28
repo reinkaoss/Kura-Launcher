@@ -335,6 +335,10 @@ impl Show {
                     tired = true;
                     log("shelf: too slow for flowing light, which stands still until it is chosen again");
                 }
+                if !s.commands.is_empty() {
+                    // Whether anything but the light moves is not known before that is drawn.
+                    s.flowing = false;
+                }
                 std::mem::take(&mut s.commands)
             };
             let now = Instant::now();
@@ -634,9 +638,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(start.elapsed() >= FLOW * 8, "10 pictures in {:?}", start.elapsed());
-        // Whoever presses a button does not wait for it.
+        // Whoever presses a button does not wait for it, and is never told that nothing moves
+        // before it has: a step takes much longer than this.
         t.send(Command::Focus(1));
-        assert!(t.take().moving);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(60) {
+            let taken = t.take();
+            assert!(taken.moving && !taken.flowing, "after {:?}", start.elapsed());
+        }
         // It stands still for whoever wants less movement.
         t.send(Command::ReducedMotion(true));
         settle(&t);
@@ -671,10 +680,11 @@ mod tests {
         let t = Theatre::open(test_services().services, 480, 270);
         t.send(Command::Show(games(3), 0));
         let flow = |flow: bool| t.send(Command::Behind { pictures: false, flow });
-        let flows = || {
+        let becomes = |flowing: bool| {
             let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(5) {
-                if t.take().flowing {
+            while start.elapsed() < Duration::from_secs(20) {
+                let taken = t.take();
+                if taken.flowing == flowing && !taken.moving {
                     return true;
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -682,17 +692,17 @@ mod tests {
             false
         };
         flow(true);
-        assert!(flows());
+        assert!(becomes(true));
+        // It is noticed with the next picture.
         t.shared.lock().pace.tired = true;
-        settle(&t);
-        assert!(!t.take().flowing);
+        assert!(becomes(false), "too slow");
         flow(false);
         flow(true);
-        assert!(flows(), "chosen again");
+        assert!(becomes(true), "chosen again");
         t.shared.lock().pace.tired = true;
-        settle(&t);
+        assert!(becomes(false), "too slow once more");
         t.send(Command::View(View::Bookshelf));
-        assert!(flows(), "another view");
+        assert!(becomes(true), "another view");
     }
 
     #[test]
