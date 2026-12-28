@@ -18,10 +18,21 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
 
-**Contents:** [What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
+**Contents:** [No piracy](#no-piracy) · [What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
 [Controls](#controls) · [Using it](#using-it) · [Is it safe?](#is-it-safe) ·
 [Turn it off or remove it](#turn-it-off-or-remove-it) · [Troubleshooting](#troubleshooting) ·
 [For developers](#for-developers) · [Support](#support) · [Disclaimer](#disclaimer) · [Licence](#licence)
+
+## No piracy
+
+**This project has nothing to do with piracy.** It is a different look for the games that are already on your console.
+- It contains no games, and it does not list, link to, download or install any.
+- It does not remove or get around copy protection, and it contains no jailbreak.
+- It is meant for homebrew and for your own backups of games that you own.
+- When artwork look-ups are on, it asks for pictures and descriptions only, never for games.
+
+Please do not ask here where to get games: such issues will be closed. Versions of this app that were changed to offer or
+download games are not mine, and I do not support them.
 
 ## What it does
 
