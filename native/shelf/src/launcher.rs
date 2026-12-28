@@ -10,7 +10,7 @@ use std::net::{Ipv4Addr, TcpStream};
 #[cfg(unix)]
 use std::os::fd::FromRawFd;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pk_js::{ModuleRegistry, NativeError};
 use pk_protocol::Value;
@@ -139,17 +139,46 @@ fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpSt
     s.write_all(HELPER)?;
     s.write_all(format!("SHELF2 {own} {title}\n").as_bytes())?;
     // Only close this app once the helper has the request.
-    let mut reply = [0u8; 6];
-    s.read_exact(&mut reply)?;
-    match &reply {
-        b"ready\n" => {}
-        b"blind\n" => return Err(Error::other("it cannot tell when this app has closed")),
-        _ => return Err(Error::new(ErrorKind::InvalidData, "unexpected reply")),
-    }
+    answer(&mut s)?;
     // A helper that was slow to start may answer when nobody waits for it any more.
     // Without this it leaves the game alone.
     s.write_all(b"go\n")?;
     Ok(s)
+}
+
+/// The most that is read, and waited, for the helper's word.
+const MOST_SAID: usize = 4096;
+const LONGEST: Duration = Duration::from_secs(8);
+
+/// Waits for the helper's word, on a line of its own. The loader hands over whatever the system
+/// writes while the helper starts as well, and that may come first. All of it goes into the
+/// error: it is the only thing that tells why a helper did not start.
+fn answer(s: &mut impl Read) -> std::io::Result<()> {
+    let since = Instant::now();
+    let mut said = Vec::new();
+    let mut byte = [0u8; 1];
+    let why = loop {
+        if said.len() >= MOST_SAID || since.elapsed() > LONGEST {
+            break "no answer from it".to_owned();
+        }
+        match s.read(&mut byte) {
+            Ok(0) => break "it ended without an answer".to_owned(),
+            Ok(_) => said.push(byte[0]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => break e.to_string(),
+        }
+        match said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next()) {
+            Some(b"ready") => return Ok(()),
+            Some(b"blind") => {
+                return Err(Error::other("it cannot tell when this app has closed"));
+            }
+            _ => {}
+        }
+    };
+    let text = String::from_utf8_lossy(&said);
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = text.chars().filter(|c| !c.is_control()).take(300).collect();
+    Err(Error::new(ErrorKind::InvalidData, format!("{why}; it said {text:?}")))
 }
 
 fn ask_websrv(mut s: TcpStream, title: &str) -> std::io::Result<()> {
@@ -226,6 +255,28 @@ mod tests {
         let (port, t) = serve(Some(HELPER.len()), b"");
         assert_eq!(launch("CUSA12345", OWN, port, closed()).unwrap_err().code, "EHELPER");
         t.join().unwrap();
+    }
+
+    #[test]
+    fn what_the_system_writes_before_the_helper_is_passed_over() {
+        for before in ["", "[loader] pid 97\n", "a\n\nnot ready\nready \n"] {
+            let said = format!("{before}ready\n");
+            assert!(answer(&mut said.as_bytes()).is_ok(), "{before:?}");
+        }
+        let e = answer(&mut &b"warning\nblind\n"[..]).unwrap_err();
+        assert!(e.to_string().contains("cannot tell"), "{e}");
+    }
+
+    #[test]
+    fn a_helper_that_did_not_start_says_what_was_written() {
+        for said in ["", "ready", "not ready\n", "already\n"] {
+            let e = answer(&mut said.as_bytes()).unwrap_err().to_string();
+            assert!(e.contains("ended without") && e.contains(said.trim()), "{e}");
+        }
+        let e = answer(&mut &b"no such\n\x1b symbol\n"[..]).unwrap_err().to_string();
+        assert!(e.ends_with("it said \"no such  symbol\""), "{e}");
+        let e = answer(&mut std::io::repeat(b'x')).unwrap_err().to_string();
+        assert!(e.contains("no answer") && e.len() < 400, "{e}");
     }
 
     #[test]
