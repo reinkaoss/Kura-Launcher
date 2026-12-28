@@ -3,8 +3,10 @@
  * start and `log` lists what the helper did. For home.c an app that starts is open from then on,
  * `behind-<title id>` is an app that only waits behind the home screen, `ending-<title id>` one
  * that is in front but no longer found by its name, `unmounted` makes the
- * shelf fail to start, `nobody` is there before anyone has logged in, and `power` and `closing`
- * hold the console's two signals. */
+ * shelf fail to start, `unpicked` has every start refused until someone has picked a profile,
+ * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
+ * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
+ * asked who has logged in. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -38,6 +40,9 @@ static void did(const char *what, const char *to) {
 
 int sceUserServiceInitialize(void *p) { return p != 0; }
 int sceUserServiceGetForegroundUser(uint32_t *user) {
+  char resting[512];
+  snprintf(resting, sizeof resting, "%s", in("resting"));
+  rename(resting, in("closing"));
   if (access(in("nobody"), F_OK) == 0) return (int)0x80960009;
   return *user = 1, 0;
 }
@@ -122,12 +127,15 @@ int sceLncUtilSetAppFocus(int app, int flag) {
 
 static int start(const char *title) {
   did("start", title);
+  int slow = app_of("slow");
+  if (slow > 0) usleep((useconds_t)slow * 1000);
   /* Busy for as many starts as there are of these. */
   for (char file[] = "busy1"; file[4] <= '9'; file[4]++) {
     if (unlink(in(file)) == 0) return (int)0x80940033;
   }
   if (access(in("refuse"), F_OK) == 0 && strncmp(title, "CUSA", 4) == 0) return (int)0x80a40009;
   if (access(in("unmounted"), F_OK) == 0) return (int)0x80940033;
+  if (access(in("unpicked"), F_OK) == 0) return (int)0x8094000a;
   if (access(in("power"), F_OK) == 0) {
     char file[32];
     snprintf(file, sizeof file, "run-%s", title);

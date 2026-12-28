@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs launch.c and home.c against a pretend console (console.c): what do they start, and when not?
 
-Needs a C compiler. The cases of each run side by side; the longest takes half a minute.
+Needs a C compiler. The cases of each run side by side; the longest takes three quarters of a minute.
 """
 import os
 import socket

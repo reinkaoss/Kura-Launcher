@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn switching_it_on_sends_the_program_and_this_title() {
         let line = b"HOME1 on PPSA91671\n";
-        let (loader, t) = serve(vec![(PROGRAM.len() + line.len(), "on\n")]);
+        let (loader, t) = serve(vec![(PROGRAM.len() + line.len(), "\non\n")]);
         assert!(set(true, OWN, loader, closed()).unwrap());
         let got = t.join().unwrap().remove(0);
         assert!(got.starts_with(PROGRAM) && got.ends_with(line));
@@ -147,8 +147,11 @@ mod tests {
 
     #[test]
     fn what_the_system_writes_before_the_program_is_passed_over() {
-        let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "[elfldr] pid 95\non\n")]);
-        assert!(set(true, OWN, loader, closed()).unwrap());
+        // Also when that does not end its line.
+        for said in ["[elfldr] pid 95\n\non\n", "[elfldr] pid 95\non\n"] {
+            let (loader, _t) = serve(vec![(PROGRAM.len() + 19, said)]);
+            assert!(set(true, OWN, loader, closed()).unwrap());
+        }
         let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "no memory\n")]);
         let why = set(true, OWN, loader, closed()).unwrap_err();
         assert!(why.message.contains("no memory"), "{}", why.message);

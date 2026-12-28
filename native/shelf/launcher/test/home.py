@@ -126,6 +126,37 @@ def it_waits_until_someone_has_logged_in(c: Console):
     c.opens()
 
 
+def nor_does_it_give_up_when_it_is_refused_until_then(c: Console):
+    c.started()
+    c.set("unpicked", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    # For longer than it would try to open the shelf.
+    time.sleep(6)
+    assert len(c.log()) > 5 and set(c.log()[2:]) == {OPENED[0]}, c.log()
+    (c.root / "unpicked").unlink()
+    c.opens()
+
+
+def but_it_does_not_ask_all_night(c: Console):
+    c.set("unpicked", "")
+    c.begin()
+    end = time.monotonic() + 50
+    while len(c.log()) < 30 and time.monotonic() < end:
+        time.sleep(0.1)
+    c.stays(3)
+    # Nothing is said about it.
+    assert c.log() == [OPENED[0]] * 30
+    (c.root / "unpicked").unlink()
+    c.stays()
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
 def it_waits_a_minute_for_the_mounts(c: Console):
     began = time.monotonic()
     c.begin(mounts=free_port())
@@ -156,12 +187,27 @@ def it_gives_up_with_a_reason(c: Console):
     c.stays()
 
 
+def a_slow_start_is_not_taken_for_a_sleep(c: Console):
+    c.started()
+    c.set("unmounted", "")
+    c.set("slow", 1100)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    time.sleep(4)
+    assert c.log()[2:] == [OPENED[0]] * 2, c.log()
+    (c.root / "unmounted").unlink()
+    time.sleep(3)
+    assert c.log()[-2:] == OPENED, c.log()
+
+
 def it_comes_back_after_a_game(c: Console):
     c.started()
     for game in (GAME, OTHER):
         c.close(SHELF)
         c.play(game)
-        c.stays(1)
+        c.stays()
         c.quit(game)
         c.opens()
         time.sleep(1.5)
@@ -288,13 +334,30 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.opens()
 
 
+def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.stays(0.1)
+    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.stays(0.7)
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.stays(0.2)
+    c.open(OTHER)
+    c.stays()
+    c.quit(OTHER)
+    c.opens()
+
+
 def the_folder_of_the_game_goes_first(c: Console):
     c.started()
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(1)
+    c.stays(1.5)
     (c.root / "sandbox" / f"{GAME}_000").rmdir()
     c.opens()
 
@@ -305,11 +368,11 @@ def a_folder_that_stays_only_delays_it(c: Console):
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(1)
+    c.stays(1.8)
     c.opens()
 
 
-def nothing_opens_while_the_console_goes_to_sleep(c: Console):
+def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):
     c.started()
     c.close(SHELF)
     c.play()
@@ -326,11 +389,15 @@ def nothing_opens_while_the_console_goes_to_sleep(c: Console):
     for _ in range(8):
         assert c.ask("ask") == "on\n"
         c.stays(0.1)
-    c.opens()
+    c.stays(3)
     assert c.ask("ask") == "on\n"
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
 
 
-def a_sleep_that_it_did_not_see_counts_too(c: Console):
+def nor_for_what_ended_in_a_sleep_that_it_did_not_see(c: Console):
     c.started()
     c.close(SHELF)
     c.play()
@@ -339,8 +406,88 @@ def a_sleep_that_it_did_not_see_counts_too(c: Console):
     c.quit()
     time.sleep(1.5)
     c.process.send_signal(signal.SIGCONT)
-    c.stays(1.2)
+    c.stays(4)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
     c.opens()
+
+
+def a_game_that_outlives_the_sleep_still_counts(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.set("power", 300)
+    time.sleep(0.5)
+    c.set("power", 1000)
+    c.stays(3)
+    c.end()
+    c.opens()
+
+
+def the_first_short_sign_of_a_sleep_is_enough(c: Console):
+    c.started()
+    c.close(SHELF)
+    # Looking once a second would find some of them.
+    for _ in range(3):
+        c.play()
+        time.sleep(0.5)
+        c.quit()
+        time.sleep(0.5)
+        c.set("closing", 0x40000)
+        time.sleep(0.04)
+        c.set("closing", 0x80004)
+        c.stays(3)
+    # What is left of it is there in normal use too.
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    c.opens()
+
+
+def so_is_one_that_comes_just_before_the_start(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.set("resting", 0x200000)
+    c.quit()
+    c.stays(3)
+    assert (c.root / "closing").exists(), "it did not get that far"
+
+
+def a_shelf_that_starts_into_a_sleep_is_not_brought_forward(c: Console):
+    c.started()
+    c.set("slow", 500)
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    while len(c.log()) < 3:
+        time.sleep(0.02)
+    c.set("closing", 0x40000)
+    time.sleep(1)
+    c.set("power", 300)
+    c.stays(0.5)
+    c.set("power", 1000)
+    c.stays(3)
+    assert c.log()[2:] == OPENED[:1]
+
+
+def a_sleep_during_the_last_try_is_no_failure(c: Console):
+    c.started()
+    c.set("unmounted", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
+    while len(c.log()) < 5:
+        time.sleep(0.02)
+    c.set("power", 300)
+    c.stays()
+    assert c.log()[2:] == OPENED[:1] * 3
 
 
 def a_signal_that_is_still_there_after_the_sleep_is_an_old_one(c: Console):
@@ -353,7 +500,7 @@ def a_signal_that_is_still_there_after_the_sleep_is_an_old_one(c: Console):
     c.set("power", 300)
     time.sleep(0.5)
     c.set("power", 1000)
-    time.sleep(1.5)
+    time.sleep(2.5)
     c.quit()
     c.opens()
 
@@ -364,7 +511,7 @@ def there_are_never_two(c: Console):
     c.set("power", 300)
     time.sleep(0.3)
     c.set("power", 1000)
-    assert c.begin(f"HOME1 on {SHELF}\n") == "on\n"
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
     assert old.wait(4) == 0
     c.stays(1)
     assert c.ask("off") == "off\n" and c.process.wait(3) == 0
@@ -475,12 +622,13 @@ def a_game_that_is_started_at_once_is_no_crash(c: Console):
 
 def the_shelf_switches_it_on(c: Console):
     c.open(SHELF)
-    assert c.begin(f"HOME1 on {SHELF}\n") == "on\n"
+    # On a line of its own, whatever the system has written before.
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
     c.stays(1)
     assert c.ask("ask") == "on\n"
     c.close(SHELF)
     c.play()
-    c.stays(1)
+    c.stays()
     c.quit()
     c.opens()
 
@@ -492,7 +640,7 @@ def switched_off_it_ends_and_stays_off(c: Console):
     # The autoloader sends it again after the next jailbreak.
     assert c.begin() == "" and c.process.wait(5) == 0 and c.log() == OPENED
     c.open(SHELF)
-    assert c.begin(f"HOME1 on {SHELF}\n") == "on\n" and c.ask("ask") == "on\n"
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n" and c.ask("ask") == "on\n"
     assert sorted(p.name for p in (c.root / "own").iterdir()) == ["home.txt"]
 
 
@@ -515,7 +663,7 @@ def only_a_connection_is_listened_to(c: Console):
 
 def another_title_id_is_kept(c: Console):
     c.open("ABCD12345")
-    assert c.begin("HOME1 on ABCD12345\n") == "on\n"
+    assert c.begin("HOME1 on ABCD12345\n") == "\non\n"
     c.process.kill()
     c.process.wait()
     c.close("ABCD12345")

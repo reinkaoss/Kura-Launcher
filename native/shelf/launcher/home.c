@@ -5,9 +5,10 @@
  *   - it has just started, or a game or an app that is not the console's own was open,
  *   - that one has ended, and so has every other. A game that waits behind the home screen has not,
  *   - none of the console's own apps is in front, like the browser or the disc player,
- *   - no app came or went for five seconds,
+ *   - no app came or went for ten seconds,
  *   - the console is not going to sleep or off, and did not just wake up.
  * That happens once. Whoever then closes the shelf, or goes to the home screen, stays there.
+ * Neither does it open for a game that has ended because the console went to sleep.
  *
  * For that it asks the console what is open and whether it stays on, and reads the names in
  * /mnt/sandbox. Before the first time it waits up to a minute for ShadowMountPlus to answer. When
@@ -68,7 +69,8 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 
 /* All in seconds. */
 enum {
-  CALM = 5,          /* without anything new before the shelf is opened */
+  CALM = 10,         /* without anything new before the shelf is opened: the next game that is
+                        started from the home screen may only be seen after eight */
   AWAKE = 10,        /* since the console woke up */
   SANDBOX_GOES = 12, /* the folder of an app that has ended, as in launch.c */
   MOUNTS_COME = 60,  /* ShadowMountPlus, after the start */
@@ -76,8 +78,10 @@ enum {
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
   GIVES_UP = 60,     /* on a console that does not answer */
 };
-/* How often to try. After the start the shelf itself may not be mounted yet. */
-enum { TRIES_AT_START = 10, TRIES = 3 };
+/* How often to try. After the start the shelf itself may not be mounted yet. While nobody is
+ * logged in, one is refused after each CALM: that goes on for five minutes. */
+enum { TRIES_AT_START = 10, TRIES = 3, TRIES_ALONE = 300 / CALM };
+#define NOBODY_IS_LOGGED_IN ((int)0x8094000a)
 
 static char shelf[16] = "PPSA91671";
 
@@ -232,9 +236,11 @@ static long long clock_ms(void) {
   return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
 }
 
-/* The two signals that ShadowMountPlus goes by. The second one comes first, when the
- * home screen starts to close, but not every firmware has to have it. Only its beginning counts:
- * it may still be there after the console woke up. */
+/* The two signals that ShadowMountPlus goes by. The second one comes first, but not every
+ * firmware has to have it. These of its bits say that a sleep, a restart or the end was asked for,
+ * that the time until then runs, or that the home screen closes. 0x80000, which gives it more time,
+ * is left out: it stays set in normal use. Only the beginning counts: a bit may still be there
+ * after the console woke up. */
 static power signals(void) {
   static intptr_t info, status;
   static int has_info, has_status, was_clear;
@@ -246,7 +252,7 @@ static power signals(void) {
     return ASLEEP;
   }
   bits = 0;
-  int closing = flag("SceSystemStateMgrStatus", &status, &has_status, &bits) && bits & 0x200000;
+  int closing = flag("SceSystemStateMgrStatus", &status, &has_status, &bits) && bits & 0x270700;
   was_clear = was_clear || !closing;
   return closing && was_clear ? ASLEEP : WORKING;
 }
@@ -298,7 +304,7 @@ static apps_open others_open(uint32_t *seen) {
   return found;
 }
 
-/* 0, or why not. 1: nobody is logged in yet. */
+/* 0, or why not. 1: not now, as nobody is logged in yet or the console goes to sleep. */
 static int open_shelf(void) {
   launch_param param;
   memset(&param, 0, sizeof param);
@@ -308,13 +314,18 @@ static int open_shelf(void) {
     return 1;
   }
   const char *argv[] = {0};
+  /* Each question to the console takes time, and so does the start. */
+  if (power_now() != WORKING) return 1;
   int result = sceLncUtilLaunchApp(shelf, argv, &param);
+  if (power_now() != WORKING) return result >= 0 ? 0 : 1;
   if (in_front(result)) return 0;
+  if (result == NOBODY_IS_LOGGED_IN) return result;
   /* An error can come back although it is starting, see launch.c. */
   for (int i = 0; i < 40 && power_now() == WORKING; i++, usleep(SECOND * 100)) {
     if (is_up(shelf)) return 0;
   }
-  return result;
+  /* What fails because of a sleep says nothing about the shelf. */
+  return power_now() == WORKING ? result : 1;
 }
 
 int main(void) {
@@ -334,7 +345,8 @@ int main(void) {
   }
   int listener = take_over();
   if (listener < 0) return 1;
-  if (asked && write(STDOUT_FILENO, "on\n", 3) != 3) return 1;
+  /* What the system wrote there before may not have ended its line. */
+  if (asked && write(STDOUT_FILENO, "\non\n", 4) != 4) return 1;
   /* Whoever has sent this program may wait for the end of the connection. */
   int null = open("/dev/null", O_RDWR);
   for (int fd = 0; null >= 0 && fd < 3; fd++) dup2(null, fd);
@@ -346,7 +358,7 @@ int main(void) {
   /* Whether to open the shelf, and what has to end before that: the last app that was in front,
    * and the last one of the console's own. `first` until the shelf was open once: then it may take
    * a while before it can be, and what was used for the jailbreak may be open. */
-  int first = !asked, due = first, tries = TRIES_AT_START;
+  int first = !asked, due = first, tries = TRIES_AT_START, alone = 0;
   char left[16] = "", paused[16] = "";
   int calm = 0, folder = 0, unknown = 0, blind = 0, mounts = 0;
   uint32_t apps = 0;
@@ -355,8 +367,9 @@ int main(void) {
   int up = 0, ours = 0, gone = 0, crashes = 0;
 
   for (long long last = clock_ms(), tick;; last = tick) {
-    /* Without a listener this only waits. */
-    int called = heard(listener, SECOND);
+    /* Without a listener this only waits. The first sign of a sleep may be gone within a second. */
+    int called = 0;
+    for (int i = 0; i < 10 && !(called = heard(listener, SECOND / 10)); i++) power_now();
     tick = clock_ms();
     /* The console stopped this program meanwhile, so it has slept. */
     if (tick - last > 10 * SECOND) awake = calm = ours = 0;
@@ -391,7 +404,8 @@ int main(void) {
       if (reach(PORT) >= 0) return 0;
     }
     if (awake < AWAKE) {
-      awake++;
+      /* What the sleep itself has ended was not closed by anyone. */
+      if (++awake == AWAKE && !first && !is_running(left)) due = 0;
       continue;
     }
 
@@ -409,6 +423,7 @@ int main(void) {
       strcpy(left, front);
       due = crashes < 2;
       tries = first ? TRIES_AT_START : TRIES;
+      alone = 0;
       calm = folder = 0;
       continue;
     }
@@ -456,10 +471,15 @@ int main(void) {
 
     calm = 0;
     int result = open_shelf();
+    /* A slow start is no sleep: for that it has looked at the signals itself. */
+    tick = clock_ms();
     if (result == 1) continue;
     if (result == 0) {
       first = due = gone = 0;
       ours = 1;
+    } else if (result == NOBODY_IS_LOGGED_IN) {
+      /* There is nobody to tell either. */
+      if (++alone == TRIES_ALONE) first = due = 0;
     } else if (--tries <= 0) {
       first = due = 0;
       char text[160];
