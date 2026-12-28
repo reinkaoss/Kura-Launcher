@@ -11,7 +11,8 @@ import { Controls } from './controls'
 import { ScrollBar } from './library-view'
 
 const ROWS = 9
-const unavailable = 'Start websrv to see the files of installed games.'
+const unavailable =
+  'These files could not be read. Check that websrv is running and that the drive of this game is connected.'
 function date(seconds?: number) {
   if (!seconds) return '—'
   const d = new Date(seconds * 1000)
@@ -32,11 +33,14 @@ export function GameFiles({
 }) {
   const focus = useDialogFocus({ returnFocusTo: anchor })
   const control = useRef<NativeHandle>(null)
-  const [trail, setTrail] = useState<Place[]>(() => (game.path ? [location(game.path)] : []))
+  // The console may say where the game is only after this has opened.
+  const [opened, setTrail] = useState<Place[]>([])
+  const trail = opened.length > 0 || !game.path ? opened : [location(game.path)]
   const [info, setInfo] = useState<FileEntry>()
   const [listing, setListing] = useState<Listing>()
   const [index, setIndex] = useState(0)
-  const [line, setLine] = useState(0)
+  const [wanted, setLine] = useState(0)
+  const held = useRef('')
   const { folder, selected } = trail.at(-1) ?? {}
   const titleId = game.id
   useEffect(() => {
@@ -85,6 +89,8 @@ export function GameFiles({
   const lines = path?.match(/[\s\S]{1,54}/gu) ?? []
   const page = info || current?.failed ? 10 : 2
   const more = lines.length > page
+  // Fewer lines are left out once the folder could not be read.
+  const line = Math.min(wanted, Math.max(0, lines.length - page))
   const back = () => {
     setLine(0)
     if (info) setInfo(undefined)
@@ -121,6 +127,9 @@ export function GameFiles({
           onPress={open}
           onKey={(e) => {
             const { phase, button } = e.nativeEvent
+            // A button that is held is pressed again and again: the end is heard once.
+            const again = phase === 'down' && held.current === button
+            held.current = phase === 'down' ? button : ''
             if (phase !== 'down' || !['up', 'down', 'left', 'right'].includes(button)) return
             e.preventDefault()
             e.stopPropagation()
@@ -132,7 +141,7 @@ export function GameFiles({
                   line + (button === 'up' || button === 'left' ? -1 : 1) * page,
                 ),
               )
-              cue(next === line ? 'edge' : 'move')
+              if (next !== line || !again) cue(next === line ? 'edge' : 'move')
               setLine(next)
               return
             }
@@ -140,7 +149,7 @@ export function GameFiles({
             const step =
               button === 'up' ? -1 : button === 'down' ? 1 : button === 'left' ? -ROWS : ROWS
             const next = Math.max(0, Math.min(entries.length - 1, index + step))
-            cue(next === index ? 'edge' : 'move')
+            if (next !== index || !again) cue(next === index ? 'edge' : 'move')
             setIndex(next)
           }}
         >

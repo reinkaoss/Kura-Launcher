@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { type FileEntry, inside, location } from '../lib/game-files'
-import { mounters, savedInstalled } from './console'
+import { mounters, placeOf } from './console'
 import { folderBody, http, safePath } from './gate'
 
 const timeoutMs = 1600
@@ -96,9 +96,9 @@ export async function folderPage({
   offset,
 }: z.infer<typeof input>): Promise<Page | null> {
   if (!safePath(path)) return null
-  const game = (await savedInstalled()).find((g) => g.titleId === titleId)
-  if (!game?.path || !safePath(game.path)) return null
-  const root = location(game.path).folder
+  const place = await placeOf(titleId)
+  if (!place || !safePath(place)) return null
+  const root = location(place).folder
   const key = JSON.stringify([titleId, root])
   if (path === root && !offset) {
     rootKey = key

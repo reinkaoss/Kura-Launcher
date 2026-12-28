@@ -633,8 +633,7 @@ function ShelfPage() {
       id: 'online',
       label: `Online artwork: ${online ? 'on' : 'off'}`,
       off: !online,
-      // A switch that cannot be used does not take the focus: the preview always looks.
-      onPress: () => settingsAt(onConsole ? 'onlineArt' : 'cover-key'),
+      onPress: () => settingsAt('onlineArt'),
     },
     {
       id: 'controller',

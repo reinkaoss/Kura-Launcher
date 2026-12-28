@@ -5,7 +5,7 @@ const request = vi.fn()
 let path = '/data/homebrew'
 vi.mock('./console', () => ({
   mounters: async () => ['http://127.0.0.1:10101/api/v1'],
-  savedInstalled: async () => [{ titleId: 'demo', path }],
+  placeOf: async (titleId: string) => (titleId === 'demo' ? path : undefined),
 }))
 vi.mock('@prosperokit/native/server', () => ({
   http: { request },
@@ -26,10 +26,13 @@ beforeEach(() => {
   request.mockReset()
 })
 
-it.each(['title.exfat', 'title.FFPKG', 'app.pkg'])('opens the parent and selects %s', (name) => {
-  expect(location(`/data/demo/${name}`)).toEqual({ folder: '/data/demo', selected: name })
-  expect(location('/data/demo')).toEqual({ folder: '/data/demo', selected: undefined })
-})
+it.each(['title.exfat', 'title.FFPKG', 'title.ffpfs', 'title.ffpfsc', 'app.pkg', 'Debug Game.pkg'])(
+  'opens the parent and selects %s',
+  (name) => {
+    expect(location(`/data/demo/${name}`)).toEqual({ folder: '/data/demo', selected: name })
+    expect(location('/data/demo')).toEqual({ folder: '/data/demo', selected: undefined })
+  },
+)
 it('uses offset plus the returned limit and orders folders before files across pages', async () => {
   request.mockImplementation(({ body }) => {
     const { offset } = JSON.parse(body)

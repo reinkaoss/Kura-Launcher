@@ -66,6 +66,13 @@ async function listOf(mounter: string) {
 /** Whether nobody listens there, in the words of the console or of the desktop. */
 const isRefused = (e: unknown) => /0x8041013d|refused/i.test(String(e))
 
+/** Where each game is, as the console last said. The saved list lacks it when it could not be written. */
+const places = new Map<string, string>()
+
+/** Where the files of a game are, if the console ever said so. */
+export const placeOf = async (titleId: string): Promise<string | undefined> =>
+  places.get(titleId) ?? (await savedInstalled()).find((g) => g.titleId === titleId)?.path
+
 /** The games the console listed last time. */
 export async function savedInstalled(): Promise<Installed[]> {
   const games = await readCache(CACHE, z.array(installedSchema), [])
@@ -114,6 +121,7 @@ export const fetchInstalled = createServerFn({ method: 'POST' }).handler(
       else if (!first.path && game.path) first.path = game.path
     }
     games = [...seen.values()]
+    for (const { titleId, path } of games) if (path) places.set(titleId, path)
     console.info(`console: ${games.length} games are installed`)
     // By what is on the disk: a game comes and goes with the drive that it is on.
     games = await Promise.all(

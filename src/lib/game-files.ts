@@ -5,10 +5,13 @@ export interface FileEntry {
   modified?: number
 }
 
+/** The files that hold a whole game: an image that is mounted, or a package. */
+const CONTAINER = /\.(?:exfat|ffpkg|ffpfsc?|pkg)$/i
+
 export function location(path: string) {
   const slash = path.lastIndexOf('/')
   const name = path.slice(slash + 1)
-  return /(?:\.(?:exfat|ffpkg)|^app\.pkg)$/i.test(name)
+  return CONTAINER.test(name)
     ? { folder: path.slice(0, slash) || '/', selected: name }
     : { folder: path, selected: undefined }
 }
