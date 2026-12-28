@@ -37,7 +37,7 @@ function ProfilePage() {
 
   return (
     <View className="flex-1 gap-8 px-[96px] pb-[30px] pt-[48px]">
-      <Text className="px-6 text-3xl font-light text-ps-text">Your profile</Text>
+      <Text className="px-6 text-3xl font-bold text-ps-text">Your profile</Text>
       <ScrollView className="flex-1" contentContainerStyle={{ gap: 40, paddingBottom: 24 }}>
         <View className="flex-row items-center gap-10 px-6 pt-2">
           <Avatar profile={profile} size={192} />
@@ -45,7 +45,7 @@ function ProfilePage() {
             <Text
               testID="profile-name"
               numberOfLines={1}
-              className="text-4xl font-light text-ps-text"
+              className="text-4xl font-bold text-ps-text"
             >
               {profile.name}
             </Text>
@@ -73,7 +73,7 @@ function ProfilePage() {
           )}
         />
         <View className="gap-6">
-          <Text className="px-6 text-lg font-light text-ps-text">Avatar</Text>
+          <Text className="px-6 text-lg font-bold text-ps-text">Avatar</Text>
           <View className="flex-row justify-between px-6">
             <Choice
               testID="avatar-console"

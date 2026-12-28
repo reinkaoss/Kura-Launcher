@@ -1,11 +1,11 @@
 import * as native from '@prosperokit/native/client'
 import type { ShelfGame } from '../native-modules'
-import { isArt, isScan } from './box-scans'
+import { isArt } from './box-scans'
 import { type Game, isTitled } from './games'
 import type { Logos } from './system-logos'
 import { system } from './systems'
 
-/** The picture fills the screen: the cases, over the wide art of the game in focus. */
+/** The picture fills the screen: the cases, and what is behind them. */
 export const VIEW = { width: 1920, height: 1080 }
 
 /** How long the shelf may take to answer a call. A picture takes milliseconds. */
@@ -18,7 +18,8 @@ export function toShelf(game: Game, logos: Logos = {}): ShelfGame {
     case: system(game.system).case,
     cover: game.cover,
     art: isArt(game.cover, game.system),
-    logo: isScan(game.cover) ? undefined : (logos[game.system] ?? undefined),
+    logo: logos[game.system] ?? undefined,
+    wordmark: game.logo,
     hero: game.hero,
     titled: isTitled(game),
   }
@@ -48,7 +49,8 @@ function within<T>(call: Promise<T>, ms: number): Promise<T> {
 
 /**
  * Talks to the shelf. Every command wakes a loop that shows pictures until
- * nothing moves any more, so a shelf at rest costs nothing.
+ * nothing moves any more, so a shelf at rest costs nothing but the light that
+ * may flow behind it.
  *
  * A shelf that throws, stops answering or stops drawing is given up for good:
  * `failed` says why, and the app draws its plain shelf instead.
@@ -122,17 +124,19 @@ export class Stage {
     this.#running = true
     try {
       while (this.#again && !this.failed) {
-        this.#again = false
         for (;;) {
+          this.#again = false
           const picture = this.shelf.present({ light: this.light })
           this.last = picture.catch(() => {})
-          const { moving, stalled } = await within(picture, this.patience)
+          const { moving, flowing, stalled } = await within(picture, this.patience)
           if (stalled) this.fail('stopped drawing')
+          if (this.failed) break
+          // What was sent since this one was asked for is not on it yet.
+          if (!moving && this.hasGames && !this.#again) this.#proved()
           // Each call is one frame.
-          if (!moving || this.failed) break
+          if (!moving && !flowing) break
         }
       }
-      if (this.hasGames && !this.failed) this.#proved()
     } catch (e) {
       this.fail('stopped answering', e)
     } finally {

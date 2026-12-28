@@ -6,11 +6,12 @@ use pk_js::NativeError;
 use pk_protocol::Value;
 use shelf_render::format::{Band, CaseSpec, Kind};
 use shelf_render::math::{V3, v3};
+use shelf_render::stage::View;
 use shelf_render::texture::parse_hex;
 
 use crate::covers::Game;
 
-pub fn view(a: &Value) -> Result<(u32, u32), NativeError> {
+pub fn screen(a: &Value) -> Result<(u32, u32), NativeError> {
     let n = |k: &str| {
         a.get_f64(k)
             .filter(|v| (16.0..=3840.0).contains(v))
@@ -18,6 +19,14 @@ pub fn view(a: &Value) -> Result<(u32, u32), NativeError> {
             .ok_or_else(|| NativeError::invalid(format!("shelf.start: bad `{k}`")))
     };
     Ok((n("width")?, n("height")?))
+}
+
+/// A view that this version does not know is the first one.
+pub fn view(a: &Value) -> View {
+    match a.get_str("name") {
+        Some("Bookshelf") => View::Bookshelf,
+        _ => View::Showcase,
+    }
 }
 
 pub fn index(a: &Value, key: &str) -> usize {
@@ -45,6 +54,7 @@ fn game(v: &Value) -> Result<Game, NativeError> {
         title: text("title"),
         cover: uri("cover"),
         logo: uri("logo"),
+        wordmark: uri("wordmark"),
         hero: uri("hero"),
         titled: v.get_bool("titled").unwrap_or(false),
         art: v.get_bool("art").unwrap_or(false),

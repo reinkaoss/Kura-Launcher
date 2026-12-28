@@ -13,6 +13,7 @@ pub mod shrink;
 pub mod sprite;
 pub mod stage;
 pub mod texture;
+pub mod waves;
 
 #[cfg(test)]
 mod testing {
@@ -23,7 +24,7 @@ mod testing {
     use crate::raster::Renderer;
     use crate::shade::Art;
     use crate::sprite::draw;
-    use crate::stage::{Sprites, Stage};
+    use crate::stage::{Case, Stage};
     use crate::texture::{Bitmap, Texture};
 
     pub fn keep() -> CaseSpec {
@@ -62,14 +63,9 @@ mod testing {
     }
 
     /// One case, drawn for a screen `height` high.
-    pub fn sprites(height: usize) -> Sprites {
+    pub fn case(height: usize) -> Case {
         let (spec, art) = item();
-        let (small, large) = Stage::scales(height);
-        let r = Renderer::new(2);
-        Sprites {
-            small: draw(&r, &spec, &art, small, 0.0),
-            large: draw(&r, &spec, &art, large, 1.0),
-            accent: v3(0.5, 0.1, 0.1),
-        }
+        let faces = draw(&Renderer::new(2), &spec, &art, Stage::scale(height));
+        Case { faces, colours: [v3(0.5, 0.1, 0.1); 2] }
     }
 }

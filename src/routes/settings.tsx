@@ -44,7 +44,7 @@ const TOGGLES: ToggleRow[] = [
   {
     key: 'reducedMotion',
     title: 'Reduce motion',
-    description: 'Skip shelf movement, artwork fades and Cinema transitions.',
+    description: 'Skip shelf movement, moving light, artwork fades and Cinema transitions.',
   },
   {
     key: 'lightBar',
@@ -156,7 +156,7 @@ function SettingsPage() {
 
   return (
     <View className="flex-1 gap-5 px-[96px] pb-[30px] pt-[48px]">
-      <Text className="px-6 text-3xl font-light text-ps-text">Settings</Text>
+      <Text className="px-6 text-3xl font-bold text-ps-text">Settings</Text>
       {appearance ? <Appearance close={() => show(false)} anchor={anchor} /> : null}
       <SettingsList
         items={[

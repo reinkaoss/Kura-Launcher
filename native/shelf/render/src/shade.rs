@@ -378,7 +378,8 @@ impl Surface<'_> {
                     (fp.dy.z / s.d, fp.dy.x / s.w),
                 );
                 let flap = line(p.z, hd * 0.55, 0.18, px) * 0.5;
-                let c = self.print(&self.art.spine, (p.z + hd) / s.d, 0.93, steps);
+                // Below the title, or its letters would show there.
+                let c = self.print(&self.art.spine, (p.z + hd) / s.d, 0.985, steps);
                 return self.card(c * (1.0 - flap), nw, lit, view, light);
             }
         };

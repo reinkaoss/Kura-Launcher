@@ -54,21 +54,21 @@ impl Backdrop {
     }
 
     /// Wide key art, cropped to fill the screen. `titled`: the game's logo is part of it.
-    /// It is out of focus then where the page has a logo and text of its own.
+    /// It is out of focus then where the page has text of its own.
     pub fn picture(w: usize, h: usize, art: &Bitmap, titled: bool) -> Backdrop {
         let ratio = w as f32 / h.max(1) as f32;
         let fitted = scaled(art, crop_to(art, ratio), w as u32, h as u32);
         let mut soft = titled.then(|| Soft::of(&fitted, SMALL, 1.0, w, h));
-        let across: Vec<_> = (0..w).map(|x| TITLED.map(|(t, _)| within(t, (x as f32 + 0.5) / w as f32))).collect();
+        let across: Vec<_> = (0..w).map(|x| within(TITLED.0, (x as f32 + 0.5) / w as f32)).collect();
         shaded(w, h, ZONES.map(|z| z.level(&fitted)), |y, row| {
             for (c, p) in row.iter_mut().zip(&fitted.px[y * w..]) {
                 *c = [f32::from(p[0]), f32::from(p[1]), f32::from(p[2])];
             }
             let Some(soft) = soft.as_mut() else { return };
             soft.row(y);
-            let down = TITLED.map(|(_, t)| within(t, (y as f32 + 0.5) / h as f32));
+            let down = within(TITLED.1, (y as f32 + 0.5) / h as f32);
             for (x, (c, a)) in row.iter_mut().zip(&across).enumerate() {
-                let much = (a[0] * down[0]).max(a[1] * down[1]);
+                let much = a * down;
                 if much > 0.0 {
                     let s = soft.at(x);
                     *c = std::array::from_fn(|i| mix(c[i], s[i], much));
@@ -118,12 +118,7 @@ impl Backdrop {
 }
 
 /// Where a picture with a logo in it goes out of focus: x and y, as in `Zone`.
-const TITLED: [([f32; 4], [f32; 4]); 2] = [
-    // Beside the characters, which reach to about the middle.
-    ([0.30, 0.52, 1.0, EDGE], [-EDGE, 0.0, 1.0, EDGE]),
-    // Lower down there are cases before most of them, and a logo may begin sooner.
-    ([0.26, 0.355, 1.0, EDGE], [0.44, 0.515, 1.0, EDGE]),
-];
+const TITLED: ([f32; 4], [f32; 4]) = ([-EDGE, 0.0, 1.0, EDGE], [0.60, 0.72, 1.0, EDGE]);
 
 /// A picture far out of focus, handed out a row at a time.
 struct Soft {
@@ -186,15 +181,13 @@ struct Zone {
 }
 
 const EDGE: f32 = 9.0;
-const TEXTS: usize = 3;
+const TEXTS: usize = 2;
 const ZONES: [Zone; TEXTS] = [
     // The bar at the top.
     Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [-EDGE, 0.0, 0.095, 0.22], limit: 0.17, dimmest: 0.45 },
-    // The game's logo, lines, figures and buttons. They are small, and there may be a logo
-    // in the picture too. Beside the last cases they stand lower.
-    Zone { x: [0.34, 0.61, 1.0, EDGE], y: [-EDGE, 0.0, 0.80, 1.10], limit: 0.09, dimmest: 0.32 },
-    // The hints for the buttons.
-    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.74, 0.91, 1.0, EDGE], limit: 0.17, dimmest: 0.45 },
+    // The game's title, its figures and the buttons, below the cases. They are small, and
+    // there may be a logo in the picture too.
+    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.60, 0.755, 1.0, EDGE], limit: 0.09, dimmest: 0.32 },
 ];
 
 /// 1 between the middle numbers, 0 past the outer ones.
@@ -360,13 +353,12 @@ mod tests {
             let row: Vec<u8> = (from..from + 72).map(|x| b.px[(y * b.w + x) * 4]).collect();
             row.iter().max().unwrap() - row.iter().min().unwrap()
         };
-        // Beside the text, where a logo between the cases begins, and at the very bottom.
-        for (x, y) in [(330, 70), (175, 140), (330, 265)] {
+        for (x, y) in [(40, 200), (175, 220), (330, 265)] {
             let (sharp, soft) = (spread(&plain, x, y), spread(&titled, x, y));
             assert!(sharp > 10 && soft * 3 < sharp, "at {x},{y}: {sharp} {soft}");
         }
-        for y in [70, 140, 265] {
-            assert_eq!(spread(&plain, 40, y), spread(&titled, 40, y));
+        for (x, y) in [(40, 70), (330, 100), (200, 150)] {
+            assert_eq!(spread(&plain, x, y), spread(&titled, x, y));
         }
     }
 
@@ -398,11 +390,10 @@ mod tests {
             for y in (0..1080).step_by(4) {
                 for x in (0..1920).step_by(4) {
                     let bar = y < 100;
-                    let game = x > 1184 && y < 860;
-                    let hints = y > 990;
-                    if bar || game || hints {
+                    let game = y > 820;
+                    if bar || game {
                         let contrast = 1.05 / (light(b, x, y) + 0.05);
-                        assert!(contrast >= if game && !bar { 6.0 } else { 4.5 }, "backdrop {n} at {x},{y}: {contrast}");
+                        assert!(contrast >= if game { 6.0 } else { 4.5 }, "backdrop {n} at {x},{y}: {contrast}");
                     }
                 }
             }

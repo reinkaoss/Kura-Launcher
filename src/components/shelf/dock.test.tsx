@@ -6,7 +6,19 @@ import { Dock, type DockId } from './dock'
 vi.mock('@/lib/use-profile', () => ({ useProfile: () => ({ name: 'Someone' }) }))
 
 const pressed = vi.fn()
-const ids: DockId[] = ['home', 'recent', 'messages', 'online', 'controller', 'profile', 'power']
+const ids: DockId[] = [
+  'home',
+  'recent',
+  'search',
+  'messages',
+  'cinema',
+  'tabs',
+  'online',
+  'controller',
+  'settings',
+  'profile',
+  'power',
+]
 
 function open(shown = true) {
   const bridge = installMockBridge()
@@ -18,7 +30,7 @@ function open(shown = true) {
       messages={createRef()}
       up={createRef()}
       shown={shown}
-      hint
+      reduced
       onFocus={() => {}}
     />,
     { bridge },

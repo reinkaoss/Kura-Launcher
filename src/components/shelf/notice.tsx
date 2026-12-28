@@ -17,7 +17,7 @@ export function Notice({
 }) {
   return (
     <View testID="notice" className="flex-1 items-center justify-center gap-4 px-[96px]">
-      <Text numberOfLines={1} className="text-2xl font-light text-ps-text">
+      <Text numberOfLines={1} className="text-2xl font-bold text-ps-text">
         {title}
       </Text>
       {advice ? <Text className="text-lg text-white/80">{advice}</Text> : null}

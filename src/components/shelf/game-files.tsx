@@ -154,7 +154,7 @@ export function GameFiles({
           }}
         >
           <View className="flex-row items-center gap-6">
-            <Text className="text-3xl font-light text-white">
+            <Text className="text-3xl font-bold text-white">
               {info ? 'File information' : 'Game files'}
             </Text>
             <Text numberOfLines={1} className="flex-1 text-lg text-white/75">

@@ -32,6 +32,9 @@ export function setLastPlace(next: NonNullable<typeof place>) {
 /** The game that was in focus on each tab, to be found again when it is opened again. */
 export const spots: Partial<Record<TabId, string>> = {}
 
+/** When the messages were last looked at. */
+export const seen = { at: 0 }
+
 /** What each tab was narrowed down to, for as long as the app is open. */
 export const filters: Partial<Record<TabId, Filter>> = {}
 

@@ -1,4 +1,5 @@
 import '@prosperokit/native'
+import type { CaseView } from './components/shelf/layout'
 import type { Cue } from './lib/sounds'
 import type { CaseShape } from './lib/systems'
 
@@ -11,8 +12,10 @@ export interface ShelfGame {
   cover?: string
   /** That is a picture and no scan of a box, even where it has the shape of one. */
   art?: boolean
-  /** The console's logo, for the strip above a cover that is no scan of a box. */
+  /** The console's logo, for the spine and for the strip above a cover that is no scan of a box. */
   logo?: string
+  /** The game's own logo, for the spine. Its title stands there without one. */
+  wordmark?: string
   /** Fills the screen behind the cases while this game is in focus. */
   hero?: string
   /** The game's logo is part of that picture. */
@@ -45,14 +48,23 @@ declare module '@prosperokit/native' {
       /** Must finish before an `<Image>` shows `uri`. */
       start(args: { width: number; height: number }): Promise<{ uri: string }>
       /**
-       * Shows the newest picture. Call again for as long as it answers `moving`.
+       * Shows the newest picture. Call again for as long as it answers `moving` or `flowing`,
+       * where only the light behind the cases moves.
        * `stalled`: a picture has been owed for seconds, so the shelf is stuck.
        */
-      present(args: { light: boolean }): Promise<{ moving: boolean; stalled?: boolean }>
+      present(args: { light: boolean }): Promise<{
+        moving: boolean
+        flowing?: boolean
+        stalled?: boolean
+      }>
       show(args: { games: ShelfGame[]; focus: number }): Promise<void>
       focus(args: { index: number }): Promise<void>
-      /** Holds the case in focus beside a panel on the right, alone, or puts it back. */
-      lift(args: { on: boolean }): Promise<void>
+      /** Turns one view into the other; at once while the shelf is empty. */
+      view(args: { name: CaseView }): Promise<void>
+      /** Moves the cases over for a panel on the right, or back. */
+      aside(args: { on: boolean }): Promise<void>
+      /** What is behind them: the picture of each game, or light, which may flow. */
+      behind(args: { pictures: boolean; flow: boolean }): Promise<void>
       motion(args: { reduced: boolean }): Promise<void>
       /** What the last moving frame took. */
       stats(): Promise<{ ms: number; threads: number }>

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { lastPlayed, playTime, progress } from './stats'
+import { lastPlayed, played, playTime, progress } from './stats'
 
 describe('stats', () => {
+  it('says it in short below a case, and nothing for a game that was only looked at', () => {
+    expect(played(59)).toBeUndefined()
+    expect(played(45 * 60 + 59)).toBe('45 min played')
+    expect(played(3600)).toBe('1 h played')
+    expect(played(86 * 3600 + 59 * 60)).toBe('86 h played')
+  })
+
   it('says how long a game was played', () => {
     expect(playTime(0)).toBe('Under a minute')
     expect(playTime(59)).toBe('Under a minute')
