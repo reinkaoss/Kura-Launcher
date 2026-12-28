@@ -105,15 +105,43 @@ static int hung_up(void) {
   return heard(0) && read(STDIN_FILENO, &c, 1) <= 0;
 }
 
-static const char *reason(uint32_t code) {
-  switch (code) {
+/* What the console says while it is still closing the app before, and takes back a moment later.
+ * The makers of ORION saw that on real consoles: asked once a second, it soon starts the next. */
+enum { BUSY = (int)0x80940033, BUSY_ASKS = 12 };
+
+static const char *reason(int code) {
+  switch ((uint32_t)code) {
     case 0x80940031: return "it is not installed";
-    case 0x80940033: return "the console starts no mounted game right now. Is ShadowMountPlus running?";
+    case 0x80940033: return "the console is still busy. Try again soon, or check ShadowMountPlus";
     case 0x80a40009: return "it needs its disc";
     case 0x80a40027: return "the wrong disc is in the drive";
     case 0x80a40028: return "the disc is still being read, try again";
     default: return "the console refused";
   }
+}
+
+typedef enum { STARTED, REFUSED, LEFT_ALONE } outcome;
+
+/* Starts an app and shows it, unless something else is opened meanwhile. `said` is what the
+ * console first and last answered. */
+static outcome start(const char *title, const char *shelf, launch_param *param, int said[2]) {
+  const char *argv[] = {0};
+  said[0] = said[1] = sceLncUtilLaunchApp(title, argv, param);
+  for (int busy = 0, others = 0; !in_front(said[1]);) {
+    int again = said[1] == BUSY ? busy++ < BUSY_ASKS : others++ < 1;
+    /* An error can come back although the app is starting; asking twice would send it to the
+     * background. */
+    for (int i = again && said[1] == BUSY ? 10 : 40; i > 0; i--, usleep(100000)) {
+      if (is_up(title)) return STARTED;
+    }
+    /* What is open now may be this very app: that is for the second look to say. */
+    int other = moved_on(shelf);
+    if (is_up(title)) return STARTED;
+    if (!again) return REFUSED;
+    if (other) return LEFT_ALONE;
+    said[1] = sceSystemServiceLaunchApp(title, (char **)argv, param);
+  }
+  return STARTED;
 }
 
 int main(void) {
@@ -151,7 +179,7 @@ int main(void) {
   /* Starting a mounted game while the shelf is still open can wedge the mount service, so
    * nothing is started until the shelf is gone: 30 seconds for the app, then 12 for its
    * folder, which ShadowMountPlus itself waits 10 for. */
-  char text[160];
+  char text[200];
   for (int closed = 0, app = 300, folder = 120;; usleep(100000)) {
     closed = closed || hung_up();
     /* An app that plays music may have been open all along. */
@@ -175,25 +203,18 @@ int main(void) {
   param.size = sizeof param;
   sceUserServiceGetForegroundUser(&param.user_id);
 
-  const char *argv[] = {0};
   if (moved_on(shelf)) return 1;
-  int result = sceLncUtilLaunchApp(game, argv, &param);
-  if (in_front(result)) return 0;
+  int said[2], back[2];
+  outcome end = start(game, shelf, &param, said);
+  if (end != REFUSED) return end == LEFT_ALONE;
 
-  /* An error can come back although the game is starting; asking twice would
-   * send it to the background. */
-  for (int i = 0; i < 40; i++, usleep(100000)) {
-    if (is_up(game)) return 0;
-  }
-  if (moved_on(shelf)) return 1;
-  if (in_front(sceSystemServiceLaunchApp(game, (char **)argv, &param))) return 0;
-  for (int i = 0; i < 40; i++, usleep(100000)) {
-    if (is_up(game)) return 0;
-  }
-  snprintf(text, sizeof text, "%s did not start: %s (0x%08x)", game, reason((uint32_t)result),
-           (unsigned)result);
+  char last[24] = "";
+  if (said[1] != said[0]) snprintf(last, sizeof last, ", then 0x%08x", (unsigned)said[1]);
+  /* When it was busy at first, the reason is what the console said after that. */
+  snprintf(text, sizeof text, "%s did not start: %s (0x%08x%s)", game,
+           reason(said[said[0] == BUSY]), (unsigned)said[0], last);
   notify(text);
   /* Back to the shelf rather than an empty home screen. */
-  if (!moved_on(shelf)) in_front(sceLncUtilLaunchApp(shelf, argv, &param));
+  if (!moved_on(shelf)) start(shelf, shelf, &param, back);
   return 1;
 }

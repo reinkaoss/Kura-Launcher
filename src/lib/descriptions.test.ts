@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { LISTED } from './collection'
+import samples from '../../samples.json'
 import { describeGame } from './descriptions'
 import texts from './descriptions.json'
 import { gameKey } from './titles'
 
 describe('describeGame', () => {
-  it.each(LISTED.map((g) => g.name))('knows %s, from games.json', (name) => {
+  const names = Object.values(samples).flatMap((games) => games.map((g) => g.name))
+  it.each(names)('knows %s, from samples.json', (name) => {
     expect(describeGame(name)?.about).toBeTruthy()
     expect(describeGame(name)?.story).toBeTruthy()
   })

@@ -2,9 +2,18 @@
 //! render thread; `present` hands the finished picture to the UI engine once per frame.
 //! The types are in `src/native-modules.d.ts`.
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(target_vendor = "sie", feature(alloc_error_hook))]
+
+mod address;
+mod console_files;
 mod covers;
 mod launcher;
+#[cfg(any(target_vendor = "sie", all(test, unix)))]
+mod memory;
 mod parse;
+mod smaller;
+mod sound;
 mod theatre;
 mod user;
 
@@ -20,8 +29,13 @@ use shelf_render::backdrop::Backdrop;
 use theatre::{Command, Theatre, URI};
 
 pub fn register(reg: &mut ModuleRegistry) {
+    #[cfg(target_vendor = "sie")]
+    memory::tell_when_out();
     launcher::register(reg);
+    sound::register(reg);
     user::register(reg);
+    address::register(reg);
+    smaller::register(reg);
     let theatre: Arc<OnceLock<Theatre>> = Arc::default();
 
     let t = theatre.clone();

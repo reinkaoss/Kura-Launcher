@@ -36,6 +36,7 @@ import { useLayout } from '@/components/shelf/layout-store'
 import { defaultShelfName, NAME_LENGTH, renameShelf, shelfName } from '@/components/shelf/top-bar'
 import { toast } from '@/components/ui/toast'
 import type { Game } from '@/lib/games'
+import { cue } from '@/lib/sounds'
 
 export const Route = createFileRoute('/tabs')({ component: TabsPage })
 
@@ -63,12 +64,14 @@ function TabsPage() {
     if (onReset) return
     const id = await createCollection(preferences, save)
     if (!id) return
+    cue('enter')
     // A new row takes the focus when it is the current one. It is at the end.
     setCurrent(id)
     list.current?.scrollTo?.({ y: tabs.length * PITCH, animated: true })
   })
   usePadButton('r2', () => {
     if (!group || onReset) return
+    cue('enter')
     if (deleting !== group.id) {
       setDeleting(group.id)
       return
@@ -78,23 +81,30 @@ function TabsPage() {
     setCurrent('all')
     toast({ title: `${group.name} is deleted`, description: 'Its games are still on your shelf.' })
   })
-  usePadButton(
-    'touchpad',
-    () => !onReset && selected !== 'recent' && save(cycleSort(preferences, selected)),
-  )
+  usePadButton('touchpad', () => {
+    if (onReset || selected === 'recent') return
+    cue('enter')
+    save(cycleSort(preferences, selected))
+  })
   // The focus stays on the tab, but the list does not scroll along by itself.
   const move = (by: -1 | 1) => {
     if (onReset) return
     const next = moveTab(ids, preferences, selected, by)
+    cue(next === preferences ? 'edge' : 'move')
     if (!save(next)) return
     const at = orderedTabs(ids, next, true).indexOf(selected)
     list.current?.scrollTo?.({ y: Math.max(0, (at - 3) * PITCH), animated: true })
   }
   usePadButton('l1', () => move(-1))
   usePadButton('r1', () => move(1))
-  usePadButton('square', () => !onReset && save(cycleView(preferences, selected)))
+  usePadButton('square', () => {
+    if (onReset) return
+    cue('enter')
+    save(cycleView(preferences, selected))
+  })
   usePadButton('triangle', () => {
     if (onReset || selected === 'all') return
+    cue('enter')
     save({
       ...preferences,
       hidden: hidden

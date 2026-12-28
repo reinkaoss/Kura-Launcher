@@ -224,6 +224,17 @@ it('prints nothing on a strip that is too low for it', async () => {
   expect(await loadedCover(122)).not.toContain(logos.ps5)
 })
 
+it("draws the console's strip on a picture that only has the shape of a box", async () => {
+  logos.ps5 = 'data://logos/ps5.png'
+  const pictures = async (source: string) => {
+    const view = await show(cover({ cover: source }))
+    load(view, 282, 353)
+    return view.findAll('Image').map((node) => node.props.src)
+  }
+  expect(await pictures('data://covers/ps5-some-game.png')).toContain(logos.ps5)
+  expect(await pictures('data://covers/ps5-some-game--box.png')).not.toContain(logos.ps5)
+})
+
 it('fits the whole title on a cover without a picture', async () => {
   const lines = async (title: string) =>
     texts(await show(cover({ title }))).filter((text) => text !== 'PS5')

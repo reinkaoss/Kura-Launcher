@@ -100,4 +100,9 @@ describe('toShelf', () => {
     expect(toShelf({ ...game, cover: 'data://covers/ps5-a--box.jpg' }, logos).logo).toBeUndefined()
     expect(toShelf({ ...game, system: 'ps4' }, logos).logo).toBeUndefined()
   })
+
+  it('tells a picture from a scan, which may have the same shape', () => {
+    expect(toShelf(game).art).toBe(true)
+    expect(toShelf({ ...game, cover: 'data://covers/ps5-a--box.jpg' }).art).toBe(false)
+  })
 })

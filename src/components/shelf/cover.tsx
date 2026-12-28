@@ -1,5 +1,6 @@
 import { Image, Text, View } from '@prosperokit/react'
 import { useMemo } from 'react'
+import { isArt } from '@/lib/box-scans'
 import type { Game } from '@/lib/games'
 import { type CaseShape, printColours, type SystemId, standInBand, system } from '@/lib/systems'
 import { textWidth, titleLines } from '@/lib/titles'
@@ -170,11 +171,14 @@ export function Jacket({ game, width, height }: { game: Game; width: number; hei
 /** Art is cut to fill the box when at least this much of it is kept; else it is shown whole. */
 const KEPT = 0.5
 
-/** The strip on a cover of this system. Without the `ratio` of a picture there is none. */
-function stripOf(id: SystemId, ratio: number | undefined) {
+/**
+ * The strip on a cover of this system. Without the `ratio` of a picture there is none.
+ * `art`: it is no scan, whatever its shape.
+ */
+function stripOf(id: SystemId, ratio: number | undefined, art: boolean) {
   const { band: own, w, h } = system(id).case
   // Nothing is added to a scan: it has its own strip.
-  if (ratio && Math.abs(ratio / (w / h) - 1) < SCAN) return undefined
+  if (!art && ratio && Math.abs(ratio / (w / h) - 1) < SCAN) return undefined
   return ratio ? own : standInBand(id)
 }
 
@@ -203,7 +207,9 @@ export function Front({
   const { ratio, failed, late, events } = useArt(game.cover)
   const picture = failed ? undefined : game.cover
   // The shape of a picture is not known before it has loaded.
-  const band = picture && !ratio ? undefined : stripOf(game.system, picture ? ratio : undefined)
+  const art = isArt(picture, game.system)
+  const band =
+    picture && !ratio ? undefined : stripOf(game.system, picture ? ratio : undefined, art)
   const at = band?.at ?? 'top'
   // Millimetres, and not from the pixels: one answer has to do for a cover in all its sizes.
   const box = system(game.system).case

@@ -13,6 +13,10 @@ export const settingsSchema = z.object({
   /** It was said once that artwork can be looked for. */
   artTold: z.boolean().catch(false),
   reducedMotion: z.boolean().catch(false),
+  /** The console's own sounds for moving, selecting and going back. */
+  effects: z.boolean().catch(true),
+  /** The music of the game in focus. */
+  music: z.boolean().catch(true),
   /** Colours the controller's light bar after the game in focus. */
   lightBar: z.boolean().catch(true),
   /** Also shows games from `games.json` that are not installed. */

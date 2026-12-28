@@ -6,9 +6,11 @@
 //! answers, websrv's launch page is used instead.
 
 use std::io::{Error, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, TcpStream};
+#[cfg(unix)]
+use std::os::fd::FromRawFd;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pk_js::{ModuleRegistry, NativeError};
 use pk_protocol::Value;
@@ -32,7 +34,7 @@ pub fn register(reg: &mut ModuleRegistry) {
 }
 
 /// Four capitals and five digits, like every title this may start.
-fn is_title_id(s: &str) -> bool {
+pub fn is_title_id(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 9
         && b[..4].iter().all(u8::is_ascii_uppercase)
@@ -44,56 +46,139 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
     if !is_title_id(title) || !is_title_id(own) {
         return Err(NativeError::invalid(format!("not a title ID: {title:?}")));
     }
-    if let Some(s) = connect(loader) {
-        return ask_helper(s, title, own)
-            // Open until this app ends: that is how the helper knows that it has.
-            .map(std::mem::forget)
-            .map(|()| true)
-            .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
-    }
-    if let Some(s) = connect(websrv) {
-        return ask_websrv(s, title)
-            .map(|()| false)
-            .map_err(|e| NativeError::new("EWEBSRV", format!("websrv refused: {e}")));
-    }
-    Err(NativeError::new(
-        "ENOLAUNCHER",
-        "neither a payload loader (port 9021) nor websrv (port 8080) is running",
-    ))
+    let no_loader = match connect(loader) {
+        Ok(s) => {
+            return ask_helper(s, title, own)
+                // Open until this app ends: that is how the helper knows that it has.
+                .map(std::mem::forget)
+                .map(|()| true)
+                .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
+        }
+        Err(e) => e,
+    };
+    let no_websrv = match connect(websrv) {
+        Ok(s) => {
+            return ask_websrv(s, title)
+                .map(|()| false)
+                .map_err(|e| NativeError::new("EWEBSRV", format!("websrv refused: {e}")));
+        }
+        Err(e) => e,
+    };
+    Err(no_connection(&no_loader, &no_websrv))
 }
 
-fn connect(port: u16) -> Option<TcpStream> {
-    let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let s = match TcpStream::connect_timeout(&to, Duration::from_millis(700)) {
+/// Only a refused connection says that nothing listens there.
+fn no_connection(no_loader: &Error, no_websrv: &Error) -> NativeError {
+    let absent = [no_loader, no_websrv]
+        .iter()
+        .all(|e| e.kind() == ErrorKind::ConnectionRefused);
+    NativeError::new(
+        if absent { "ENOLAUNCHER" } else { "ENOCONNECT" },
+        format!("payload loader (port {LOADER}): {no_loader}; websrv (port {WEBSRV}): {no_websrv}"),
+    )
+}
+
+fn connect(port: u16) -> std::io::Result<TcpStream> {
+    reach(Ipv4Addr::LOCALHOST, port, Duration::from_secs(6))
+}
+
+/// A connection on which nothing takes longer than `limit`.
+pub fn reach(ip: Ipv4Addr, port: u16, limit: Duration) -> std::io::Result<TcpStream> {
+    let first = TcpStream::connect_timeout(&(ip, port).into(), Duration::from_millis(700));
+    let s = or_plain(first, ip, port)?;
+    s.set_read_timeout(Some(limit))?;
+    s.set_write_timeout(Some(limit))?;
+    Ok(s)
+}
+
+/// The console may refuse an app what a time limit needs. On the console itself a connection is
+/// there or refused at once, so it can do without.
+fn or_plain(
+    first: std::io::Result<TcpStream>,
+    ip: Ipv4Addr,
+    port: u16,
+) -> std::io::Result<TcpStream> {
+    match first {
         Err(e) if !matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::TimedOut) => {
-            // The console may refuse an app what a time limit needs. On the console itself a
-            // connection is there or refused at once, so it can do without.
-            TcpStream::connect(to)
+            plain(ip, port).map_err(|then| Error::new(then.kind(), format!("{e}, then {then}")))
         }
         done => done,
     }
-    .ok()?;
-    let limit = Some(Duration::from_secs(6));
-    s.set_read_timeout(limit).ok()?;
-    s.set_write_timeout(limit).ok()?;
-    Some(s)
+}
+
+/// A connection with no options at all. Rust's own library has every socket closed for child
+/// processes, which an app on the console was seen not to be allowed to ask for.
+#[cfg(unix)]
+fn plain(ip: Ipv4Addr, port: u16) -> std::io::Result<TcpStream> {
+    // SAFETY: asks for a new socket.
+    let socket = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
+    if socket < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: it is open and nobody else's. The stream closes it.
+    let stream = unsafe { TcpStream::from_raw_fd(socket) };
+    // SAFETY: all of it may be zero.
+    let mut to: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    to.sin_family = libc::AF_INET as libc::sa_family_t;
+    to.sin_port = port.to_be();
+    to.sin_addr.s_addr = u32::from(ip).to_be();
+    let len = size_of_val(&to) as libc::socklen_t;
+    // SAFETY: the address is as long as is said.
+    match unsafe { libc::connect(socket, (&raw const to).cast(), len) } {
+        0 => Ok(stream),
+        _ => Err(Error::last_os_error()),
+    }
+}
+
+#[cfg(not(unix))]
+fn plain(ip: Ipv4Addr, port: u16) -> std::io::Result<TcpStream> {
+    TcpStream::connect((ip, port))
 }
 
 fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpStream> {
     s.write_all(HELPER)?;
     s.write_all(format!("SHELF2 {own} {title}\n").as_bytes())?;
     // Only close this app once the helper has the request.
-    let mut reply = [0u8; 6];
-    s.read_exact(&mut reply)?;
-    match &reply {
-        b"ready\n" => {}
-        b"blind\n" => return Err(Error::other("it cannot tell when this app has closed")),
-        _ => return Err(Error::new(ErrorKind::InvalidData, "unexpected reply")),
-    }
+    answer(&mut s)?;
     // A helper that was slow to start may answer when nobody waits for it any more.
     // Without this it leaves the game alone.
     s.write_all(b"go\n")?;
     Ok(s)
+}
+
+/// The most that is read, and waited, for the helper's word.
+const MOST_SAID: usize = 4096;
+const LONGEST: Duration = Duration::from_secs(8);
+
+/// Waits for the helper's word, on a line of its own. The loader hands over whatever the system
+/// writes while the helper starts as well, and that may come first. All of it goes into the
+/// error: it is the only thing that tells why a helper did not start.
+fn answer(s: &mut impl Read) -> std::io::Result<()> {
+    let since = Instant::now();
+    let mut said = Vec::new();
+    let mut byte = [0u8; 1];
+    let why = loop {
+        if said.len() >= MOST_SAID || since.elapsed() > LONGEST {
+            break "no answer from it".to_owned();
+        }
+        match s.read(&mut byte) {
+            Ok(0) => break "it ended without an answer".to_owned(),
+            Ok(_) => said.push(byte[0]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => break e.to_string(),
+        }
+        match said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next()) {
+            Some(b"ready") => return Ok(()),
+            Some(b"blind") => {
+                return Err(Error::other("it cannot tell when this app has closed"));
+            }
+            _ => {}
+        }
+    };
+    let text = String::from_utf8_lossy(&said);
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = text.chars().filter(|c| !c.is_control()).take(300).collect();
+    Err(Error::new(ErrorKind::InvalidData, format!("{why}; it said {text:?}")))
 }
 
 fn ask_websrv(mut s: TcpStream, title: &str) -> std::io::Result<()> {
@@ -173,6 +258,28 @@ mod tests {
     }
 
     #[test]
+    fn what_the_system_writes_before_the_helper_is_passed_over() {
+        for before in ["", "[loader] pid 97\n", "a\n\nnot ready\nready \n"] {
+            let said = format!("{before}ready\n");
+            assert!(answer(&mut said.as_bytes()).is_ok(), "{before:?}");
+        }
+        let e = answer(&mut &b"warning\nblind\n"[..]).unwrap_err();
+        assert!(e.to_string().contains("cannot tell"), "{e}");
+    }
+
+    #[test]
+    fn a_helper_that_did_not_start_says_what_was_written() {
+        for said in ["", "ready", "not ready\n", "already\n"] {
+            let e = answer(&mut said.as_bytes()).unwrap_err().to_string();
+            assert!(e.contains("ended without") && e.contains(said.trim()), "{e}");
+        }
+        let e = answer(&mut &b"no such\n\x1b symbol\n"[..]).unwrap_err().to_string();
+        assert!(e.ends_with("it said \"no such  symbol\""), "{e}");
+        let e = answer(&mut std::io::repeat(b'x')).unwrap_err().to_string();
+        assert!(e.contains("no answer") && e.len() < 400, "{e}");
+    }
+
+    #[test]
     fn a_helper_that_cannot_watch_this_app_starts_nothing() {
         let (port, t) = serve(Some(HELPER.len()), b"blind\n");
         let e = launch("CUSA12345", OWN, port, closed()).unwrap_err();
@@ -202,5 +309,34 @@ mod tests {
     fn says_so_when_nothing_can_launch() {
         let e = launch("CUSA12345", OWN, closed(), closed()).unwrap_err();
         assert_eq!(e.code, "ENOLAUNCHER");
+    }
+
+    #[test]
+    fn does_not_call_it_absent_when_the_console_forbids_the_connection() {
+        let refused = Error::from(ErrorKind::ConnectionRefused);
+        let forbidden = Error::other("not for this app");
+        for (loader, websrv) in [(&forbidden, &refused), (&refused, &forbidden)] {
+            let e = no_connection(loader, websrv);
+            assert!(e.code == "ENOCONNECT" && e.message.contains("not for this app"), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn a_connection_that_the_console_forbids_is_made_without_options() {
+        let line = b"SHELF2 PPSA91671 CUSA12345\n";
+        let (port, t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
+        let forbidden = || Err(ErrorKind::InvalidInput.into());
+        let s = or_plain(forbidden(), Ipv4Addr::LOCALHOST, port).unwrap();
+        let s = ask_helper(s, "CUSA12345", OWN).unwrap();
+        assert!(t.join().unwrap().starts_with(HELPER));
+        drop(s);
+
+        let e = or_plain(forbidden(), Ipv4Addr::LOCALHOST, closed()).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::ConnectionRefused);
+        assert!(e.to_string().contains("invalid input"), "{e}");
+        // What is refused by whoever is asked is not asked again.
+        let (port, _t) = serve(Some(1), b"");
+        let refused = Err(ErrorKind::ConnectionRefused.into());
+        assert!(or_plain(refused, Ipv4Addr::LOCALHOST, port).is_err());
     }
 }

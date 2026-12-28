@@ -10,6 +10,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
+    "postinstall": "node scripts/fresh-toolkit.mjs",
     "dev": "node scripts/host.mjs dev",
     "build": "tsc -b",
     "build:host": "node scripts/host.mjs build --target host",
@@ -18,7 +19,7 @@
     "preview": "node scripts/host.mjs preview",
     "art": "node scripts/fetch-art.mjs",
     "test": "vitest run",
-    "test:native": "cargo test --release --manifest-path native/shelf/render/Cargo.toml && python3 native/shelf/launcher/test/run.py",
+    "test:native": "cargo test --release --manifest-path native/shelf/render/Cargo.toml && cargo test --manifest-path native/shelf/sound/Cargo.toml && node scripts/test-native.mjs && python3 native/shelf/launcher/test/run.py",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit"

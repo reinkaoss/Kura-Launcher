@@ -42,6 +42,19 @@ describe('Settings', () => {
     online = false
   })
 
+  it.each([
+    [{ effects: true, music: true }, 'Effects and music', { effects: true, music: false }],
+    [{ effects: true, music: false }, 'Effects only', { effects: false, music: true }],
+    [{ effects: false, music: true }, 'Music only', { effects: false, music: false }],
+    [{ effects: false, music: false }, 'Off', { effects: true, music: true }],
+  ])('says what is heard, and goes on to the next: %s', async (sounds, name, next) => {
+    settings = { ...defaultSettings, ...sounds }
+    const { row, fireEvent } = await open('ps5')
+    expect(row('sounds').text).toContain(name)
+    await act(async () => fireEvent(row('sounds'), 'press'))
+    expect(update.mock.calls).toEqual([[next]])
+  })
+
   it('says that the key is saved only when it is', async () => {
     const { row, fireEvent } = await open('ps5')
     update.mockResolvedValue(false)

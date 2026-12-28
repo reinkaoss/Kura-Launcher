@@ -33,6 +33,8 @@ pub struct Inputs<'a> {
     pub title: &'a str,
     /// Box scan, digital cover or console icon.
     pub cover: Option<&'a Bitmap>,
+    /// It is known to be no scan, whatever its shape.
+    pub art: bool,
     /// The console's logo on a clear background, for the header strip. Its name in
     /// plain letters stands there without one.
     pub logo: Option<&'a Bitmap>,
@@ -118,6 +120,7 @@ fn front(spec: &CaseSpec, i: &Inputs, accent: V3) -> Bitmap {
     };
     let (w, h) = size(spec.front_size(), DPMM);
     if let Some(c) = i.cover
+        && !i.art
         && is_scan(c, spec.front_ratio())
     {
         return scaled(c, crop_to(c, w as f32 / h as f32), w, h);
@@ -667,7 +670,7 @@ mod tests {
     use crate::testing::keep;
 
     fn inputs<'a>(title: &'a str, cover: Option<&'a Bitmap>) -> Inputs<'a> {
-        Inputs { title, cover, logo: None }
+        Inputs { title, cover, art: false, logo: None }
     }
 
     #[test]
@@ -711,6 +714,15 @@ mod tests {
         let scan = Bitmap::new((h as f32 * spec.front_ratio()) as u32, h, [200, 10, 10, 255]);
         let p = compose(&spec, &inputs("Game", Some(&scan)));
         assert!(p.front.get(5, 5)[0].abs_diff(200) < 4);
+    }
+
+    #[test]
+    fn art_in_the_shape_of_a_box_gets_the_header_strip_too() {
+        let spec = keep();
+        let art = Bitmap::new((1000.0 * spec.front_ratio()) as u32, 1000, [200, 10, 10, 255]);
+        let p = compose(&spec, &Inputs { art: true, ..inputs("Game", Some(&art)) });
+        assert_eq!(p.front.get(p.front.w - 3, 3)[..3], encode(spec.band_color));
+        assert!(p.front.get(10, p.front.h - 10)[0].abs_diff(200) < 4);
     }
 
     #[test]

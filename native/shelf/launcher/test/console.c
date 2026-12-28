@@ -43,6 +43,12 @@ int sceLncUtilGetAppId(const char *title) {
 }
 
 int sceLncUtilGetAppIdOfRunningBigApp(void) {
+  /* Once it was asked for, a game may come up between any two looks. */
+  if (access(in("log"), F_OK) == 0) {
+    char late[512];
+    snprintf(late, sizeof late, "%s", in("late"));
+    rename(late, in("run-CUSA11111"));
+  }
   int newest = (int)0x80940004;
   DIR *dir = opendir(in(""));
   for (struct dirent *e; dir && (e = readdir(dir));) {
@@ -62,7 +68,12 @@ int sceLncUtilSetAppFocus(int app, int flag) {
 
 static int start(const char *title) {
   did("start", title);
+  /* Busy for as many starts as there are of these. */
+  for (char file[] = "busy1"; file[4] <= '9'; file[4]++) {
+    if (unlink(in(file)) == 0) return (int)0x80940033;
+  }
   if (access(in("refuse"), F_OK) == 0 && strncmp(title, "CUSA", 4) == 0) return (int)0x80a40009;
+  if (access(in("unmounted"), F_OK) == 0) return (int)0x80940033;
   return 900;
 }
 int sceLncUtilLaunchApp(const char *title, const char *argv[], void *param) {

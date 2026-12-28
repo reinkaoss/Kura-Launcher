@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { prosperokit } from '@prosperokit/vite'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -25,25 +26,18 @@ function typeface(): Plugin {
   }
 }
 
-/** The desktop host can exercise both Switch generations without changing console libraries. */
+/**
+ * Without games of your own in `games.json`, the desktop preview shows a few samples. The
+ * console never does: what is not installed there and not on that list is not yours.
+ */
 function previewGames(): Plugin {
   return {
     name: 'preview-games',
     enforce: 'pre',
-    transform(code, id) {
+    async transform(code, id) {
       if (!process.env.PK_HOST_BIN || id !== `${process.cwd()}/games.json`) return
-      const games = JSON.parse(code) as Record<string, { name: string; about?: string }[]>
-      games.Switch ??= []
-      const titles = games.Switch
-      for (const name of [
-        'Super Mario Odyssey',
-        'Mario Kart 8 Deluxe',
-        'Metroid Dread',
-        'Animal Crossing: New Horizons',
-      ]) {
-        if (!titles.some((entry) => entry.name === name)) titles.push({ name })
-      }
-      return { code: JSON.stringify(games), map: null }
+      if (Object.keys(JSON.parse(code)).length > 0) return
+      return { code: await readFile('samples.json', 'utf8'), map: null }
     },
   }
 }

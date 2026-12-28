@@ -6,9 +6,10 @@ import { settingsSchema } from '../lib/settings'
  * have set up: it writes to its own folder, asks what is running there and changes
  * none of it. Whatever is not listed here is refused, whoever asks.
  *
- * Two things do not come by here. Starting a game: `native/shelf/src/launcher.rs`. And the
- * small pictures to choose a cover from, which the engine fetches by the addresses that
- * `searchCovers` found; it finds none while going online is switched off.
+ * Three things do not come by here. Starting a game: `native/shelf/src/launcher.rs`. Reading
+ * the sounds of the console: `native/shelf/src/console_files.rs`. And the small pictures to
+ * choose a cover from, which the engine fetches by the addresses that `searchCovers` found; it
+ * finds none while going online is switched off.
  */
 
 type HttpRequest = Parameters<typeof native.http.request>[0]
@@ -25,9 +26,12 @@ function own(path: string): string {
 const QUESTIONS: [method: string, url: RegExp][] = [
   // websrv: files of the console, and whether it is there at all.
   ['GET', /^http:\/\/127\.0\.0\.1:8080\/(fs\/|version$)/],
-  // ShadowMountPlus: the list of games, for which it wants a POST, and their icons.
+  // ShadowMountPlus, or who stands in for it: the list of games, for which it wants a POST, and
+  // their icons. Also by the console's own address: see `here`.
   ['POST', /^http:\/\/127\.0\.0\.1:10101\/api\/v1\/games$/],
   ['GET', /^http:\/\/127\.0\.0\.1:10101\/api\/v1\/games\/icon\?title_id=[A-Z]{4}\d{5}$/],
+  // Kraken Mount: what the home screen has behind a game.
+  ['GET', /^http:\/\/127\.0\.0\.1:8097\/pic\/[A-Z]{4}\d{5}$/],
 ]
 
 /** A site on the internet. The console and what else is in the home have no such name. */
@@ -58,13 +62,34 @@ export async function mayGoOnline(): Promise<boolean> {
   }
 }
 
+/**
+ * The console's own address in the home network. By that one ShadowMountPlus is reached where
+ * Kraken Mount stands in for it: that listens on 127.0.0.1 alone, and so in front of it.
+ */
+export async function ownAddress(): Promise<string | null> {
+  if ((await native.system.info()).platform !== 'ps5') return null
+  return native.custom.shelf.address().then(
+    ({ ip }) => ip,
+    () => null,
+  )
+}
+
+const MOUNTS = /^http:\/\/([\d.]+)(?=:10101\/)/
+
+/** The same question to 127.0.0.1, if it is one to ShadowMountPlus by the console's own address. */
+async function here(url: string): Promise<string> {
+  const ip = MOUNTS.exec(url)?.[1]
+  return ip && ip === (await ownAddress()) ? url.replace(MOUNTS, 'http://127.0.0.1') : url
+}
+
 async function isAllowed({ url, method = 'GET' }: HttpRequest): Promise<boolean> {
   if (WEBSITE.test(url)) {
     if (method !== 'GET' || (SONY.test(url) && !(await mayAskSony()))) return false
     return mayGoOnline()
   }
   if (/(^|\/)(\.|%2e){2}(\/|$|\?)/i.test(url)) return false
-  return QUESTIONS.some(([m, u]) => m === method && u.test(url))
+  const question = await here(url)
+  return QUESTIONS.some(([m, u]) => m === method && u.test(question))
 }
 
 export const http = {

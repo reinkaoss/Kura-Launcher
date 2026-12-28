@@ -405,6 +405,8 @@ describe('covers', () => {
     expect(await fetchHero({ data })).toMatchObject({
       file: 'data://covers/ps4-bloodborne-hero.png',
     })
+    expect(askedOf('Named_Boxarts')).not.toHaveLength(0)
+    expect(askedOf('Named_Logos'), 'libretro has none for this console').toHaveLength(0)
   })
 
   it("reads past the consoles in a store name, and prefers this console's edition", async () => {
@@ -587,6 +589,17 @@ describe('covers', () => {
     expect(asked[0]).toMatch(/^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[0-9a-f]{40}\//)
     const choices = await searchCovers({ data })
     expect(choices.map((choice) => choice.source)).toEqual(['Box scan', 'Steam'])
+  })
+
+  it('marks a scan from libretro too, and no other picture', async () => {
+    web.set('Named_Boxarts/Some Game (USA).png', png)
+    const data = { system: 'ps4', title: 'Some Game' } as const
+    expect(await fetchScan({ data })).toBe('data://covers/ps4-some-game--box.png')
+    web.set('term=Another Game', '{"items":[{"id":3,"name":"Another Game"}]}')
+    web.set('apps/3/library_600x900', jpg)
+    expect(await fetchScan({ data: { system: 'ps4', title: 'Another Game' } })).toBe(
+      'data://covers/ps4-another-game.jpg',
+    )
   })
 
   it('never takes the box of another game, or of another system', async () => {

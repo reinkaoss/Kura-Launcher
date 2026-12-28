@@ -1,5 +1,6 @@
 import { type NativeHandle, Text, useAppInfo, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
+import { rowTextClass, useOnSelection } from '@prosperokit/ui/primitives'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
@@ -8,8 +9,10 @@ import { askText } from '@/components/shelf/keyboard'
 import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
+import { LISTED } from '@/lib/collection'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
+import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/settings')({ component: SettingsPage })
 
@@ -27,6 +30,9 @@ interface ToggleRow {
 
 /** Most changes are saved before anyone could read that they are being saved. */
 const SLOW_MS = 400
+
+/** Whether there are games on the shelf that need not be installed. */
+const COLLECTS = LISTED.length > 0
 
 const TOGGLES: ToggleRow[] = [
   {
@@ -62,6 +68,29 @@ const TOGGLES: ToggleRow[] = [
   },
 ]
 
+/** What of the console may be heard, in the order in which it is stepped through. */
+const SOUNDS = [
+  { effects: true, music: true, name: 'Effects and music' },
+  { effects: true, music: false, name: 'Effects only' },
+  { effects: false, music: true, name: 'Music only' },
+  { effects: false, music: false, name: 'Off' },
+] as const
+
+/** The text of a row, with its lines close together: so many rows need the room between them. */
+function Line({ children, muted }: { children: string; muted?: boolean }) {
+  const focused = useOnSelection()
+  return (
+    <Text
+      className={cn(
+        muted ? 'text-sm leading-[26px]' : 'text-base font-medium leading-[32px]',
+        rowTextClass(focused, muted ? 'muted' : undefined),
+      )}
+    >
+      {children}
+    </Text>
+  )
+}
+
 function SettingsPage() {
   const [first] = useState(opensAt.row)
   useEffect(() => {
@@ -94,6 +123,14 @@ function SettingsPage() {
     await update({ [key]: on })
     clearTimeout(slow)
     setSaving((now) => (now === key ? undefined : now))
+  }
+
+  const heard = SOUNDS.findIndex(
+    ({ effects, music }) => effects === settings.effects && music === settings.music,
+  )
+  const nextSounds = () => {
+    const { effects, music } = SOUNDS[(heard + 1) % SOUNDS.length] ?? SOUNDS[0]
+    void update({ effects, music })
   }
 
   const toggle = ({ key, title, description, on = settings[key], disabled }: ToggleRow) => ({
@@ -156,15 +193,29 @@ function SettingsPage() {
               </Text>
             ),
           },
-          ...TOGGLES.map((row) =>
+          {
+            key: 'sounds',
+            title: 'Sounds',
+            description:
+              'Your own console’s sounds, and the music of the selected game. Needs websrv.',
+            onPress: nextSounds,
+            trailing: ({ focused }: { focused: boolean }) => (
+              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
+                {SOUNDS[heard]?.name}
+              </Text>
+            ),
+          },
+          ...TOGGLES.filter((row) => COLLECTS || row.key !== 'showCollection').map((row) =>
             // Only the 3D shelf sets the light.
             toggle({ ...row, disabled: row.key === 'lightBar' && !settings.cases3d }),
           ),
         ].map((item) => ({
           ...item,
+          title: <Line>{item.title}</Line>,
+          description: <Line muted>{item.description}</Line>,
           autoFocus: item.key === first,
           // All of them fit on the page, so that none is ever cut in half.
-          className: 'h-[82px] min-h-0 py-0',
+          className: 'h-[76px] min-h-0 py-0',
         }))}
       />
       <View className="flex-row justify-end">

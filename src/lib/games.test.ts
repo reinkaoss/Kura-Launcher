@@ -118,6 +118,23 @@ describe('games', () => {
     })
   })
 
+  it("prefers the console's own background, but not in a package with another console's game", () => {
+    const [scene, file] = ['data://scenes/PPSA01234.jpg', 'data://covers/wide.jpg']
+    const found = { file, logo: null, titled: true, keyed: false, sources: ART_SOURCES }
+    const look = (edits: Edits, heroes = {}, has: Partial<Installed> = { scene }) => {
+      const more = { installed: [{ ...zelda, ...has }], heroes }
+      const { hero, titled } = byId(build(edits, more), 'PPSA01234')
+      return { hero, titled }
+    }
+    const online = { 'ps5-legend-of-zelda-ocarina-of-time': found }
+    expect(look({})).toEqual({ hero: scene, titled: false })
+    expect(look({}, online)).toEqual({ hero: scene, titled: false })
+    expect(look({}, online, {})).toEqual({ hero: file, titled: true })
+    const moved: Edits = { PPSA01234: { system: 'n64' } }
+    expect(look(moved, online)).toEqual({ hero: file, titled: true })
+    expect(look(moved), 'better than none').toEqual({ hero: scene, titled: false })
+  })
+
   it('asks again for a wide picture only when a key could help', () => {
     const now = { logo: 'data://a-logo.png', sources: ART_SOURCES }
     expect(isSettled({ ...now, file: null, keyed: false }, '')).toBe(true)

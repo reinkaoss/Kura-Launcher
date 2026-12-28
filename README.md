@@ -63,8 +63,10 @@ download games are not mine, and I do not support them.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Installing this app    | An FTP server (port 2121), and [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus), which puts it on the home screen |
 | Listing your games     | ShadowMountPlus **1.7 or newer** (port 10101)                                                                                  |
+| Stock backgrounds      | websrv (port 8080), or Kraken Mount (port 8097) for PS5 games                                                                  |
 | Starting games         | A payload loader (port 9021), or websrv (port 8080)                                                                            |
 | Play time and trophies | websrv (port 8080)                                                                                                             |
+| Sounds and game music  | websrv (port 8080), best 0.35 or newer                                                                                         |
 
 Starting games through the payload loader works on firmware **up to 13.60**. On newer firmware the app says that
 the game did not start, and you can still start it from the home screen.
@@ -98,11 +100,12 @@ To check your setup first, run `pnpm exec prosperokit doctor --ps5 192.168.1.50`
 ### The first time on your console
 
 Try one new thing at a time:
-1. **Hold L2 while the app opens.** It starts with a flat shelf, without any of its own 3D code.
+1. **Hold L2 while the app opens.** It starts with a flat shelf and no sound, without any of its own 3D or sound code.
 2. Leave _Look for artwork online_ off for now.
 3. When your games are listed, press ✕ on one and see that it starts.
 4. Open the app again and switch on _3D cases_ in Settings.
-5. Switch on _Look for artwork online_ if you want covers to be found.
+5. Then _Sounds_, first _Effects only_.
+6. Switch on _Look for artwork online_ if you want covers to be found.
 
 ## Controls
 
@@ -137,7 +140,10 @@ and an older original, the remake is chosen. What you choose yourself always win
 
 ### Covers, backgrounds and logos
 
-On a console nothing is looked up until you switch on **Settings → Look for artwork online**. Then each game is
+The background of an installed game is the one that your console's own home screen has, if websrv or Kraken Mount can
+hand it out. It is read once and kept in this app's folder.
+
+On a console nothing else is looked up until you switch on **Settings → Look for artwork online**. Then each game is
 looked up once, and what is found is kept on the console. Until then a game shows the icon from its tile, or a case
 with its title printed on it.
 - **Covers:** scans of printed boxes first, then libretro, Steam and Nintendo's site.
@@ -170,8 +176,22 @@ artwork, controller light, profile, and close this app. The PS button still open
 
 ### Games you own but have not installed
 
-List them in `games.json`, by console, before you build. Settings can show or hide them. Give a game an `"about"` to
-write its description yourself.
+List them in `games.json`, by console, before you build. Settings can then show or hide them. Give a game an `"about"` to
+write its description yourself. The list is empty at first; `samples.json` shows how it is written.
+
+### Sounds and music
+
+Moving, selecting and going back sound as they do on your console, and a game that has music on the home screen plays it
+here too, a moment after you select it. Both are read from your own console through websrv each time the app opens. They
+are kept in memory only, and none of them are in this repository. Without websrv the app is silent. _Sounds_ in Settings
+switches either of them off, or both.
+
+Music longer than a minute starts again after that. When you go to the home screen it fades, and it comes back with the
+first button you press here again.
+
+The desktop preview is silent too, unless you give it the address of a console on your own network on which websrv is
+running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`. Then you hear that console's interface sounds. The music of games plays
+on the console only.
 
 ### Extra details and screenshots
 
@@ -183,21 +203,20 @@ Optional: `game-details.json` in the app's own folder can give a game a `genre`,
 No homebrew is free of risk, but this app is built to stay out of the way:
 - **It is an ordinary app.** It does not replace the home screen, start with the console, or patch or install
   anything in the system. Close it and your console is as it was.
-- **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and play times and trophies
-  through websrv. It changes nothing there.
+- **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and from Kraken Mount if you
+  use that too, and play times, trophies, sounds and backgrounds through websrv. It changes nothing there.
 - **It is offline** until you switch artwork look-ups on.
-- **It makes no sounds** of its own.
 
 **The one payload.** When you press ✕ on a game, a small helper is sent to your payload loader. It waits until this app
 has closed, starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Like
 every payload it is started with the loader's kernel access, so it carries the same small risk as any other. Switch off
 _Start games from this app_ in Settings and nothing is ever sent.
 
-**If the 3D cases cause trouble**, four things guard against it:
-- _3D cases_ in Settings switches them off for good.
-- Holding **L2 while the app opens** switches them off before any of their code runs.
-- If the app closed before it drew its first shelf, 3D is off the next time and the app says so. Closing it by hand that
-  early looks the same.
+**If the 3D cases or the sounds cause trouble**, four things guard against it:
+- _3D cases_ and _Sounds_ in Settings switch them off for good.
+- Holding **L2 while the app opens** switches both off before any of their code runs.
+- If the app closed before it drew its first shelf, both are off the next time and the app says so. Closing it by hand
+  that early looks the same.
 - If the shelf stops drawing for a few seconds, the flat shelf takes over.
 
 ## Turn it off or remove it
@@ -214,15 +233,18 @@ Nothing keeps running.
 
 ## Troubleshooting
 
-| What you see                             | What to do                                                                                                              |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer, then open the app again. Until then it shows the games from last time.              |
-| A game does not start                    | Check that your payload loader or websrv is running. If ShadowMountPlus mounted the game, check that it is running too. |
-| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                            |
-| "3D cases are turned off"                | The app closed too early last time, or you held L2. Switch them on again in Settings.                                   |
-| No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                      |
-| No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                    |
-| The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                               |
+| What you see                             | What to do                                                                                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer. The app goes on asking for some minutes, and shows the games from last time until it has an answer. |
+| A game does not start                    | Give it half a minute, as a busy console is asked again. Then check your payload loader, websrv and ShadowMountPlus.                    |
+| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                                            |
+| "3D cases and sounds are turned off"     | The app closed too early last time, or you held L2. Switch them on again in Settings.                                                   |
+| No sounds                                | Start websrv, then open the app again. Not every game has music.                                                                        |
+| No covers                                | Switch on _Look for artwork online_. A game that is not found can get one through Options → Cover.                                      |
+| No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
+| No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
+| "ran out of memory"                      | Hold L2 while the app opens, to start without 3D cases.                                                                                 |
+| The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                                               |
 
 ## For developers
 
@@ -241,8 +263,8 @@ node scripts/box-scans.mjs       # optional: renews the list of box scans (title
 node scripts/archive-names.mjs   # optional: renews the names that libretro uses for boxes and logos
 ```
 
-- In the desktop window games cannot be started, every listed game counts as installed, artwork is always looked up, and
-  play times and trophies are made up.
+- In the desktop window games cannot be started, `samples.json` is shown while `games.json` is empty, every listed game
+  counts as installed, artwork is always looked up, and play times and trophies are made up.
 - `pnpm exec prosperokit dev --ps5 <ip>` replaces the app on the console with one that needs your computer. `pnpm deploy <ip>`
   puts the normal one back.
 - `dev`, `preview` and `build:host` go through `scripts/host.mjs`, because ProsperoKit 0.1.0-alpha.3 leaves native modules
@@ -263,12 +285,14 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 | `src/server/gate.ts`        | the only way to files and the network, with the list of what is allowed. A test fails when code goes around it |
 | `src/server/box-scans.json` | where the box scans are; the pictures are not in this repository                                               |
 | `native/shelf/render/`      | draws each case in 3D; `cargo run --release --example shots` to look                                           |
-| `native/shelf/src/`         | the render thread, and starting games                                                                          |
+| `native/shelf/sound/`       | reads the console's sound files                                                                                |
+| `native/shelf/src/`         | the render thread, sounds, and starting games                                                                  |
 | `native/shelf/launcher/`    | the helper that starts a game; `build.sh` rebuilds it with the PS5 SDK, for example for newer firmware         |
 | `prosperokit.config.ts`     | app name, title ID, icon, FTP port                                                                             |
 
-Two things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), and the small pictures to choose a
-cover from, which the engine fetches itself. There are none of those while online look-ups are off.
+Three things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), reading the console's sounds
+(`native/shelf/src/console_files.rs`), and the small pictures to choose a cover from, which the engine fetches itself.
+There are none of those while online look-ups are off.
 
 ## Support
 
@@ -297,3 +321,8 @@ happened.
 
 [GPL-3.0-or-later](LICENSE), as a derivative of ProsperoKit and the PS5 native app kit. Sections 15 and 16 of the licence
 contain the full disclaimer of warranty and limitation of liability.
+
+The code that reads the console's sound files is based on [vgmstream](https://github.com/vgmstream/vgmstream) (ISC) and
+[LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (MIT). Their notices are in
+[`fonts/SOUND-CODE-LICENCES.txt`](fonts/SOUND-CODE-LICENCES.txt): that folder is copied into every build, so they come with
+the app too.

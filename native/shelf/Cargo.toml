@@ -9,13 +9,25 @@ description = "ProsperoKit native module: the 3D shelf of game cases"
 [dependencies]
 pk-engine = { path = "../../.prosperokit/rust/crates/pk-engine" }
 pk-js = { path = "../../.prosperokit/rust/crates/pk-js" }
+pk-modules = { path = "../../.prosperokit/rust/crates/pk-modules" }
 pk-platform = { path = "../../.prosperokit/rust/crates/pk-platform" }
 pk-protocol = { path = "../../.prosperokit/rust/crates/pk-protocol" }
+# For the console, which refuses some of what Rust's own library asks for. The framework's version.
+libc = "=0.2.191"
 shelf-render = { path = "render" }
+shelf-sound = { path = "sound" }
+# The one that the framework has its mixer behind.
+parking_lot = "=0.13.0"
+
+# The heap that Rust's own library has on systems without one. Only the console needs it.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+dlmalloc = "=0.2.14"
 
 [dev-dependencies]
+dlmalloc = "=0.2.14"
 pk-js = { path = "../../.prosperokit/rust/crates/pk-js", features = ["testing"] }
+shelf-sound = { path = "sound", features = ["testing"] }
 
 # Its own workspace root, so it never joins a surrounding Cargo workspace.
 [workspace]
-exclude = ["render"]
+exclude = ["render", "sound"]

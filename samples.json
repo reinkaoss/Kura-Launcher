@@ -1,0 +1,66 @@
+{
+  "N64": [
+    {
+      "name": "Super Mario 64"
+    },
+    {
+      "name": "Legend of Zelda, The - Ocarina of Time"
+    }
+  ],
+  "PS5": [
+    {
+      "name": "God of War Ragnarök"
+    },
+    {
+      "name": "Elden Ring"
+    },
+    {
+      "name": "Marvel's Spider-Man 2"
+    },
+    {
+      "name": "Astro Bot"
+    }
+  ],
+  "PS4": [
+    {
+      "name": "Bloodborne"
+    },
+    {
+      "name": "Red Dead Redemption 2"
+    },
+    {
+      "name": "Ghost of Tsushima"
+    },
+    {
+      "name": "The Last of Us Part II"
+    }
+  ],
+  "Switch 2": [
+    {
+      "name": "Mario Kart World"
+    },
+    {
+      "name": "Donkey Kong Bananza"
+    },
+    {
+      "name": "The Legend of Zelda: Breath of the Wild"
+    },
+    {
+      "name": "Metroid Prime 4: Beyond"
+    }
+  ],
+  "Switch": [
+    {
+      "name": "Super Mario Odyssey"
+    },
+    {
+      "name": "Mario Kart 8 Deluxe"
+    },
+    {
+      "name": "Metroid Dread"
+    },
+    {
+      "name": "Animal Crossing: New Horizons"
+    }
+  ]
+}
