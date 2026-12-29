@@ -6,6 +6,7 @@ import { boxSize, Cover } from './cover'
 import { FlatDisc, Spine } from './flat-shelf'
 import { dimensions, type Layout } from './layout'
 import { Lines } from './lines'
+import { Orbit } from './orbit'
 
 /** The room for it, and what is free between its sides. */
 const HEIGHT = 400
@@ -36,6 +37,8 @@ export function ViewPreview({
     >
       {games.length === 0 ? (
         <Text className="text-center text-base text-white/80">{empty}</Text>
+      ) : layout === 'Orbit' ? (
+        <Orbit games={games} index={0} mini reduced aside={false} pictures={false} />
       ) : layout === 'Bookshelf' ? (
         <Shelf games={games} />
       ) : layout === 'Disc' ? (

@@ -48,7 +48,7 @@ download games are not mine, and I do not support them.
   Move it to N64 and it gets an N64 box on the N64 tab.
 - **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
 - **Shows play time, last played and trophies** of the selected game.
-- **Six views:** Showcase, Bookshelf, Disc, Gallery, Compact and List, chosen for each tab.
+- **Seven views:** Showcase, Bookshelf, Disc, Gallery, Compact, List and Orbit, chosen for each tab.
   In Disc, only consoles with loose discs have one: not cards or cartridges, nor the UMDs of the PSP.
 - **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
   playing, completed or abandoned.
@@ -134,7 +134,7 @@ Try one new thing at a time:
 **□** opens the list of views, and each one is shown beside it as you move to it. ✕ keeps it for this tab, △ for every
 tab, and ○ goes back to the one you had.
 
-In **Showcase**, **Bookshelf** and **Disc**, Down opens the details. Hold Left or Right to go faster. In the **other views**, Up and
+In **Showcase**, **Bookshelf** and **Disc**, Down opens the details. Hold Left or Right to go faster. In **Orbit**, Left and Right loop through the games, Up and Down switch tabs, and L2 opens details. In the **other views**, Up and
 Down move between the rows, and Down from the last row leads to the menu.
 
 **Show files** in Options opens a read-only listing at the location reported
