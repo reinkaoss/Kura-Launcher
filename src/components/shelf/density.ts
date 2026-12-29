@@ -59,8 +59,8 @@ export function gridCell(
   const width = Math.floor((1728 + across) / Math.max(1, Math.min(count, columns))) - across
   return {
     width: Math.min(gallery ? 780 : 580, width),
-    height: sparse ? (gallery ? 540 : 420) : gallery ? 290 : 197,
+    height: sparse ? (gallery ? 540 : 420) : gallery ? 290 : 190,
     across,
-    down: sparse ? 0 : gallery ? 28 : 36,
+    down: sparse ? 0 : gallery ? 58 : 46,
   }
 }

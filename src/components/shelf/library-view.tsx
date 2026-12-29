@@ -3,15 +3,15 @@ import type { ReactNode } from 'react'
 import { SystemBadge } from '@/components/shelf/system-badge'
 import type { Game } from '@/lib/games'
 import { cn } from '@/lib/utils'
-import { boxSize, Cover, CoverTitle, stance, standing } from './cover'
+import { boxSize, Cover, stance, standing } from './cover'
 import { gridCell, type Spacing } from './density'
 import { Figures } from './figures'
 import { type CaseView, dimensions, type Layout, windowStart } from './layout'
 import { Lines } from './lines'
 
-/** The height of a cover's title, and what is above it. */
-const TITLE = 48 + 14
-const ROW = { height: 96, gap: 8 }
+/** The room for the games, between the tabs and what is said about the one in focus. */
+const PAGE = 710
+const ROW = { height: 90, gap: 8 }
 
 /** As high as the highest box on the tab, so that a tab with only low ones has no holes. */
 function cellHeight({ width, height }: { width: number; height: number }, games: Game[]) {
@@ -44,7 +44,6 @@ export function LibraryView({
   index,
   layout,
   focused,
-  note,
   absent,
 }: {
   games: Game[]
@@ -55,8 +54,6 @@ export function LibraryView({
   index: number
   layout: Exclude<Layout, CaseView | 'Orbit'>
   focused: boolean
-  /** What there is to say of the game in focus, such as that it is not installed. */
-  note: string
   /** Whether games that are not installed say so: on a computer none of them is. */
   absent: boolean
 }) {
@@ -73,19 +70,9 @@ export function LibraryView({
       <ScrollBar height={height} at={start / columns / (all - rows)} shown={rows / all} />
     ) : null
   return (
-    <View className="flex-1 px-[96px] pt-3">
-      <View className="h-[88px] flex-row items-center gap-5">
-        <Text numberOfLines={1} className="max-w-[1100px] text-[38px] font-bold text-white">
-          {game.title}
-        </Text>
-        <SystemBadge id={game.system} />
-        {note ? <Text className="text-[26px] font-medium text-white/80">{note}</Text> : null}
-        <Text className="flex-1 text-right text-[26px] font-medium text-white/80">
-          {index + 1} of {games.length}
-        </Text>
-      </View>
+    <View className="px-[96px] pt-[50px]">
       {layout === 'List' ? (
-        <View className="flex-1 flex-row pt-5">
+        <View className="flex-row">
           <View className="w-[950px]" style={{ gap: ROW.gap }}>
             {visible.map((item, i) => {
               const selected = start + i === index && focused
@@ -118,12 +105,12 @@ export function LibraryView({
           <View className="w-[60px] items-center">
             {bar(rows * (ROW.height + ROW.gap) - ROW.gap)}
           </View>
-          <View className="flex-1 items-center gap-6">
-            <Cover game={game} width={400} height={500} at="floor" raised />
+          <View className="flex-1 gap-[30px] pl-[60px]">
+            <Cover game={game} width={560} height={400} at="base" raised />
             {description ? (
-              // Two lines high for every game, so that the figures below stay where they are.
-              <View className="h-[64px]">
-                <Lines width={640} size={24} className="text-center text-white">
+              // Three lines high for every game, so that the figures below stay where they are.
+              <View className="h-[105px]">
+                <Lines width={560} size={25} most={3} className="font-medium text-white/85">
                   {game.about}
                 </Lines>
               </View>
@@ -174,11 +161,12 @@ function Grid({
   bar: (height: number) => ReactNode
 }) {
   const { width, across, down } = cell
-  const titled = layout === 'Gallery'
-  const row = height + (titled ? TITLE : 0)
   const rows = dimensions[layout].rows
   return (
-    <View className={cn('flex-1 pt-5', sparse && 'items-center justify-center')}>
+    <View
+      className={cn(sparse && 'items-center justify-center')}
+      style={sparse ? { height: PAGE } : undefined}
+    >
       <View style={{ gap: down }}>
         {Array.from({ length: Math.ceil(games.length / columns) }, (_, i) => (
           <View key={games[i * columns]?.id} className="flex-row" style={{ gap: across }}>
@@ -188,7 +176,7 @@ function Grid({
                 <View
                   key={item.id}
                   className={stance(standing(active, focused), reduced)}
-                  style={{ width, gap: 14 }}
+                  style={{ width }}
                 >
                   <Cover
                     game={item}
@@ -197,14 +185,13 @@ function Grid({
                     at="floor"
                     raised={active && focused}
                   />
-                  {titled ? <CoverTitle width={width}>{item.title}</CoverTitle> : null}
                 </View>
               )
             })}
           </View>
         ))}
       </View>
-      <View className="absolute right-[-40px] top-5">{bar(rows * (row + down) - down)}</View>
+      <View className="absolute right-[-40px] top-0">{bar(rows * (height + down) - down)}</View>
     </View>
   )
 }

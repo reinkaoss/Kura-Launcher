@@ -63,9 +63,9 @@ function message(error: unknown): string {
     : 'Covers could not be loaded. Check the internet connection.'
 }
 
-/** The panel on the right for Options, Sort, View and Messages. The hints stand where the page has them. */
+/** The panel on the right for Options, View and Messages. The hints stand where the page has them. */
 export const PANEL =
-  'absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-ps-bg-elevated px-10 pb-[30px] pt-[48px]'
+  'absolute bottom-0 right-0 top-0 w-[720px] gap-6 bg-[#0d111a] px-10 pb-[30px] pt-[48px]'
 
 /** What the panel is about, at the top of it. */
 export const PANEL_TITLE = 'text-[38px] font-bold leading-[54px] text-white'

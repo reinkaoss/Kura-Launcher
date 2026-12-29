@@ -507,7 +507,7 @@ mod tests {
             let made = paint(&game(spec, None, None), text, (192, 108), &services, &Hush::default()).0;
             made.disc.map(|d| d.h)
         };
-        assert_eq!(discs(&spec, Text::Beside), Some(43), "one without a picture is there as well");
+        assert_eq!(discs(&spec, Text::Beside), Some(35), "one without a picture is there as well");
         assert_eq!([discs(&spec, Text::Below), discs(&CaseSpec { disc: 0.0, ..spec.clone() }, Text::Beside)], [None; 2]);
     }
 

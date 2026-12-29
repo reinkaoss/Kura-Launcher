@@ -304,6 +304,7 @@ export function Cover({
   height,
   at = 'center',
   raised = false,
+  dim = 0,
 }: {
   game: Game
   width: number
@@ -311,6 +312,8 @@ export function Cover({
   at?: keyof typeof SIDES
   /** With a shadow below it. */
   raised?: boolean
+  /** How dark it is, from 0 to 1, while another one is in focus. */
+  dim?: number
 }) {
   const size = boxSize(game.system, width, height)
   return (
@@ -330,6 +333,9 @@ export function Cover({
           <Front game={game} {...size} />
           {/* Some boxes have a white strip, and a row in focus is white too. */}
           <View className="absolute left-0 top-0 rounded-sm border border-black/20" style={size} />
+          {dim ? (
+            <View className="absolute left-0 top-0 bg-black" style={{ ...size, opacity: dim }} />
+          ) : null}
         </View>
       </View>
     </View>

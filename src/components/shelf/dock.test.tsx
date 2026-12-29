@@ -14,7 +14,6 @@ const ids: DockId[] = [
   'cinema',
   'tabs',
   'online',
-  'controller',
   'settings',
   'profile',
   'power',

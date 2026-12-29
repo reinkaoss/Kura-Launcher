@@ -111,6 +111,8 @@ export function useSettings() {
           ...settings,
           ...patch,
           onlineArt: settings.onlineArt && patch.onlineArt !== false,
+          // Whoever has used the switch need not be asked any more.
+          artTold: settings.artTold || patch.artTold === true || patch.onlineArt !== undefined,
         },
         // Another key may find what the last one could not.
         ...('steamGridDbKey' in patch && {

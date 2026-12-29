@@ -1,7 +1,7 @@
 import { act, installMockBridge, renderNative } from '@prosperokit/testing'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { FunctionComponent } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { layoutSchema } from '@/components/shelf/layout'
 import { defaultSettings } from '@/lib/settings'
 
@@ -14,13 +14,16 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 const nothing = async () => null
 let cases3d = false
 let launching = true
+/** What was said about looking for covers. */
+let art = { artTold: true, onlineArt: false }
 /** The list from last time, and what the console says now. */
 let known = installed
 let answer: typeof installed | null = installed
+const writeSettings = vi.fn(async (_: { data: { place?: object } }) => {})
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, artTold: true },
+    settings: { ...defaultSettings, cases3d, launching, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -32,7 +35,7 @@ const server = {
   }),
   fetchInstalled: async () => answer,
   fetchIcons: async () => ({}),
-  writeSettings: nothing,
+  writeSettings,
   writeEdits: nothing,
   readStats: async () => ({}),
   fetchPlayed: async () => ({}),
@@ -45,6 +48,7 @@ const server = {
 // Look-ups are off, so nothing asks for these.
 const none = { fetchScan: nothing, fetchHero: nothing, searchCovers: nothing, saveCover: nothing }
 vi.mock('@/server/shelf', () => server)
+vi.mock('@/server/settings', () => server)
 vi.mock('@/server/console', () => server)
 vi.mock('@/server/covers', () => none)
 vi.mock('@/server/facts', () => ({ fetchFacts: nothing }))
@@ -88,9 +92,9 @@ const send = (id: string, event: string, payload?: object) =>
   act(async () => view.fireEvent(at(id), event, payload))
 const key = (button: string, phase: 'down' | 'up') => send('shelf', 'key', { button, phase })
 /** A button that the page listens for wherever the focus is. Every test has its own copy of that. */
-const pad = async (button: string) => {
+const pad = async (button: string, phase: 'down' | 'up' = 'down') => {
   const { dispatchNativeEvent } = await import('@prosperokit/react/host')
-  await act(async () => dispatchNativeEvent(0, 'key', { button, phase: 'down' }))
+  await act(async () => dispatchNativeEvent(0, 'key', { button, phase }))
 }
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
@@ -126,8 +130,10 @@ beforeEach(() => {
   toast.mockReset()
   save.mockClear()
   beginStart.mockClear()
+  writeSettings.mockClear()
   cases3d = false
   launching = true
+  art = { artTold: true, onlineArt: false }
   known = answer = installed
 })
 afterEach(() => {
@@ -161,8 +167,11 @@ it('goes to the bottom row with a quick second press', async () => {
 
 it('shows each view while it is in focus in the panel, and keeps only what is chosen', async () => {
   await open('Showcase')
-  const says = () => at('top-bar').text
-  await pad('square')
+  const views = async () => {
+    if (!view.find('sort-menu')) await pad('triangle')
+    await send('open-view', 'press')
+  }
+  await views()
   expect(view.find('view-panel')).not.toBeNull()
   await send('view-Bookshelf', 'focus')
   expect(view.find('flat-shelf')).not.toBeNull()
@@ -172,19 +181,47 @@ it('shows each view while it is in focus in the panel, and keeps only what is ch
   expect(view.find('flat-shelf')).toBeNull()
   await send('view-panel', 'back')
   expect(view.find('view-panel')).toBeNull()
-  expect(says(), 'as it was').toContain('Showcase')
-  await pad('triangle')
+  expect(at('open-view').text, 'as it was').toContain('Showcase')
+  expect(at('open-view').props.autoFocus, 'where it was opened from').toBe(true)
   expect(save).not.toHaveBeenCalled()
 
-  await pad('square')
+  await views()
   await send('view-Bookshelf', 'focus')
   await send('view-Bookshelf', 'press')
+  expect(view.find('sort-menu')).toBeNull()
   expect(save.mock.lastCall?.[0].views).toEqual({ all: 'Bookshelf' })
-  await pad('square')
+  await views()
   await send('view-Gallery', 'focus')
   await pad('triangle')
   expect(view.find('view-panel')).toBeNull()
   expect(save.mock.lastCall?.[0]).toMatchObject({ views: {}, browseView: 'Gallery' })
+})
+
+it('offers the views, and no order, where there is only one game', async () => {
+  known = answer = installed.slice(0, 1)
+  await open('Showcase')
+  await pad('triangle')
+  expect(at('open-view').props.autoFocus).toBe(true)
+  expect(view.find('sort-Default')).toBeNull()
+  expect(view.find('filter-status')).toBeNull()
+})
+
+it('goes to the menu and back with the touchpad', async () => {
+  await open('Showcase')
+  await pad('touchpad')
+  expect(wentTo('dock-home')).toBe(true)
+  await send('dock-home', 'focus')
+  view.ops.length = 0
+  await pad('touchpad')
+  expect(wentTo('shelf')).toBe(true)
+})
+
+it('says which game of how many it is only where many are seen at a time', async () => {
+  await open('Gallery')
+  expect(at('count').text).toBe('1 of 14')
+  view.unmount()
+  await open('Showcase')
+  expect(view.find('count')).toBeNull()
 })
 
 it('has all games in a row below a case with its disc, but for where the menu is', async () => {
@@ -214,15 +251,14 @@ it('names the game when the 3D shelf cannot start', async () => {
 
 it.each([
   ['options', 'game-panel'],
-  ['touchpad', 'sort-menu'],
-  ['square', 'view-panel'],
+  ['triangle', 'sort-menu'],
 ])('opens what belongs to a button beside the cases (%s)', async (button, panel) => {
   await open('Showcase')
   await pad(button)
   expect(view.find(panel)).not.toBeNull()
 })
 
-it.each(['l2', 'r2', 'down'])('leaves the cases for a page of its own (%s)', async (button) => {
+it.each(['square', 'r2', 'down'])('leaves the cases for a page of its own (%s)', async (button) => {
   await open('Showcase')
   expect(view.find('actions')).not.toBeNull()
   if (button === 'down') await key('down', 'down')
@@ -236,8 +272,62 @@ it('has everything that has no button of its own in the menu', async () => {
   expect(wentTo('dock-home')).toBe(true)
   for (const name of ['recent', 'search', 'messages', 'cinema', 'tabs', 'online'])
     expect(view.find(`dock-${name}`), name).not.toBeNull()
-  for (const name of ['controller', 'settings', 'profile', 'power'])
+  for (const name of ['settings', 'profile', 'power'])
     expect(view.find(`dock-${name}`), name).not.toBeNull()
+})
+
+describe('looking for covers', () => {
+  const asked = () => view.find('ask-covers') !== null
+  const saved = () => writeSettings.mock.lastCall?.[0].data
+  beforeEach(() => {
+    art = { artTold: false, onlineArt: false }
+  })
+
+  it.each([
+    ['ask-covers-yes', 'press', true],
+    ['ask-covers-no', 'press', false],
+    ['ask-covers', 'back', false],
+  ])('is asked once, and does as it is told (%s, %s)', async (id, event, onlineArt) => {
+    await open('Showcase')
+    expect(asked()).toBe(true)
+    expect(writeSettings, 'nothing before the answer').not.toHaveBeenCalled()
+    await wait(1000)
+    await send(id, event)
+    await wait(100)
+    expect(asked()).toBe(false)
+    expect(saved()).toMatchObject({ artTold: true, onlineArt })
+    expect(toast).toHaveBeenCalledTimes(onlineArt ? 1 : 0)
+    await wait(5000)
+    expect(asked(), 'never again').toBe(false)
+    expect(at('title').text).toBe('Game 10')
+  })
+
+  it('does not take a press that was meant for the game as an answer', async () => {
+    await open('Showcase')
+    await send('ask-covers-yes', 'press')
+    await send('ask-covers', 'back')
+    expect(asked()).toBe(true)
+    expect(writeSettings).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { artTold: true, onlineArt: false },
+    { artTold: false, onlineArt: true },
+  ])('is not asked when that is settled (%o)', async (settled) => {
+    art = settled
+    await open('Showcase')
+    await wait(1000)
+    expect(asked()).toBe(false)
+  })
+
+  it('waits for a list of games', async () => {
+    known = answer = []
+    await open('Showcase')
+    expect(asked()).toBe(false)
+    answer = installed
+    await wait(6000)
+    expect(asked()).toBe(true)
+  })
 })
 
 it('says that a game is not installed only when it is not', async () => {
@@ -247,16 +337,13 @@ it('says that a game is not installed only when it is not', async () => {
   expect(view.find('play')).toBeNull()
 })
 
-it.each(['options', 'square', 'touchpad'])(
-  'says what the game is beside a panel (%s)',
-  async (button) => {
-    await open('Bookshelf')
-    await send('dock-home', 'focus')
-    await pad(button)
-    await wait(300)
-    expect(at('title').text).toBe('Game 10')
-  },
-)
+it.each(['options', 'triangle'])('says what the game is beside a panel (%s)', async (button) => {
+  await open('Bookshelf')
+  await send('dock-home', 'focus')
+  await pad(button)
+  await wait(300)
+  expect(at('title').text).toBe('Game 10')
+})
 
 it('opens the messages from the menu, and goes back to it', async () => {
   await open('Showcase')
@@ -388,4 +475,142 @@ it('keeps the focus on an empty ring, where Down leads to the next tab', async (
     .flatMap((op) => op.map((part) => (part as { nextFocusDown?: number } | null)?.nextFocusDown))
     .filter((id) => id !== undefined)
   expect(down.at(-1)).toBe(at('shelf').id)
+})
+
+describe('the page of a game', () => {
+  const down = () => {
+    const nodes = view.ops
+      .filter((op) => op[1] === at('game-status').id)
+      .flatMap((op) => op.map((part) => (part as { nextFocusDown?: number } | null)?.nextFocusDown))
+      .filter((id) => id !== undefined)
+    return nodes.at(-1)
+  }
+  const other = () => at('more-PPSA00011').id
+
+  it('does not go on to the other games while the Down that opened it is held', async () => {
+    await open('Showcase')
+    await key('down', 'down')
+    await wait(50)
+    expect(down()).not.toBe(other())
+    await wait(300)
+    for (let i = 0; i < 10; i++) {
+      await pad('down')
+      await wait(80)
+    }
+    expect(down(), 'still held').not.toBe(other())
+    await pad('down', 'up')
+    await wait(1)
+    expect(down()).toBe(other())
+  })
+
+  it('leads to the other games when it was opened another way', async () => {
+    await open('Showcase')
+    await pad('square')
+    await wait(450)
+    expect(down()).toBe(other())
+  })
+})
+
+describe('cinema mode', () => {
+  const page = () => at('cinema-page')
+  const shown = () => /Game \d+/.exec(page().text)?.[0]
+  const press = async (button: string) => {
+    await send('cinema-page', 'key', { button, phase: 'down' })
+    if (view.find('cinema')) await send('cinema-page', 'key', { button, phase: 'up' })
+  }
+  /** `old`: games of these numbers are for PS4. */
+  const begin = async (others: object = {}, old: number[] = [], tab: string[] = []) => {
+    known = answer = installed.map((g) => {
+      const ps4 = old.some((n) => g.titleId.endsWith(`${n}`))
+      const titleId = ps4 ? g.titleId.replace('PPSA', 'CUSA') : g.titleId
+      const scene = `data://scenes/${titleId}.png`
+      return { ...g, titleId, system: ps4 ? 'ps4' : 'ps5', scene }
+    })
+    await open('Showcase', others)
+    for (const button of tab) await pad(button)
+    await wait(50)
+    await pad('r2')
+    await wait(50)
+  }
+
+  it('shows the buttons with the first press, whichever it is', async () => {
+    await begin()
+    expect(shown()).toBe('Game 10')
+    for (const button of ['down', 'square', 'right']) {
+      await press(button)
+      expect(shown(), button).toBe('Game 10')
+      expect(view.find('details-title')).toBeNull()
+      await wait(10_100)
+    }
+    await send('cinema-page', 'press')
+    expect(launch).not.toHaveBeenCalled()
+    await send('cinema-page', 'press')
+    await wait(50)
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(view.find('cinema')).toBeNull()
+  })
+
+  it('goes on by itself, but not while its buttons are there', async () => {
+    await begin()
+    await wait(11_900)
+    expect(shown()).toBe('Game 10')
+    await send('cinema-page', 'press')
+    await wait(5000)
+    expect(shown(), 'the one that Cross was pressed on').toBe('Game 10')
+    await send('cinema-page', 'press')
+    await wait(50)
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ titleId: 'PPSA00010' }))
+  })
+
+  it('turns the page after twelve seconds, and has the music of what it shows', async () => {
+    await begin()
+    await wait(12_100)
+    expect(shown()).not.toBe('Game 10')
+    const number = shown()?.slice(5)
+    expect(useMusic.mock.lastCall?.[0]).toBe(`PPSA000${number}`)
+    await send('cinema', 'back')
+    expect(useMusic.mock.lastCall?.[0]).toBe('PPSA00010')
+    expect(at('title').text, 'the one it was opened from').toBe('Game 10')
+  })
+
+  it('takes a held button for one press', async () => {
+    await begin()
+    for (let i = 0; i < 5; i++) {
+      await send('cinema-page', 'key', { button: 'down', phase: 'down' })
+      await wait(80)
+    }
+    expect(view.find('details-title')).toBeNull()
+    await send('cinema-page', 'key', { button: 'down', phase: 'up' })
+    await press('down')
+    expect(view.find('details-title')).not.toBeNull()
+  })
+
+  it('goes back to the game it showed, also when a filter leaves that out', async () => {
+    const { filters } = await import('@/components/shelf/home')
+    filters.all = { status: 'Playing' }
+    await begin({ progress: { PPSA00010: 'Playing' } })
+    await press('left')
+    await press('right')
+    const other = shown()
+    expect(other).not.toBe('Game 10')
+    await press('square')
+    expect(at('details-title').text).toBe(other)
+    await send('game-status', 'back')
+    await wait(50)
+    expect(view.find('details-title')).toBeNull()
+    expect(at('title').text).toBe(other)
+  })
+
+  it('remembers a tab that has the game it starts', async () => {
+    await begin({ hidden: ['recent'] }, [10], ['r1'])
+    expect(shown(), 'the tab of PS5 games').toBe('Game 11')
+    await press('right')
+    for (let i = 0; i < 12 && shown() !== 'Game 10'; i++) await press('right')
+    expect(shown()).toBe('Game 10')
+    await send('cinema-page', 'press')
+    await wait(50)
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ titleId: 'CUSA00010' }))
+    const places = writeSettings.mock.calls.map(([{ data }]) => data.place).filter(Boolean)
+    expect(places.at(-1)).toEqual({ shelf: 'all', game: 'CUSA00010' })
+  })
 })

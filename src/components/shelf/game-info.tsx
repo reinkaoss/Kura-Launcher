@@ -1,12 +1,11 @@
 import { Text, View } from '@prosperokit/react'
-import type { HintItem } from '@prosperokit/ui/primitives'
 import type { Game } from '@/lib/games'
-import { played } from '@/lib/stats'
-import { isTile, system } from '@/lib/systems'
+import { isTile } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
 import { useStats } from '@/lib/use-stats'
 import { cn } from '@/lib/utils'
 import { Hint, Key } from './controls'
+import { Facts } from './facts'
 import type { CaseView } from './layout'
 import { BOLD, Lines } from './lines'
 import { Logo } from './logo'
@@ -25,11 +24,16 @@ const BESIDE_PANEL = 1200 - 2 * (MARGIN / 2)
  * a logo, and the buttons below it.
  */
 const PLACES = {
-  Showcase: { left: MARGIN, top: 811, width: WIDE },
-  Bookshelf: { left: MARGIN, top: 852, width: 1100 },
-  Disc: { left: 856, top: 326, width: 1920 - 856 - MARGIN },
+  Showcase: { left: MARGIN, top: 776, width: WIDE },
+  Bookshelf: { left: MARGIN, top: 860, width: 1060 },
+  Disc: { left: 770, top: 186, width: 700 },
+  Grid: { left: MARGIN, top: 896, width: 1060 },
 }
-const BIG_LOGO = { width: 520, height: 160 }
+/** The text beside a disc ends here, right above the buttons, however much of it there is. */
+const DISC_HEIGHT = 430
+const BIG_LOGO = { width: 520, height: 176 }
+/** As high as the room for a title. */
+const LOGO = { width: 480, height: 72 }
 
 /** Fades in, and is gone at once. */
 export const fade = (shown: boolean, reduced: boolean) =>
@@ -48,7 +52,8 @@ export function GameInfo({
   notes,
 }: {
   game: Game
-  view: CaseView | 'Orbit'
+  /** `Grid` stands for all that show many games at a time. */
+  view: CaseView | 'Orbit' | 'Grid'
   /** Not while the next case is on its way. */
   shown: boolean
   /** A panel covers the right of the screen, and the cases have moved over for it. */
@@ -78,21 +83,12 @@ export function GameInfo({
   const beside = view === 'Disc'
   const place = PLACES[view]
   const width = aside && !beside ? BESIDE_PANEL : place.width
-  const most = middle ? 50 : 54
+  const grid = view === 'Grid'
+  const most = grid ? 44 : middle ? 48 : 56
   const size = Math.max(34, Math.min(most, Math.floor(width / textWidth(game.title, BOLD))))
-  const facts = [
-    system(game.system).short,
-    ...(showStats && stats && !isTile(game.system)
-      ? [
-          stats.playSeconds !== undefined && played(stats.playSeconds),
-          stats.trophies?.total && `${stats.trophies.earned} of ${stats.trophies.total} trophies`,
-        ]
-      : []),
-    ...notes,
-  ].filter((fact): fact is string => Boolean(fact))
   const title = beside ? (
     <View testID="title">
-      <Lines width={width} size={56} most={2} bold className="text-white">
+      <Lines width={width} size={60} most={2} bold className="text-white">
         {game.title}
       </Lines>
     </View>
@@ -109,31 +105,35 @@ export function GameInfo({
   return (
     <View
       testID="info"
-      className={cn('absolute gap-1', middle && 'items-center', fade(shown, reduced))}
-      style={{ width, left: middle && aside ? MARGIN / 2 : place.left, top: place.top }}
+      className={cn(
+        'absolute',
+        middle && 'items-center',
+        beside && 'justify-end',
+        fade(shown, reduced),
+      )}
+      style={{
+        width,
+        left: middle && aside ? MARGIN / 2 : place.left,
+        top: place.top,
+        ...(beside && { height: DISC_HEIGHT }),
+      }}
     >
       <View
         testID="title-slot"
-        className={beside ? 'mb-5 h-[164px] justify-end' : 'h-[72px] justify-center'}
+        className={beside ? 'mb-[26px]' : 'mb-[14px] h-[72px] justify-center'}
       >
         {(logo || beside) && game.logo ? (
-          <Logo key={game.logo} source={game.logo} room={beside ? BIG_LOGO : undefined}>
+          <Logo key={game.logo} source={game.logo} room={beside ? BIG_LOGO : LOGO}>
             {title}
           </Logo>
         ) : (
           title
         )}
       </View>
-      <View testID="facts" className="h-[38px] flex-row items-center gap-8">
-        {facts.map((fact) => (
-          <Text key={fact} numberOfLines={1} className="text-[26px] font-medium text-white/80">
-            {fact}
-          </Text>
-        ))}
-      </View>
-      {middle || !description || !game.about ? null : beside ? (
-        <View testID="about" className="mt-1">
-          <Lines width={900} size={26} className="font-medium text-white/80">
+      <Facts game={game} stats={showStats ? stats : undefined} notes={notes} />
+      {middle || grid || !description || !game.about ? null : beside ? (
+        <View testID="about" className="mt-[12px]">
+          <Lines width={width} size={25} most={3} className="font-medium text-white/85">
             {game.about}
           </Lines>
         </View>
@@ -141,7 +141,7 @@ export function GameInfo({
         <Text
           testID="about"
           numberOfLines={1}
-          className="mt-1 text-[26px] font-medium text-white/80"
+          className="mt-[12px] text-[25px] font-medium text-white/85"
           style={{ width }}
         >
           {game.about}
@@ -151,7 +151,7 @@ export function GameInfo({
   )
 }
 
-const TOPS = { orbit: 948, middle: 960, under: 674, right: 951, low: 992 }
+const TOPS = { orbit: 948, middle: 942, under: 648, right: 958, low: 946 }
 
 /** What the buttons do to the game in focus. Each has one of its own, so none takes the focus. */
 export function Actions({
@@ -159,7 +159,6 @@ export function Actions({
   reduced,
   place,
   hints,
-  details,
   play,
   missing,
   busy,
@@ -172,8 +171,6 @@ export function Actions({
    */
   place: 'middle' | 'under' | 'right' | 'low' | 'orbit'
   hints: boolean
-  /** The button that opens the page of the game. */
-  details: HintItem['button']
   /** What Cross does to it, if anything. */
   play?: string
   /** It is not on this console. */
@@ -184,44 +181,62 @@ export function Actions({
   const orbit = place === 'orbit'
   const says = busy ?? play
   const under = place === 'under'
-  const page = hints && !busy ? <Hint button={details} label="Details" /> : null
+  const page = hints && !busy ? <Hint button="square" label="Details" /> : null
   return (
     <View
       testID="actions"
       className={cn(
-        'absolute h-[68px] flex-row items-center gap-[46px]',
+        'absolute h-[66px] flex-row items-center',
+        place === 'middle' || orbit ? 'gap-[48px]' : 'gap-[38px]',
         orbit
           ? 'left-[96px]'
           : place === 'middle'
             ? 'left-0 right-0 justify-center'
-            : !under && 'right-[94px]',
+            : !under && 'right-[96px]',
         fade(shown, reduced),
       )}
       style={{ top: TOPS[place], ...(under && { left: PLACES.Disc.left }) }}
     >
       {under || orbit ? null : page}
       {says ? (
-        <View
-          testID="play"
-          className={cn(
-            'h-[68px] min-w-[172px] flex-row items-center justify-center gap-3 rounded-full px-8',
-            orbit ? 'border-2 border-white/60 bg-white/10' : busy ? 'bg-white/20' : 'bg-white',
-          )}
-        >
-          {busy ? null : <Key button="cross" ink={orbit ? '#ffffff' : '#101010'} />}
-          <Text
-            className={cn('text-[28px] font-bold', orbit || busy ? 'text-white' : 'text-[#101010]')}
-          >
-            {says}
-          </Text>
-        </View>
+        <PlayPill busy={busy !== undefined} outlined={orbit}>
+          {says}
+        </PlayPill>
       ) : missing ? (
-        <View className="h-[68px] items-center justify-center rounded-full border-2 border-white/40 px-8">
+        <View className="h-[66px] items-center justify-center rounded-full border-2 border-white/40 px-8">
           <Text className="text-[26px] font-semibold text-white/80">Not installed</Text>
         </View>
       ) : null}
       {under || orbit ? page : null}
       {hints && !busy ? <Hint button="options" label="Options" /> : null}
+    </View>
+  )
+}
+
+/** What Cross does, on the button that stands for it. */
+export function PlayPill({
+  children,
+  busy,
+  outlined,
+}: {
+  children: string
+  busy?: boolean
+  outlined?: boolean
+}) {
+  const quiet = busy || outlined
+  return (
+    <View
+      testID="play"
+      className={cn(
+        'h-[66px] min-w-[150px] flex-row items-center justify-center gap-[14px] rounded-full pr-[38px]',
+        busy ? 'pl-[38px]' : 'pl-[20px]',
+        outlined ? 'border-2 border-white/60 bg-white/10' : quiet ? 'bg-white/20' : 'bg-white',
+      )}
+    >
+      {busy ? null : <Key button="cross" ink={quiet ? '#ffffff' : '#101010'} />}
+      <Text className={cn('text-[27px] font-bold', quiet ? 'text-white' : 'text-[#101010]')}>
+        {children}
+      </Text>
     </View>
   )
 }
