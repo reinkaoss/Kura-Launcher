@@ -59,12 +59,12 @@ download games are not mine, and I do not support them.
 - **Media tab** for homebrew and media apps.
 - **Cinema mode** that shows your games on the whole screen, one after the other.
 
-|                                                                                                                 |                                                                                                                                                     |
-| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+|                                                                                                                                |                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ![The page of a game, with its story, play time and a table of its trophies](docs/screenshots/details.jpg)<br>**Game details** | ![Choosing Nintendo 64 for a game that was detected as PS4: the case is now an N64 box](docs/screenshots/console.jpg)<br>**Pick the right console** |
-| ![Covers in rows of seven](docs/screenshots/gallery.jpg)<br>**Gallery view**                                    | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                   |
-| ![The list of views, with the one in focus shown beside it](docs/screenshots/view.jpg)<br>**Choose a view**     | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
-| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                             | ![The picture of a game on the whole screen, and how long it was played](docs/screenshots/cinema.jpg)<br>**Cinema**                                                                        |
+| ![Covers in rows of seven](docs/screenshots/gallery.jpg)<br>**Gallery view**                                                   | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                   |
+| ![The list of views, with the one in focus shown beside it](docs/screenshots/view.jpg)<br>**Choose a view**                    | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
+| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                                            | ![The picture of a game on the whole screen, and how long it was played](docs/screenshots/cinema.jpg)<br>**Cinema**                                 |
 
 ## What you need
 
