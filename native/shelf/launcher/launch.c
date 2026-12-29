@@ -191,7 +191,7 @@ int main(void) {
     }
     if (!closed || is_running(shelf)) {
       if (app-- > 0) continue;
-      notify("The shelf did not close, so the game was not started.");
+      notify("Kura Launcher did not close, so the game was not started.");
       return 1;
     }
     if (has_sandbox(shelf) == 0 || folder-- <= 0) break;

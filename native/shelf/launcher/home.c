@@ -384,7 +384,7 @@ int main(void) {
     power now = power_now();
     if (now == GOING_OFF) return 0;
     if (now == UNKNOWN && ++unknown == GIVES_UP) {
-      notify("The shelf does not open by itself: this console does not say when it goes to sleep.");
+      notify("Kura Launcher does not open by itself: this console does not say when it goes to sleep.");
       return 1;
     }
     if (now != WORKING) {
@@ -435,7 +435,7 @@ int main(void) {
     if (ours && ++gone == HANDS_OVER) {
       ours = 0;
       if (++crashes == 2) {
-        notify("The shelf closed at once, twice. It opens by itself again once you have opened it.");
+        notify("Kura Launcher closed at once, twice. It opens by itself again once you have opened it.");
       }
     }
     if (!due) continue;
@@ -455,7 +455,7 @@ int main(void) {
     uint32_t seen = 0;
     apps_open others = others_open(&seen);
     if (others == UNKNOWN_APPS && ++blind == GIVES_UP) {
-      notify("The shelf does not open by itself: this console does not say what is open.");
+      notify("Kura Launcher does not open by itself: this console does not say what is open.");
       return 1;
     }
     if (others != UNKNOWN_APPS) blind = 0;
@@ -483,7 +483,7 @@ int main(void) {
     } else if (--tries <= 0) {
       first = due = 0;
       char text[160];
-      snprintf(text, sizeof text, "The shelf did not open: %s (0x%08x)", reason((uint32_t)result),
+      snprintf(text, sizeof text, "Kura Launcher did not open: %s (0x%08x)", reason((uint32_t)result),
                (unsigned)result);
       notify(text);
     }

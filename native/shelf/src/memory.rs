@@ -362,7 +362,7 @@ fn give_back(at: *mut u8, size: usize) {
 pub fn tell_when_out() {
     std::alloc::set_alloc_error_hook(|_| {
         pk_platform::ps5::notify(
-            "My Console Ui ran out of memory. Hold L2 while it opens to start without 3D cases.",
+            "Kura Launcher ran out of memory. Hold L2 while it opens to start without 3D cases.",
         );
     });
 }
