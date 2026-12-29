@@ -53,7 +53,7 @@ export function LibraryView({
   showStats: boolean
   description: boolean
   index: number
-  layout: Exclude<Layout, CaseView>
+  layout: Exclude<Layout, CaseView | 'Orbit'>
   focused: boolean
   /** What there is to say of the game in focus, such as that it is not installed. */
   note: string

@@ -16,9 +16,17 @@ export const sortLabels: Record<Sort, string> = {
   Recent: 'Last played',
   Rating: 'My rating',
 }
-export const layouts = ['Showcase', 'Bookshelf', 'Disc', 'Gallery', 'Compact', 'List'] as const
+export const layouts = [
+  'Showcase',
+  'Bookshelf',
+  'Disc',
+  'Gallery',
+  'Compact',
+  'List',
+  'Orbit',
+] as const
 export type Layout = (typeof layouts)[number]
-/** The views with cases that stand on a floor. The others are pages of covers. */
+/** The views with cases that stand on a floor. Orbit draws its own ring. */
 export type CaseView = 'Showcase' | 'Bookshelf' | 'Disc'
 export const isCases = (layout: Layout): layout is CaseView =>
   layout === 'Showcase' || layout === 'Bookshelf' || layout === 'Disc'
@@ -26,6 +34,7 @@ export const viewLines: Record<Layout, string> = {
   Showcase: 'One big case in the middle',
   Bookshelf: 'Every game side by side on a shelf',
   Disc: 'One case with its disc, over the picture of the game',
+  Orbit: 'Browse a ring of cases around the selected game',
   Gallery: 'Large covers in rows',
   Compact: 'Small covers, many at once',
   List: 'Titles, with the cover beside them',
@@ -34,6 +43,7 @@ export const dimensions = {
   Showcase: { columns: 1, rows: 1 },
   Bookshelf: { columns: 1, rows: 1 },
   Disc: { columns: 1, rows: 1 },
+  Orbit: { columns: 1, rows: 1 },
   Gallery: { columns: 7, rows: 2 },
   Compact: { columns: 10, rows: 3 },
   List: { columns: 1, rows: 7 },
@@ -231,6 +241,7 @@ export function cycleView(prefs: Preferences, id: TabId) {
 
 export function navigate(layout: Layout, index: number, count: number, key: string) {
   const by = key === 'right' ? 1 : key === 'left' ? -1 : 0
+  if (layout === 'Orbit') return count ? (index + by + count) % count : 0
   const { columns, rows } = dimensions[layout]
   // Along the cases only left and right move: up and down lead to what is around them.
   // In a list they turn a page.

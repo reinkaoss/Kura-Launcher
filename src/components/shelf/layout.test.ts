@@ -35,7 +35,7 @@ it('keeps a way back to all games and restores hidden systems in the editor', ()
 })
 it('cycles each view independently, including after a save and reload', () => {
   let prefs = defaults
-  for (const layout of ['Bookshelf', 'Disc', 'Gallery', 'Compact', 'List', 'Showcase']) {
+  for (const layout of ['Bookshelf', 'Disc', 'Gallery', 'Compact', 'List', 'Orbit', 'Showcase']) {
     prefs = layoutSchema.parse(JSON.parse(JSON.stringify(cycleView(prefs, 'ps4'))))
     expect(prefs.views.ps4).toBe(layout)
     expect(prefs.views.ps5).toBeUndefined()
@@ -262,4 +262,17 @@ it('reads files of an earlier version', () => {
   expect(old.browseView).toBe('Showcase')
   expect(old.backdrop).toBe('Moving light')
   expect(old.appearance).toMatchObject({ idle: 30, logo: false })
+})
+
+it('keeps the home default and existing preferences when one tab opts into Orbit', () => {
+  expect(viewFor(defaults, 'all')).toBe('Showcase')
+  const prefs = layoutSchema.parse({
+    views: { all: 'Bookshelf', ps4: 'List' },
+    browseView: 'Gallery',
+    sorting: { ps5: 'Recent' },
+    hidden: ['media'],
+  })
+  const saved = layoutSchema.parse(JSON.parse(JSON.stringify(setView(prefs, 'ps5', 'Orbit'))))
+  expect(saved).toEqual({ ...prefs, views: { ...prefs.views, ps5: 'Orbit' } })
+  expect(viewFor(saved, 'ps2')).toBe('Gallery')
 })

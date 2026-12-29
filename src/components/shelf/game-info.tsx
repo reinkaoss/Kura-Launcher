@@ -10,6 +10,7 @@ import { Hint, Key } from './controls'
 import type { CaseView } from './layout'
 import { BOLD, Lines } from './lines'
 import { Logo } from './logo'
+import { OrbitInfo } from './orbit'
 
 /** Where the focus is on the home screen: the games, or the row of buttons that Circle opens. */
 export type Area = 'cases' | 'dock'
@@ -47,7 +48,7 @@ export function GameInfo({
   notes,
 }: {
   game: Game
-  view: CaseView
+  view: CaseView | 'Orbit'
   /** Not while the next case is on its way. */
   shown: boolean
   /** A panel covers the right of the screen, and the cases have moved over for it. */
@@ -62,6 +63,18 @@ export function GameInfo({
 }) {
   // Nothing is asked of the console that is not shown.
   const { stats } = useStats(showStats ? game : undefined)
+  if (view === 'Orbit')
+    return (
+      <OrbitInfo
+        shown={shown}
+        reduced={reduced}
+        game={game}
+        logo={logo}
+        description={description}
+        stats={showStats && !isTile(game.system) ? stats : undefined}
+        notes={notes}
+      />
+    )
   const middle = view === 'Showcase'
   const beside = view === 'Disc'
   const place = PLACES[view]
@@ -139,7 +152,7 @@ export function GameInfo({
   )
 }
 
-const TOPS = { middle: 960, under: 674, right: 951, low: 992 }
+const TOPS = { orbit: 948, middle: 960, under: 674, right: 951, low: 992 }
 
 /** What the buttons do to the game in focus. Each has one of its own, so none takes the focus. */
 export function Actions({
@@ -158,7 +171,7 @@ export function Actions({
    * Below the text, in the middle or where it begins; at the right beside it; or at the end of
    * a page of covers.
    */
-  place: 'middle' | 'under' | 'right' | 'low'
+  place: 'middle' | 'under' | 'right' | 'low' | 'orbit'
   hints: boolean
   /** The button that opens the page of the game. */
   details: HintItem['button']
@@ -169,6 +182,7 @@ export function Actions({
   /** Said in its place while the game is being started. */
   busy?: string
 }) {
+  const orbit = place === 'orbit'
   const says = busy ?? play
   const under = place === 'under'
   const page = hints && !busy ? <Hint button={details} label="Details" /> : null
@@ -177,22 +191,28 @@ export function Actions({
       testID="actions"
       className={cn(
         'absolute h-[68px] flex-row items-center gap-[46px]',
-        place === 'middle' ? 'left-0 right-0 justify-center' : !under && 'right-[94px]',
+        orbit
+          ? 'left-[96px]'
+          : place === 'middle'
+            ? 'left-0 right-0 justify-center'
+            : !under && 'right-[94px]',
         fade(shown, reduced),
       )}
       style={{ top: TOPS[place], ...(under && { left: PLACES.Disc.left }) }}
     >
-      {under ? null : page}
+      {under || orbit ? null : page}
       {says ? (
         <View
           testID="play"
           className={cn(
             'h-[68px] min-w-[172px] flex-row items-center justify-center gap-3 rounded-full px-8',
-            busy ? 'bg-white/20' : 'bg-white',
+            orbit ? 'border-2 border-white/60 bg-white/10' : busy ? 'bg-white/20' : 'bg-white',
           )}
         >
-          {busy ? null : <Key button="cross" ink="#101010" />}
-          <Text className={cn('text-[28px] font-bold', busy ? 'text-white' : 'text-[#101010]')}>
+          {busy ? null : <Key button="cross" ink={orbit ? '#ffffff' : '#101010'} />}
+          <Text
+            className={cn('text-[28px] font-bold', orbit || busy ? 'text-white' : 'text-[#101010]')}
+          >
             {says}
           </Text>
         </View>
@@ -201,7 +221,7 @@ export function Actions({
           <Text className="text-[26px] font-semibold text-white/80">Not installed</Text>
         </View>
       ) : null}
-      {under ? page : null}
+      {under || orbit ? page : null}
       {hints && !busy ? <Hint button="options" label="Options" /> : null}
     </View>
   )
