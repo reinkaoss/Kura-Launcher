@@ -226,7 +226,8 @@ on the console only.
 ### Open it by itself, like a home screen
 
 Optional, and off until you switch it on. The app then opens after the jailbreak, and comes back when you close a game. The
-console's own home screen stays as it is: this app only opens in front of it, about ten seconds later.
+console's own home screen stays as it is: this app only opens in front of it, two or three seconds after a game and about
+ten seconds after the jailbreak.
 1. Press _Open by itself, like a home screen_ in Settings until it says what you want. That starts a small program, which
    works until you restart the console.
    - **After a game:** also after the jailbreak.
@@ -241,8 +242,8 @@ console's own home screen stays as it is: this app only opens in front of it, ab
 
 - **A paused game is never closed.** When you press the PS button in a game, nothing happens until you really close it. The
   same goes for any other app that is still open, such as the one you used for the jailbreak: close it, and this app opens.
-- **Starting another game right after one?** This app opens about ten seconds after a game has ended. A game that you start
-  from the home screen just then can collide with it.
+- **Starting another game right after one?** This app opens two or three seconds after a game has ended, and waits when it sees
+  another one coming. A game that you start from the home screen just then can still collide with it.
 - **Rest mode** with this app open has not been tested yet, so close it before you use rest mode.
 - **There is always a way out.** Close this app, and you stay on the console's home screen. The same goes for holding the PS
   button, unless you chose that it comes back after that.

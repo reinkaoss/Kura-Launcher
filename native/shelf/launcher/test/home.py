@@ -388,7 +388,7 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(0.3)
+    time.sleep(0.1)
     # Its folder is there well before the game itself is seen.
     c.folder(OTHER).mkdir()
     c.stays(0.9)
@@ -399,18 +399,32 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.opens()
 
 
-def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Console):
+def it_opens_soon_after_a_game(c: Console):
+    c.started()
+    c.close(SHELF)
+    for left_over in (False, True):
+        c.play()
+        time.sleep(0.5)
+        began = time.monotonic()
+        c.close(GAME)
+        c.empty()
+        if not left_over:
+            c.folder().rmdir()
+        c.opens(0.8)
+        assert time.monotonic() - began > 0.19
+        time.sleep(1.5)
+        c.close(SHELF)
+
+
+def but_not_before_one_whose_folder_came_as_the_other_went(c: Console):
     c.started()
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(0.1)
     c.empty()
-    c.folder().rmdir()
+    c.folder().rename(c.folder(OTHER))
     c.stays(0.7)
-    c.folder(OTHER).mkdir()
-    c.stays(0.2)
     c.open(OTHER)
     c.fill(OTHER)
     c.stays()
@@ -549,7 +563,7 @@ def the_first_short_sign_of_a_sleep_is_enough(c: Console):
         c.play()
         time.sleep(0.5)
         c.quit()
-        time.sleep(0.5)
+        time.sleep(0.1)
         c.set("closing", 0x40000)
         time.sleep(0.04)
         c.set("closing", 0x80004)
