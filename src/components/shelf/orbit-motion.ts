@@ -212,7 +212,8 @@ export function orbitMotion(motion: Motion | undefined, input: Input, now: numbe
   const last = motion?.rings.at(-1)
   if (!motion || !last || instant) {
     const opened = instant || !games.length ? undefined : now
-    return { rings: [{ ...fresh, slot: 0, opened }], instant }
+    // The same ring as before: its cases would be made anew just as a panel opens.
+    return { rings: [{ ...fresh, slot: last?.slot ?? 0, opened }], instant }
   }
   if (last.tab !== tab) {
     const from = place(motion, now)

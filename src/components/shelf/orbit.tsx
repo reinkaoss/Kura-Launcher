@@ -28,8 +28,8 @@ interface Scene {
   hero?: string
   /** The pictures that this one takes the place of, which may not be gone yet. */
   before: string[]
-  /** There at once: nothing was there before. */
-  first: boolean
+  /** There at once, and not after a fade. */
+  sudden: boolean
 }
 
 /**
@@ -51,17 +51,18 @@ function Behind({
   const hero = pictures ? game?.hero : undefined
   // The game that the ring has come to rest at, and what is shown behind it.
   const [rested, setRested] = useState({ tab, id })
-  const [kept, setScene] = useState<Scene>({ id, hero, before: [], first: true })
+  const [kept, setScene] = useState<Scene>({ id, hero, before: [], sudden: true })
   const other = rested.tab !== tab
-  const waits = !still && (other || (rested.id !== undefined && rested.id !== id))
+  // An app that starts with an empty list has nothing to wait for.
+  const blank = kept.sudden && kept.id === undefined
+  const waits = !still && !blank && (other || (rested.id !== undefined && rested.id !== id))
   let scene = kept
   // Not in an effect: a panel that opens would move what is behind it a moment later.
   if (!waits) {
     if (other || rested.id !== id) setRested({ tab, id })
-    if (scene.id !== id || scene.hero !== hero || (still && !scene.first)) {
+    if (scene.id !== id || scene.hero !== hero || (still && !scene.sudden)) {
       const before = [...scene.before, scene.hero].filter((p) => p && p !== hero) as string[]
-      const first = still || (scene.first && scene.id === undefined)
-      scene = { id, hero, before: first ? [] : before.slice(-2), first }
+      scene = { id, hero, before: still ? [] : before.slice(-2), sudden: still }
       setScene(scene)
     }
   }
@@ -75,7 +76,7 @@ function Behind({
     <>
       <View
         style={{ ...screen, backgroundColor: colour(scene.id ?? '') }}
-        transition={scene.first ? false : { duration: FADE, props: ['backgroundColor'] }}
+        transition={scene.sudden ? false : { duration: FADE, props: ['backgroundColor'] }}
       />
       <View
         style={{
@@ -92,7 +93,12 @@ function Behind({
       />
       {[...scene.before, scene.hero].map((source) =>
         source ? (
-          <Picture key={source} source={source} shown={source === scene.hero} still={scene.first} />
+          <Picture
+            key={source}
+            source={source}
+            shown={source === scene.hero}
+            still={scene.sudden}
+          />
         ) : null,
       )}
     </>

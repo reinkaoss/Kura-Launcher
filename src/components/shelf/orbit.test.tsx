@@ -142,6 +142,36 @@ it('lets a picture fade, whatever is found or chosen meanwhile', async () => {
   ])
 })
 
+it('keeps its cases when a panel opens after a change of tab', async () => {
+  const bridge = installMockBridge()
+  const aside = (on: boolean) => (
+    <Orbit games={tabs[1] ?? []} index={0} tab={1} pictures aside={on} reduced={false} />
+  )
+  const view = renderNative(orbit(0), { bridge })
+  await wait(1000)
+  act(() => view.rerender(aside(false)))
+  await wait(1500)
+  bridge.commits.length = 0
+  act(() => view.rerender(aside(true)))
+  await wait(100)
+  act(() => view.rerender(aside(false)))
+  await wait(100)
+  expect(bridge.commits.flat().filter(([kind]) => kind === 1)).toEqual([])
+})
+
+it('fades from an empty list to the first games there are, without a wait', async () => {
+  const view = renderNative(orbit(0, 0, []))
+  await wait(1000)
+  act(() => view.rerender(orbit(1)))
+  await wait(20)
+  expect(behind(view)).toEqual([['1-0.jpg', 0.32]])
+  const ground = view.findAll('View').find((n) => {
+    const style = n.props.style as { width?: number; backgroundColor?: string } | undefined
+    return style?.width === 1920 && style.backgroundColor
+  })
+  expect(ground?.props.transition).toMatchObject({ props: ['backgroundColor'] })
+})
+
 it('stays where it is when the clock of the console is set back', async () => {
   const view = renderNative(orbit(0))
   const middle = () =>
