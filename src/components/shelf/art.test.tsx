@@ -89,12 +89,12 @@ it('shows a logo that loaded after it was passed by', async () => {
   expect(style(first.findAll('Image')[0]).opacity, 'not before its shape is known').toBe(0)
   first.unmount()
   const again = await show(info('data://a.png'))
-  expect(style(again.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 480, height: 80 })
+  expect(style(again.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 480, height: 72 })
   again.unmount()
 
   settings.cases3d = true
   const looked = await show(info('data://a.png'))
-  expect(style(looked.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 160, height: 80 })
+  expect(style(looked.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 144, height: 72 })
 })
 
 it('shows the title when a logo turned out unreadable after it was passed by', async () => {
@@ -136,7 +136,7 @@ it('resizes a logo within a fixed slot', async () => {
   )
   const view = await show(info('data://a.png'))
   load(view, 800, 100)
-  expect(style(view.find('logo') ?? undefined).height).toBe(80)
+  expect(style(view.find('logo') ?? undefined).height).toBe(72)
   answer(part({ ratio: 10, width: 0.75 }))
   await act(async () => {})
   expect(style(view.find('logo') ?? undefined).height).toBe(64)
@@ -182,7 +182,7 @@ it('waits until it is known whether the native code closed the app last time', a
   await act(async () => {})
   expect(shelf.part).not.toHaveBeenCalled()
   load(view, 300, 100)
-  expect(style(view.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 240, height: 80 })
+  expect(style(view.findAll('Image')[0])).toMatchObject({ opacity: 1, width: 216, height: 72 })
 })
 
 it('draws black lettering in the colour of the text, exactly over it', async () => {
@@ -191,7 +191,7 @@ it('draws black lettering in the colour of the text, exactly over it', async () 
   const view = await show(info('data://a.png'))
   const box = style(view.find('lettering') ?? undefined)
   const [whole, over] = view.findAll('Image').map(style)
-  expect(box).toMatchObject({ left: 64, top: 64, width: 40, height: 8 })
+  expect(box).toMatchObject({ left: 58, top: 58, width: 36, height: 7 })
   expect(over?.tintColor).toBe('#ffffff')
   expect(whole?.tintColor).toBeUndefined()
   expect(over?.width).toBe(whole?.width)
