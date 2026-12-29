@@ -25,16 +25,23 @@ export const MODES: Record<Mode, { name: string; next: Mode; said: Parameters<ty
       said: {
         title: 'This app comes back after the PS button too',
         description:
-          'That takes about five seconds. To stay on the console’s home screen, press it again soon after, or close this app.',
+          'Hold the PS button for the console’s home screen, and it returns after about five seconds. To stay there, do that again soon after, or close this app.',
         duration: 8000,
       },
     },
   }
 
+/** What is still true when it could not be switched to that. */
+const STILL: Record<Mode, string> = {
+  off: 'It could not be turned off',
+  on: 'It could not be turned on',
+  stay: 'It still opens only after a game',
+}
+
 /** What went wrong, by the codes of `native/shelf/src/home.rs`. */
 const WHY: Record<string, { title?: string; description: string }> = {
   ENOLOADER: { description: 'No payload loader (port 9021) is running.' },
-  ESAVE: { description: 'That could not be saved, so nothing has changed.' },
+  ESAVE: { description: 'Your choice could not be saved, so nothing has changed.' },
   EKEEP: {
     title: 'It is off until you restart the console',
     description: 'That could not be saved. Remove home.elf from your autoload list to keep it off.',
@@ -57,6 +64,8 @@ export function useHome() {
   const onConsole = platform === 'ps5'
   const [mode, setMode] = useState<Mode>()
   const [busy, setBusy] = useState(false)
+  /** That did not work, and must not be in the way to off, which always does. */
+  const [refused, setRefused] = useState(false)
   useEffect(() => {
     if (!onConsole) return
     let here = true
@@ -69,21 +78,23 @@ export function useHome() {
   const next = async () => {
     if (busy || mode === undefined) return
     setBusy(true)
-    const wanted = MODES[mode].next
+    const wanted = refused && mode === 'on' ? 'off' : MODES[mode].next
     try {
       const is = (await native.custom.home.set({ mode: wanted, ownTitleId: titleId })).mode
       setMode(is)
+      setRefused(false)
       toast(MODES[is].said)
     } catch (e) {
       console.error('home:', e)
       toast({
-        title: wanted === 'off' ? 'It could not be turned off' : 'It could not be turned on',
+        title: STILL[wanted],
         description: 'The program did not answer. Try again, or restart the console.',
         ...WHY[(e as { code?: string }).code ?? ''],
         variant: 'destructive',
       })
       // It may have been switched all the same.
       setMode(await now())
+      setRefused(wanted === 'stay')
     }
     setBusy(false)
   }

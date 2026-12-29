@@ -117,10 +117,19 @@ class Console(run.Console):
         self.set("shell", 1)
         self.set("screen", app or self.apps)
 
-    def ps(self):
+    def ps(self, late: float = 0):
         """The PS button. The number of the home screen is another one after each sleep."""
         self.set("screen", 0x2007)
+        self.left = time.monotonic()
+        time.sleep(late)
         self.set("shell", 2)
+
+    def until(self, lines: int, within: float = 40):
+        """So much has happened. A busy computer may take a while for it."""
+        end = time.monotonic() + within
+        while len(self.log()) < lines and time.monotonic() < end:
+            time.sleep(0.02)
+        assert len(self.log()) >= lines, self.log()
 
     def told_to_stay(self):
         """By the shelf, which is in front."""
@@ -131,11 +140,13 @@ class Console(run.Console):
 
     def comes_back(self, app: int | None = None):
         """The running shelf is brought forward once, after a while, and nothing is started."""
-        before, began = len(self.log()), time.monotonic()
-        while len(self.log()) == before and time.monotonic() < began + 6:
+        before = len(self.log())
+        while len(self.log()) == before and time.monotonic() < self.left + 6:
             time.sleep(0.01)
         assert self.log()[before:] == [f"focus {app or self.apps}"], self.log()
-        assert time.monotonic() - began > 0.35, "too soon: an app that is closed runs for two more"
+        took = time.monotonic() - self.left
+        assert took > 0.35, "too soon: an app that is closed runs for two more"
+        assert took < 1.3, f"too late: that should be about five, not {took * 10:.0f}"
 
     def __del__(self):
         if self.process:
@@ -208,11 +219,13 @@ def it_waits_a_minute_for_the_mounts(c: Console):
 def it_tries_again_while_the_shelf_is_not_mounted(c: Console):
     c.set("unmounted", "")
     c.begin()
-    time.sleep(3)
+    c.until(2)
     (c.root / "unmounted").unlink()
-    time.sleep(2)
+    tried = len(c.log())
+    c.until(tried + 2)
     assert c.log()[-2:] == OPENED
-    assert 1 < c.log().count(OPENED[0]) < 6
+    assert set(c.log()[:-2]) == {OPENED[0]}, c.log()
+    c.stays()
 
 
 def it_gives_up_with_a_reason(c: Console):
@@ -222,7 +235,7 @@ def it_gives_up_with_a_reason(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(6)
+    c.until(6)
     tried = c.log()[2:]
     assert tried[:3] == [OPENED[0]] * 3 and "ShadowMountPlus" in tried[3] and len(tried) == 4, tried
     c.stays()
@@ -236,10 +249,11 @@ def a_slow_start_is_not_taken_for_a_sleep(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(4)
+    c.until(4)
     assert c.log()[2:] == [OPENED[0]] * 2, c.log()
+    # Before the second one is through.
     (c.root / "unmounted").unlink()
-    time.sleep(3)
+    c.until(5)
     assert c.log()[-2:] == OPENED, c.log()
 
 
@@ -407,6 +421,14 @@ def the_folder_of_the_game_goes_first(c: Console):
     c.opens()
 
 
+def nothing_opens_over_what_has_the_screen(c: Console):
+    c.show(4321)
+    c.begin()
+    c.stays(3)
+    c.ps()
+    c.opens()
+
+
 def an_empty_folder_is_left_over(c: Console):
     """Seen on firmware 13.60: it was still there, and empty, on the day after the game had ended."""
     c.started()
@@ -548,8 +570,7 @@ def a_shelf_that_starts_into_a_sleep_is_not_brought_forward(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    while len(c.log()) < 3:
-        time.sleep(0.02)
+    c.until(3)
     c.set("closing", 0x40000)
     time.sleep(1)
     c.set("power", 300)
@@ -566,8 +587,7 @@ def a_sleep_during_the_last_try_is_no_failure(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    while len(c.log()) < 5:
-        time.sleep(0.02)
+    c.until(5)
     c.set("power", 300)
     c.stays()
     assert c.log()[2:] == OPENED[:1] * 3
@@ -712,6 +732,12 @@ def told_to_stay_it_comes_back_after_the_ps_button(c: Console):
         c.stays(2.5)
 
 
+def also_when_the_second_sign_of_the_home_screen_comes_later(c: Console):
+    c.told_to_stay()
+    c.ps(late=0.2)
+    c.comes_back()
+
+
 def only_when_it_was_told_to(c: Console):
     c.open(SHELF)
     c.show()
@@ -734,6 +760,16 @@ def left_again_at_once_it_stays_behind(c: Console):
     time.sleep(0.4)
     c.ps()
     c.comes_back()
+
+
+def so_it_does_when_that_took_a_moment(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    # Twelve of the fifteen seconds, with those that pass before it is seen.
+    time.sleep(1.1)
+    c.ps()
+    c.stays(3)
 
 
 def a_shelf_that_is_closed_does_not_come_back(c: Console):
@@ -832,6 +868,26 @@ def nor_when_something_came_to_the_front_at_the_last_moment(c: Console):
     assert (c.root / "screen").read_text() == "4321"
 
 
+def nor_when_an_app_began_to_start_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    # It is asked twice in each second of these.
+    c.set("shell10", 1)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "shell").read_text() == "1"
+
+
+def nor_long_after_a_sleep_that_did_not_come(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.25)
+    # Too short for the look that is taken once a second, which would end the wait by itself.
+    c.set("closing", 0x40000)
+    time.sleep(0.03)
+    (c.root / "closing").unlink()
+    c.stays(4)
+
+
 def nor_when_a_sleep_began_at_the_last_moment(c: Console):
     c.told_to_stay()
     c.set("closing5", 0x200)
@@ -879,6 +935,26 @@ def nor_for_someone_else(c: Console):
     time.sleep(0.2)
     c.set("user", 2)
     c.stays(3)
+    # Back with the first one, it is as before.
+    c.set("user", 1)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_for_someone_who_took_over_before_the_home_screen_shows_that(c: Console):
+    c.told_to_stay()
+    c.set("user", 2)
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+    # Opened by them, it is theirs.
+    c.open(SHELF)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
 
 
 def it_says_so_when_it_does_not_come_back(c: Console):
@@ -896,6 +972,21 @@ def it_says_so_when_it_does_not_come_back(c: Console):
     focus = f"focus {c.apps}"
     assert c.log()[:2] == [focus] * 2 and len(c.log()) == 3, c.log()
     assert "does not come back" in c.log()[2] and said == 3
+
+
+def once_that_it_does_not_come_back_is_forgotten(c: Console):
+    c.told_to_stay()
+    for _ in range(2):
+        c.set("stuck", "")
+        c.ps()
+        c.until(len(c.log()) + 1)
+        time.sleep(0.8)
+        (c.root / "stuck").unlink()
+        c.show()
+        time.sleep(0.4)
+        c.ps()
+        c.comes_back()
+        c.stays(2.5)
 
 
 def it_opens_after_a_game_and_comes_back_too(c: Console):
@@ -952,7 +1043,7 @@ def it_writes_down_what_it_saw_but_not_for_ever(c: Console):
     time.sleep(0.4)
     own = c.root / "own"
     lines = (own / "home.log").read_text().splitlines()
-    assert any(line.endswith("brought back") for line in lines), lines
+    assert any(line.endswith("brings it back") for line in lines), lines
     assert any(line.endswith("it is back") for line in lines), lines
     assert sorted(p.name for p in own.iterdir()) == ["home.log", "home.txt"]
     # Each app that comes to the front is something new.
@@ -960,7 +1051,14 @@ def it_writes_down_what_it_saw_but_not_for_ever(c: Console):
         c.show(app)
         time.sleep(0.11)
     lines = (own / "home.log").read_text().splitlines()
-    assert len(lines) == 40, len(lines)
+    assert 0 < len(lines) <= 40, len(lines)
+    assert f"screen {5079:x} " in lines[-1], "the newest are kept"
+    c.process.kill()
+    c.process.wait()
+    c.begin()
+    time.sleep(0.5)
+    text = (own / "home.log").read_text()
+    assert f"screen {5078:x} " not in text, "it begins anew with each start"
 
 
 def the_shelf_switches_it_on(c: Console):

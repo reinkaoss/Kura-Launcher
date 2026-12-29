@@ -7,7 +7,7 @@
  * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
  * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
  * asked who has logged in, and `closing5` or `screen5` the one without a number at the fifth time.
- * `screen` holds the app id of what is in front, `shell` is 2 while that is
+ * So does `shell10` when it is asked for the tenth time which app is running. `screen` holds the app id of what is in front, `shell` is 2 while that is
  * the console itself, and `user` who plays. */
 #include <dirent.h>
 #include <fcntl.h>
@@ -42,7 +42,7 @@ static void did(const char *what, const char *to) {
 
 /* `<name>5` is `<name>4` from now on, and so on, until it is there. */
 static void comes_closer(const char *name) {
-  for (int i = 1; i < 10; i++) {
+  for (int i = 1; i < 20; i++) {
     char from[512], file[32];
     snprintf(file, sizeof file, "%s%d", name, i);
     snprintf(from, sizeof from, "%s", in(file));
@@ -119,6 +119,7 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 }
 
 int sceLncUtilGetAppIdOfRunningBigApp(void) {
+  comes_closer("shell");
   /* Once it was asked for, a game may come up between any two looks. */
   if (access(in("log"), F_OK) == 0) {
     char late[512];

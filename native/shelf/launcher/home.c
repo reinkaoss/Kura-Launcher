@@ -14,7 +14,8 @@
  * in front for five seconds, when it is the shelf that was left, still runs, and is the only app
  * that is open. For that it does nothing but ask for the focus of the running shelf, which can
  * neither start nor close anything. Whoever leaves the shelf again within fifteen seconds stays
- * on the home screen. With a paused game it does nothing.
+ * on the home screen. With a paused game it does nothing. A game that is started on the home screen
+ * in those five seconds may not be seen yet: then the shelf is in front of it until it has started.
  *
  * For all that it asks the console what is open, what is in front and whether it stays on, and
  * reads /mnt/sandbox. Before the first time it waits up to a minute for ShadowMountPlus to answer.
@@ -75,7 +76,7 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 #define PORT 9167
 #define MOUNTS_PORT 10101
 #define FOLDER "/data/ps5-theme"
-#define MOST_LINES 500 /* in home.log, which begins anew with each start */
+#define MOST_LINES 500 /* in home.log, which begins anew after that, and with each start */
 #endif
 
 /* All in seconds. */
@@ -304,7 +305,7 @@ static uint32_t on_screen(void) {
  * number is another one after each sleep. */
 static int is_home(uint32_t app) { return (app & 0x1fff) == 7; }
 
-/* A second sign of that, up to a second later. It goes as soon as an app is started. */
+/* A second sign of that, up to two seconds later. It goes as soon as an app is started. */
 static int shell_works(void) {
   static intptr_t status;
   static int has_status;
@@ -312,10 +313,16 @@ static int shell_works(void) {
   return flag("SceLncUtilSystemStatus", &status, &has_status, &bits) && bits & 2;
 }
 
+/* Where the console does not say, that is left to the folders. */
+static int an_app_shows(void) {
+  uint32_t screen = on_screen();
+  return screen && !is_home(screen);
+}
+
 /* What it saw and did, for whoever wants to know why the shelf came back, or did not. */
 static void note(const char *format, ...) {
   static int lines;
-  if (lines >= MOST_LINES) return;
+  if (lines >= MOST_LINES) lines = 0;
   char text[256];
   time_t now = time(0);
   struct tm day;
@@ -408,7 +415,8 @@ static apps_open others_open(folders *seen) {
 static struct {
   int left;      /* the app ID of the shelf that had the screen last. 0: whatever has it now is where
                     the player wants to be */
-  uint32_t user; /* who used it */
+  int app;       /* that of the shelf that `user` has opened */
+  uint32_t user;
   int away;      /* how long the home screen is there instead */
   uint32_t games;
   int front;     /* how long the shelf has the screen since it was brought back */
@@ -446,7 +454,12 @@ static void after_the_ps_button(void) {
     if (back.asked) back.failed = 0;
     if (back.front < AGAIN) back.front++;
     stay_there();
-    if (sceUserServiceGetForegroundUser(&back.user) == 0) back.left = app;
+    /* Someone else can take over with another controller, before the home screen shows that. */
+    uint32_t user = 0;
+    if (sceUserServiceGetForegroundUser(&user) != 0) return;
+    if (back.app != app) back.user = user;
+    back.app = app;
+    if (user == back.user) back.left = app;
     return;
   }
   if (back.asked && ++back.asked > COMES) {
@@ -457,14 +470,17 @@ static void after_the_ps_button(void) {
   if (!back.left) return;
   const char *why = why_not(app, screen);
   if (!why && ++back.away < LEFT) return;
+  /* Written before it is done: should the console stop there, it is the last thing that is seen. */
+  if (!why) note("brings it back");
   /* To ask all of that took time. */
   if (!why && power_now() != WORKING) why = "the console goes to sleep";
-  if (!why && (on_screen() != screen || sceLncUtilGetAppId(shelf) != app)) why = "that has changed";
+  if (!why && (on_screen() != screen || !shell_works() || sceLncUtilGetAppId(shelf) != app)) {
+    why = "that has changed";
+  }
+  if (!why) sceLncUtilSetAppFocus(app, 0, 0);
   stay_there();
-  note("%s%s", why ? "not brought back: " : "brought back", why ? why : "");
-  if (why) return;
-  sceLncUtilSetAppFocus(app, 0, 0);
-  back.asked = 1;
+  back.asked = !why;
+  if (why) note("not brought back: %s", why);
 }
 
 /* Writes down what the console says, whenever that is something new. */
@@ -494,7 +510,7 @@ static int open_shelf(void) {
   }
   const char *argv[] = {0};
   /* Each question to the console takes time, and so does the start. */
-  if (power_now() != WORKING) return 1;
+  if (an_app_shows() || power_now() != WORKING) return 1;
   int result = sceLncUtilLaunchApp(shelf, argv, &param);
   if (power_now() != WORKING) return result >= 0 ? 0 : 1;
   if (in_front(result)) return 0;
@@ -593,6 +609,9 @@ int main(void) {
     if (awake < AWAKE) {
       /* What the sleep itself has ended was not closed by anyone. */
       if (++awake == AWAKE && !first && !is_running(left)) due = 0;
+      /* Nor is anything finished that was begun before it. */
+      calm = 0;
+      stay_there();
       continue;
     }
 
@@ -601,6 +620,8 @@ int main(void) {
     if (stays) watch(left);
     if (stays && is == SHELF) after_the_ps_button();
     else stay_there();
+    /* The next one may have the same number. */
+    if (is == NOTHING || is == OTHER) back.app = 0;
     if (is == SHELF) {
       first = due = gone = 0;
       if (up < TOO_SHORT && ++up == TOO_SHORT) ours = crashes = 0;
@@ -649,7 +670,7 @@ int main(void) {
       return 1;
     }
     if (others != UNKNOWN_APPS) blind = 0;
-    if (others != NO_APP || seen.all != apps) {
+    if (others != NO_APP || seen.all != apps || an_app_shows()) {
       apps = seen.all;
       calm = 0;
       continue;

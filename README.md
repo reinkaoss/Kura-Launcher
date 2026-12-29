@@ -220,8 +220,8 @@ console's own home screen stays as it is: this app only opens in front of it, ab
 1. Press _Open by itself, like a home screen_ in Settings until it says what you want. That starts a small program, which
    works until you restart the console.
    - **After a game:** also after the jailbreak.
-   - **After a game or the PS button:** also when you press the PS button in this app. This is new and not tested on a console
-     yet, see [below](#back-after-the-ps-button).
+   - **After a game or the PS button:** also when you hold the PS button in this app to go to the home screen. This is
+     new and not tested on a console yet, see [below](#back-after-the-ps-button).
    - **Off:** this app opens only when you open it.
 2. To have it after every jailbreak too, add [`home.elf`](native/shelf/launcher/home.elf) as the **last** entry of your
    autoload list, after kstuff, ShadowMountPlus and websrv. It is in `native/shelf/launcher` on your computer.
@@ -234,27 +234,32 @@ console's own home screen stays as it is: this app only opens in front of it, ab
 - **Starting another game right after one?** This app opens about ten seconds after a game has ended. A game that you start
   from the home screen just then can collide with it.
 - **Rest mode** with this app open has not been tested yet, so close it before you use rest mode.
-- **There is always a way out.** Close this app, and you stay on the console's home screen. The same goes for the PS button,
-  unless you chose that it comes back after that.
+- **There is always a way out.** Close this app, and you stay on the console's home screen. The same goes for holding the PS
+  button, unless you chose that it comes back after that.
 - **To turn it off,** use the same switch. The program ends, and ends at once after the next restarts too, until you switch
   it on again. If it still opens, or complains, while the switch shows off, switch it on and off again once, or remove
   `home.elf` from your autoload list. To be rid of it, remove it from that list and delete the folder `/data/ps5-theme`.
 - **After an update of this app,** switch it off and on once, and import `home.elf` again, or replace it in `ps5_autoloader`.
-  Otherwise the old program goes on running.
+  Otherwise the old program goes on running. One from before the PS button choice was there also turns that back into
+  _After a game_ at the next restart.
 - If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
 
 #### Back after the PS button
 
-The PS button always leads to the console's own home screen: to change that, Sony's software would have to be patched, and
-this app never does that. Instead the small program notices it and brings this app back to the front about five seconds later.
-- **Want to stay on the home screen,** or go to the console's own settings? Press the PS button again within fifteen
-  seconds after this app has come back, or close this app. It then stays away until you open it yourself.
+Holding the PS button always leads to the console's own home screen: to change that, Sony's software would have to be
+patched, and this app never does that. Instead the small program notices it and brings this app back to the front about five
+seconds later. A short press only opens the Control Centre, over this app, and does not count.
+- **Want to stay on the home screen,** or go to the console's own settings, which count as the home screen here? Go to the
+  home screen again within fifteen seconds after this app has come back, or close this app. It then stays away until you open
+  it yourself or close a game.
 - **From a paused game you do not come back.** The console closes a paused game when an app like this one opens, so nothing
   happens as long as another game or app is open.
-- Neither does it come back once you have opened something else, when someone else has taken over, or when the console goes
-  to rest mode. When anything is unclear, you stay where you are.
+- Neither does it come back once a game or another app is in front, when someone else has taken over, or when the console goes to
+  rest mode. When anything is unclear, you stay where you are.
+- **Starting a game from the home screen within those five seconds?** The console may not show yet that it is coming, and this
+  app may then be in front of it until it has started.
 - **It writes down what it saw** while this is on, in `/data/ps5-theme/home.log`: times, the title IDs of open games and why
-  it did or did not come back. That is at most 500 lines, stays on your console, and helps when it does not work.
+  it did or did not come back. After 500 lines it begins anew. It stays on your console, and helps when it does not work.
 
 ### Extra details and screenshots
 
@@ -314,7 +319,8 @@ Nothing keeps running, unless you switched on _Open by itself_: switch that off 
 | No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
 | No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
 | "ran out of memory"                      | Hold L2 while the app opens, to start without 3D cases.                                                                                 |
-| It does not open by itself               | Close every other app, also the one used for the jailbreak. Then check the switch in Settings and your autoload list.                   |
+| It does not open by itself               | Close every other app, also the one used for the jailbreak, and check the switch in Settings. Nothing else open? Restart the console.   |
+| It does not return after the PS button   | Hold it until the home screen shows. After two failed tries it stops: switch it off and on in Settings. `home.log` says why.            |
 | The app closes every time it opens       | Hold L2 while it opens. If that does not help, remove it.                                                                               |
 
 ## For developers

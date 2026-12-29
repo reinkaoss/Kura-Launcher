@@ -276,12 +276,18 @@ describe('the way around the gate', () => {
     )
     expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
     // Starting an app closes a paused game. So the return after the PS button never does that.
-    const back = c
-      .get('native/shelf/launcher/home.c')
-      ?.match(/after_the_ps_button\(void\) \{.*?\n\}/s)
-    expect(back?.[0].match(/\b(sceLncUtil(?!Get)\w+|open_shelf|in_front|is_up)\(/g)).toEqual([
-      'sceLncUtilSetAppFocus(',
-    ])
+    const home = c.get('native/shelf/launcher/home.c') ?? ''
+    const body = (name: string) =>
+      home.match(
+        new RegExp(`^static [^\\n;]*\\b${name}\\([^\\n;]*\\) \\{(?:[^\\n]*\\}|.*?\\n\\})$`, 'ms'),
+      )?.[0]
+    const back = ['after_the_ps_button', 'why_not', 'stay_there', 'note', 'watch'].map((name) => {
+      expect(body(name), name).toBeDefined()
+      return body(name)
+    })
+    expect(
+      back.join('\n').match(/\b(sce(?!\w*Get)\w+|\w*[lL]aunch\w*|open_shelf|in_front|is_up)\(/g),
+    ).toEqual(['sceLncUtilSetAppFocus('])
   })
 
   it('is taken for sounds too, which only reads two kinds of file', () => {

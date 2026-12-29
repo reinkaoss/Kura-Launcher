@@ -100,7 +100,7 @@ describe('Settings', () => {
       expect(row('home').text).toMatch(/After a game$/)
       await press()
       expect(home.set.mock.lastCall).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
-      expect(toast.mock.lastCall?.[0].description).toContain('To stay on the console’s home screen')
+      expect(toast.mock.lastCall?.[0].description).toContain('To stay there')
       expect(row('home').text).toMatch(/After a game or the PS button$/)
       await press()
       expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
@@ -138,8 +138,24 @@ describe('Settings', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'ESAVE' }))
       await press()
+      expect(toast.mock.lastCall?.[0].title).toBe('It still opens only after a game')
       expect(toast.mock.lastCall?.[0].description).toContain('nothing has changed')
       expect(row('home').text).toMatch(/After a game$/)
+      home.state.mockResolvedValue({ mode: 'off' })
+    })
+
+    it.each(['ENOLOADER', 'ESAVE', 'EHOME'])('can always be switched off: %s', async (code) => {
+      home.state.mockResolvedValue({ mode: 'on' })
+      const { press, row } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('no'), { code }))
+      await press()
+      await press()
+      await press()
+      await press()
+      // The way to the PS button is open again once it was off.
+      expect(home.set.mock.calls.map(([{ mode }]) => mode)).toEqual(['stay', 'off', 'on', 'stay'])
+      expect(row('home').text).toMatch(/the PS button$/)
       home.state.mockResolvedValue({ mode: 'off' })
     })
 
