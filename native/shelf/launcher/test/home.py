@@ -4,11 +4,12 @@ import signal
 import socket
 import subprocess
 import time
+from pathlib import Path
 
 import run
 
 SHELF, GAME, OTHER = run.SHELF, run.GAME, run.OTHER
-DISC, BROWSER = "NPXS40140", "NPXS40008"  # The console's own.
+DISC, BROWSER, SYSTEM = "NPXS40140", "NPXS40008", "NPXS40000"  # The console's own.
 OPENED = [f"start {SHELF}", "focus 900"]
 
 
@@ -25,6 +26,8 @@ class Console(run.Console):
         super().__init__(helper, root)
         self.close(SHELF)
         self.tidy()
+        # Some of the console's own are always there.
+        self.fill(SYSTEM)
         self.set("power", 1000)
         self.port, self.mounts = free_port(), socket.create_server(("127.0.0.1", 0))
         self.process = None
@@ -55,13 +58,25 @@ class Console(run.Console):
             s.sendall(f"HOME1 {line}\n".encode())
             return s.recv(8).decode()
 
+    def folder(self, title: str = GAME) -> Path:
+        return self.root / "sandbox" / f"{title}_000"
+
+    def fill(self, title: str = GAME):
+        """What an open app sees of the console. The folder is there first, and empty."""
+        self.folder(title).mkdir(exist_ok=True)
+        (self.folder(title) / "app0").mkdir()
+
+    def empty(self, title: str = GAME):
+        (self.folder(title) / "app0").rmdir()
+
     def play(self, title: str = GAME):
         self.open(title)
-        (self.root / "sandbox" / f"{title}_000").mkdir()
+        self.fill(title)
 
     def quit(self, title: str = GAME):
         self.close(title)
-        (self.root / "sandbox" / f"{title}_000").rmdir()
+        self.empty(title)
+        self.folder(title).rmdir()
 
     def log(self) -> list[str]:
         log = self.root / "log"
@@ -73,7 +88,8 @@ class Console(run.Console):
 
     def end(self, title: str = GAME):
         (self.root / f"behind-{title}").unlink()
-        (self.root / "sandbox" / f"{title}_000").rmdir()
+        self.empty(title)
+        self.folder(title).rmdir()
 
     def opens(self, within: float = 6):
         """The shelf is opened once more, and nothing else happens."""
@@ -303,7 +319,7 @@ def nor_over_a_film_that_was_paused_before(c: Console):
 
 
 def it_does_not_open_when_it_cannot_see_what_is_open(c: Console):
-    (c.root / "sandbox").rmdir()
+    (c.root / "sandbox").rename(c.root / "elsewhere")
     c.begin()
     assert c.process.wait(12) == 1
     assert len(c.log()) == 1 and "does not say what is open" in c.log()[0]
@@ -326,9 +342,10 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.quit()
     time.sleep(0.3)
     # Its folder is there well before the game itself is seen.
-    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.folder(OTHER).mkdir()
     c.stays(0.9)
     c.open(OTHER)
+    c.fill(OTHER)
     c.stays()
     c.quit(OTHER)
     c.opens()
@@ -341,11 +358,13 @@ def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Consol
     time.sleep(0.5)
     c.close(GAME)
     c.stays(0.1)
-    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.empty()
+    c.folder().rmdir()
     c.stays(0.7)
-    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.folder(OTHER).mkdir()
     c.stays(0.2)
     c.open(OTHER)
+    c.fill(OTHER)
     c.stays()
     c.quit(OTHER)
     c.opens()
@@ -358,18 +377,57 @@ def the_folder_of_the_game_goes_first(c: Console):
     time.sleep(0.5)
     c.close(GAME)
     c.stays(1.5)
-    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.empty()
+    c.folder().rmdir()
     c.opens()
 
 
-def a_folder_that_stays_only_delays_it(c: Console):
+def an_empty_folder_is_left_over(c: Console):
+    """Seen on firmware 13.60: it was still there, and empty, on the day after the game had ended."""
     c.started()
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(1.8)
+    c.empty()
     c.opens()
+
+
+def a_paused_game_that_only_its_folder_tells_of_is_never_closed(c: Console):
+    """Seen on firmware 10.20: once an app that lay over the game has closed, it is not named any more."""
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.play(OTHER)
+    time.sleep(0.5)
+    c.quit(OTHER)
+    (c.root / f"behind-{GAME}").unlink()
+    # For far longer than anything here waits.
+    c.stays(6)
+    c.empty()
+    c.opens()
+
+
+def nor_one_whose_folder_cannot_be_read(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.empty()
+    c.folder().chmod(0)
+    c.stays(4)
+    c.folder().chmod(0o700)
+    c.opens()
+
+
+def it_does_not_open_when_it_sees_none_of_the_apps_that_always_run(c: Console):
+    c.empty(SYSTEM)
+    c.begin()
+    assert c.process.wait(12) == 1
+    assert len(c.log()) == 1 and "does not say what is open" in c.log()[0]
 
 
 def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):

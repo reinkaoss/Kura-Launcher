@@ -157,5 +157,9 @@ int sceKernelSendNotificationRequest(int device, void *request, size_t size, int
 }
 
 DIR *console_opendir(const char *path) {
-  return opendir(strcmp(path, "/mnt/sandbox") == 0 ? in("sandbox") : path);
+  const char *apps = "/mnt/sandbox";
+  if (strncmp(path, apps, strlen(apps)) != 0) return opendir(path);
+  char ours[64];
+  snprintf(ours, sizeof ours, "sandbox%s", path + strlen(apps));
+  return opendir(in(ours));
 }

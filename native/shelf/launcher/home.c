@@ -25,6 +25,7 @@
 
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -72,7 +73,6 @@ enum {
   CALM = 10,         /* without anything new before the shelf is opened: the next game that is
                         started from the home screen may only be seen after eight */
   AWAKE = 10,        /* since the console woke up */
-  SANDBOX_GOES = 12, /* the folder of an app that has ended, as in launch.c */
   MOUNTS_COME = 60,  /* ShadowMountPlus, after the start */
   TOO_SHORT = 10,    /* open for less, the shelf may have crashed */
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
@@ -281,27 +281,52 @@ static what open_now(char title[64]) {
   return is_title_id(title) && strncmp(title, "NPXS", 4) != 0 ? OTHER : UNCLEAR;
 }
 
-typedef enum { UNKNOWN_APPS = -1, NO_APP, A_FOLDER, AN_APP } apps_open;
+/* Whether anything is in the folder of an app, which holds what that app sees of the console. It
+ * stays when the app has ended, but then it is empty: seen on firmware 13.60, a day later still.
+ * One that cannot be read counts as an open app. */
+static int in_use(const char *folder) {
+  char path[300];
+  snprintf(path, sizeof path, "/mnt/sandbox/%s", folder);
+  DIR *dir = opendir(path);
+  if (!dir) return 1;
+  int found = 0;
+  errno = 0;
+  for (struct dirent *e; !found && (e = readdir(dir));) {
+    found = strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0;
+  }
+  found = found || errno;
+  closedir(dir);
+  return found;
+}
 
-/* Whether another app is open, by the folders of all of them. An app that starts has its folder
- * first, and one that ends has it some seconds longer. Of the console's own only the disc player
- * counts, as some of those always run. `seen` changes whenever a folder comes or goes. */
+typedef enum { UNKNOWN_APPS = -1, NO_APP, AN_APP } apps_open;
+
+/* Whether another app is open, by the folders of all of them. That goes for a paused game too,
+ * which the console may not name any more once something else was opened over it. So this has no
+ * time limit: whatever has a folder in use may be a game with something to lose. Of the console's
+ * own only the disc player counts. Some of those always run: when none is seen, neither would a
+ * game be. `seen` changes whenever a folder comes or goes: an app that starts has its folder first. */
 static apps_open others_open(uint32_t *seen) {
   DIR *dir = opendir("/mnt/sandbox");
   if (!dir) return UNKNOWN_APPS;
-  apps_open found = NO_APP;
-  for (struct dirent *e; (e = readdir(dir));) {
+  int others = 0, own = 0;
+  errno = 0;
+  for (struct dirent *e; (e = readdir(dir)); errno = 0) {
     uint32_t hash = 2166136261u;
     for (const char *c = e->d_name; *c; c++) hash = (hash ^ (unsigned char)*c) * 16777619u;
     *seen += hash;
     char title[10] = "";
     if (strlen(e->d_name) > 9 && e->d_name[9] == '_') memcpy(title, e->d_name, 9);
     if (!is_title_id(title) || strcmp(title, shelf) == 0) continue;
-    if (strncmp(title, "NPXS", 4) == 0 && strcmp(title, "NPXS40140") != 0) continue;
-    if (found != AN_APP) found = is_running(title) ? AN_APP : A_FOLDER;
+    if (strncmp(title, "NPXS", 4) == 0 && strcmp(title, "NPXS40140") != 0) {
+      own = own || in_use(e->d_name);
+    } else {
+      others = others || is_running(title) || in_use(e->d_name);
+    }
   }
+  int whole = errno == 0;
   closedir(dir);
-  return found;
+  return others ? AN_APP : own && whole ? NO_APP : UNKNOWN_APPS;
 }
 
 /* 0, or why not. 1: not now, as nobody is logged in yet or the console goes to sleep. */
@@ -360,7 +385,7 @@ int main(void) {
    * a while before it can be, and what was used for the jailbreak may be open. */
   int first = !asked, due = first, tries = TRIES_AT_START, alone = 0;
   char left[16] = "", paused[16] = "";
-  int calm = 0, folder = 0, unknown = 0, blind = 0, mounts = 0;
+  int calm = 0, unknown = 0, blind = 0, mounts = 0;
   uint32_t apps = 0;
   /* How long the shelf is open. When it was opened from here: since when it is gone, and how
    * often in a row it went too soon. */
@@ -424,7 +449,7 @@ int main(void) {
       due = crashes < 2;
       tries = first ? TRIES_AT_START : TRIES;
       alone = 0;
-      calm = folder = 0;
+      calm = 0;
       continue;
     }
     if (is == UNCLEAR) {
@@ -459,10 +484,7 @@ int main(void) {
       return 1;
     }
     if (others != UNKNOWN_APPS) blind = 0;
-    if (others == AN_APP || seen != apps) folder = 0;
-    int wait = others == A_FOLDER && folder < SANDBOX_GOES;
-    folder += wait;
-    if (wait || others == AN_APP || others == UNKNOWN_APPS || seen != apps) {
+    if (others != NO_APP || seen != apps) {
       apps = seen;
       calm = 0;
       continue;
