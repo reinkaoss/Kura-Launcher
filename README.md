@@ -233,7 +233,8 @@ later. The console's own home screen stays as it is: this app only opens in fron
    autoload list, after kstuff, ShadowMountPlus and websrv. It is in `native/shelf/launcher` on your computer.
    - **With an `autoload.txt`:** copy it to the `ps5_autoloader` folder and put `home.elf` on the last line.
    - **In Payload Manager:** copy it to a USB drive, or open Payload Manager's page on your computer. Import it there, add it
-     last on the Autoload tab, and save.
+     last on the Autoload tab, and save. Turn off its auto browser open too: with that on, this app opens only once you
+     close the browser.
 
 - **A paused game is never closed.** When you press the PS button in a game, nothing happens until you really close it. The
   same goes for any other app that is still open, such as the one you used for the jailbreak: close it, and this app opens.
