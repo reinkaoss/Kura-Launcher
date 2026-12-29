@@ -1,4 +1,6 @@
-# <img src="branding/icon.png" width="48" height="48" alt=""> Kura Launcher
+# Kura Launcher
+
+<img src="branding/logo.webp" width="320" alt="The logo of Kura Launcher">
 
 Your games as 3D cases: one big case in the middle, a whole shelf with every spine to the front, or one case with its
 disc half way out. A homebrew app for a jailbroken PS5: it looks like a theme, opens like any other app, and changes
