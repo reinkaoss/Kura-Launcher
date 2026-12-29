@@ -1,8 +1,10 @@
-# PS5 Theme
+# <img src="branding/icon.png" width="48" height="48" alt=""> Kura Launcher
 
 Your games as 3D cases: one big case in the middle, a whole shelf with every spine to the front, or one case with its
 disc half way out. A homebrew app for a jailbroken PS5: it looks like a theme, opens like any other app, and changes
 nothing about your console.
+
+_Kura_ (蔵) is Japanese for the storehouse in which a family kept what it valued.
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/reinkaoss)
 
@@ -86,8 +88,8 @@ the game did not start, and you can still start it from the home screen.
 1. Get the code:
 
    ```sh
-   git clone https://github.com/reinkaoss/PS5-Theme.git
-   cd PS5-Theme
+   git clone https://github.com/reinkaoss/Kura-Launcher.git
+   cd Kura-Launcher
    pnpm install
    ```
 
@@ -100,7 +102,13 @@ the game did not start, and you can still start it from the home screen.
    This copies the app to `/data/homebrew/PPSA91671`. If the upload is interrupted, run it again before you
    open the app.
 
-3. Wait for ShadowMountPlus to add the tile, called **My Console Ui**, to the home screen.
+3. Wait for ShadowMountPlus to add the tile, called **Kura Launcher**, to the home screen.
+
+> [!NOTE]
+> **Did you have it as _My Console Ui_?** It is the same app: upload the new one over it, and what you saved stays. Your
+> console goes on showing the old name and icon, because ShadowMountPlus adds an app only once. To see the new ones,
+> [remove it](#turn-it-off-or-remove-it), but leave out the last step, and install it again. The console may delete your
+> settings and covers along with the tile all the same.
 
 To check your setup first, run `pnpm exec prosperokit doctor --ps5 192.168.1.50`.
 
@@ -377,7 +385,7 @@ This is a free project made in spare time. If you enjoy it, you can buy me a cof
 
 **[ko-fi.com/reinkaoss](https://ko-fi.com/reinkaoss)**
 
-Found a bug? [Open an issue](https://github.com/reinkaoss/PS5-Theme/issues) with your firmware, what you pressed and what
+Found a bug? [Open an issue](https://github.com/reinkaoss/Kura-Launcher/issues) with your firmware, what you pressed and what
 happened.
 
 ## Disclaimer

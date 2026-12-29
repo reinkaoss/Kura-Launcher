@@ -238,7 +238,7 @@ def an_app_that_was_open_all_along_is_shown(c: Console):
 
 def nothing_starts_while_the_shelf_stays_open(c: Console):
     connection = c.press()
-    assert c.did() == ["notify The shelf did not close, so the game was not started."]
+    assert c.did() == ["notify Kura Launcher did not close, so the game was not started."]
     connection.close()
 
 

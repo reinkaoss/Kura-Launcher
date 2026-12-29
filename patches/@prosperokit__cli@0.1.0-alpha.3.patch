@@ -298,3 +298,40 @@ diff --git a/rust/crates/pk-platform/src/ps5/ime.rs b/rust/crates/pk-platform/sr
          self.ready = true;
          Ok(())
      }
+diff --git a/dist/config.d.ts b/dist/config.d.ts
+index a12a43a..f7c8fd8 100644
+--- a/dist/config.d.ts
++++ b/dist/config.d.ts
+@@ -2,6 +2,7 @@ import { z } from 'zod';
+ export declare const configSchema: z.ZodObject<{
+     app: z.ZodObject<{
+         name: z.ZodString;
++        contentName: z.ZodOptional<z.ZodString>;
+         titleId: z.ZodString;
+         version: z.ZodDefault<z.ZodString>;
+         category: z.ZodDefault<z.ZodEnum<{
+diff --git a/dist/config.js b/dist/config.js
+index fd3cf0d..c984bce 100644
+--- a/dist/config.js
++++ b/dist/config.js
+@@ -10,6 +10,7 @@ const titleId = z
+ export const configSchema = z.strictObject({
+     app: z.strictObject({
+         name: z.string().trim().min(1, 'must not be empty'),
++        contentName: z.string().trim().min(1, 'must not be empty').optional(),
+         titleId,
+         version: z
+             .string()
+diff --git a/dist/param.js b/dist/param.js
+index 5e006a3..86cc779 100644
+--- a/dist/param.js
++++ b/dist/param.js
+@@ -19,7 +19,7 @@ export function generateParam(app) {
+         attribute3: 1048576,
+         conceptId: app.titleId.slice(-5),
+         contentBadgeType: game ? 1 : 2,
+-        contentId: `UP9000-${app.titleId}_00-${contentName16(app.name)}`,
++        contentId: `UP9000-${app.titleId}_00-${contentName16(app.contentName ?? app.name)}`,
+         contentVersion: app.version,
+         downloadDataSize: app.downloadDataSizeMB,
+     };

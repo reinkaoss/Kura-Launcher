@@ -32,7 +32,7 @@ const SMALLEST = 14
 /** Millimetres: the hinge side, the opening side, and corners no system gives. */
 const SPINE = 4.5
 const EDGE = 1.6
-const CORNER = 3.2
+export const CORNER = 3.2
 
 export interface FlatPlace {
   game: Game
@@ -237,7 +237,19 @@ export function FlatDisc({ game, left, top, width, height, scale }: Omit<FlatPla
   )
 }
 
-export function FlatCase({ game, focus, left, top, width, height, scale }: FlatPlace) {
+export function FlatCase({
+  game,
+  focus,
+  left,
+  top,
+  width,
+  height,
+  scale,
+  raised = true,
+}: FlatPlace & {
+  /** With a shadow. */
+  raised?: boolean
+}) {
   const box = system(game.system).case
   const tile = isTile(game.system)
   const radius = Math.round((box.radius ?? CORNER) * scale)
@@ -256,7 +268,7 @@ export function FlatCase({ game, focus, left, top, width, height, scale }: FlatP
         height,
         borderRadius: radius,
         backgroundColor: box.plastic,
-        ...shadow(scale),
+        ...(raised && shadow(scale)),
       }}
     >
       <View
