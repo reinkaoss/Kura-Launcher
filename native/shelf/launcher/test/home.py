@@ -1,4 +1,5 @@
 """The cases for home.c. Run by run.py. A second of the program is a tenth of one here."""
+import itertools
 import os
 import signal
 import socket
@@ -13,10 +14,18 @@ DISC, BROWSER, SYSTEM = "NPXS40140", "NPXS40008", "NPXS40000"  # The console's o
 OPENED = [f"start {SHELF}", "focus 900"]
 
 
+# Below those that the system hands out by itself, so that nobody else gets one before it is used.
+PORTS = itertools.count(20000 + os.getpid() % 100 * 100)
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in PORTS:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
 
 
 class Console(run.Console):
@@ -1064,6 +1073,9 @@ def it_writes_down_what_it_saw_but_not_for_ever(c: Console):
     for app in range(5000, 5080):
         c.show(app)
         time.sleep(0.11)
+    end = time.monotonic() + 5
+    while f"screen {5079:x} " not in (own / "home.log").read_text() and time.monotonic() < end:
+        time.sleep(0.05)
     lines = (own / "home.log").read_text().splitlines()
     assert 0 < len(lines) <= 40, len(lines)
     assert f"screen {5079:x} " in lines[-1], "the newest are kept"
