@@ -35,7 +35,7 @@ it('keeps a way back to all games and restores hidden systems in the editor', ()
 })
 it('cycles each view independently, including after a save and reload', () => {
   let prefs = defaults
-  for (const layout of ['Bookshelf', 'Gallery', 'Compact', 'List', 'Showcase']) {
+  for (const layout of ['Bookshelf', 'Disc', 'Gallery', 'Compact', 'List', 'Showcase']) {
     prefs = layoutSchema.parse(JSON.parse(JSON.stringify(cycleView(prefs, 'ps4'))))
     expect(prefs.views.ps4).toBe(layout)
     expect(prefs.views.ps5).toBeUndefined()
@@ -52,14 +52,17 @@ it('keeps the cursor in a short final row and prevents horizontal wrapping', () 
   expect(navigate('List', 20, 22, 'right')).toBe(21)
   expect(navigate('List', 3, 22, 'left')).toBe(0)
 })
-it.each(['Showcase', 'Bookshelf'] as const)('moves along %s with left and right only', (view) => {
-  expect(navigate(view, 2, 5, 'up')).toBe(2)
-  expect(navigate(view, 2, 5, 'down')).toBe(2)
-  expect(navigate(view, 2, 5, 'left')).toBe(1)
-  expect(navigate(view, 2, 5, 'right')).toBe(3)
-  expect(navigate(view, 0, 5, 'left')).toBe(0)
-  expect(navigate(view, 4, 5, 'right')).toBe(4)
-})
+it.each(['Showcase', 'Bookshelf', 'Disc'] as const)(
+  'moves along %s with left and right only',
+  (view) => {
+    expect(navigate(view, 2, 5, 'up')).toBe(2)
+    expect(navigate(view, 2, 5, 'down')).toBe(2)
+    expect(navigate(view, 2, 5, 'left')).toBe(1)
+    expect(navigate(view, 2, 5, 'right')).toBe(3)
+    expect(navigate(view, 0, 5, 'left')).toBe(0)
+    expect(navigate(view, 4, 5, 'right')).toBe(4)
+  },
+)
 it('always renders the selection inside a bounded window of rows', () => {
   for (const layout of ['Gallery', 'Compact', 'List'] as const) {
     const { rows, columns } = dimensions[layout]

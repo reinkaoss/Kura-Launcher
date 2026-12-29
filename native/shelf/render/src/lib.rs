@@ -2,6 +2,7 @@
 //! perspective, and a homebrew title has no GPU access.
 
 pub mod backdrop;
+pub mod disc;
 pub mod format;
 pub mod math;
 pub mod mesh;
@@ -47,6 +48,7 @@ mod testing {
             centred: false,
             ink: v3(0.0, 0.0, 0.0),
             label: "PS5".into(),
+            disc: 120.0,
         }
     }
 

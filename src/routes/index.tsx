@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useArrived } from '@/components/shelf/arrived'
+import { CoverRow } from '@/components/shelf/cover-row'
 import { resizeCase } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
 import { Dock, type DockItem } from '@/components/shelf/dock'
@@ -109,6 +110,8 @@ const HELD = 8
 const STRIDE = 3
 /** Repeats of a button that is held come closer together than this. The first takes 350 ms. */
 const REPEAT_MS = 500
+
+const ACTIONS = { Showcase: 'middle', Bookshelf: 'right', Disc: 'under' } as const
 
 // Each is said once each time the app is started.
 let failureTold = false
@@ -246,9 +249,11 @@ function ShelfPage() {
     if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
   }, [drawing, settings.reducedMotion])
   const arrived = useArrived(game && `${layout} ${game.id}`, settings.reducedMotion || plain)
-  const pictures = preferences.backdrop === 'Game picture'
+  // A disc comes out of its case over the picture of its game, whatever the others have there.
+  const pictures = view === 'Disc' || preferences.backdrop === 'Game picture'
   // Nothing flows where it cannot be seen, and nothing at all once the page is left.
-  const flow = preferences.backdrop === 'Moving light' && mode !== 'details' && mode !== 'ambient'
+  const flow =
+    !pictures && preferences.backdrop === 'Moving light' && mode !== 'details' && mode !== 'ambient'
   useEffect(() => {
     if (!drawing) return
     stage.do('behind', { pictures, flow })
@@ -708,8 +713,12 @@ function ShelfPage() {
             <GameInfo
               game={game}
               view={view}
-              // The buttons of the menu stand where the text is beside them.
-              shown={arrived && !(view === 'Bookshelf' && idle && area === 'dock')}
+              // The buttons of the menu stand where the text is beside them, and a panel does.
+              shown={
+                arrived &&
+                !(view === 'Bookshelf' && idle && area === 'dock') &&
+                !(view === 'Disc' && aside)
+              }
               aside={aside}
               reduced={reduced}
               logo={look.logo}
@@ -718,10 +727,21 @@ function ShelfPage() {
               notes={notes}
             />
           )}
+          {view === 'Disc' ? (
+            <CoverRow
+              key={shelf}
+              games={shown}
+              index={index}
+              // The menu takes its place.
+              shown={!(idle && area === 'dock')}
+              aside={aside}
+              reduced={reduced}
+            />
+          ) : null}
           <Actions
             shown={!aside && area === 'cases'}
             reduced={reduced}
-            place={browsing ? 'low' : view === 'Showcase' ? 'middle' : 'right'}
+            place={browsing ? 'low' : ACTIONS[view]}
             hints={look.hints}
             details={browsing ? 'l2' : 'down'}
             play={missing || !canPlay(game) ? undefined : verb}

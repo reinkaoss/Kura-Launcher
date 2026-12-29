@@ -49,6 +49,9 @@ pub struct CaseSpec {
     pub ink: V3,
     /// Text in the header strip and at the top of the spine.
     pub label: String,
+    /// How wide the loose disc in it is. 0: a game on a card, a cartridge or in a shell like a
+    /// UMD, or no game at all.
+    pub disc: f32,
 }
 
 impl CaseSpec {
@@ -84,6 +87,8 @@ impl CaseSpec {
         self.lip = fix(self.lip, 0.0, 12.0);
         self.hinge = fix(self.hinge, 0.0, 16.0);
         self.band = fix(self.band, 0.0, self.w.min(self.h) * 0.4);
+        // It has to fit inside, or it would never be out of sight.
+        self.disc = fix(self.disc, 0.0, self.w.min(self.h));
         self
     }
 }

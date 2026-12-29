@@ -1,7 +1,8 @@
 # PS5 Theme
 
-Your games as 3D cases: one big case in the middle, or a whole shelf with every spine to the front. A homebrew app for a
-jailbroken PS5: it looks like a theme, opens like any other app, and changes nothing about your console.
+Your games as 3D cases: one big case in the middle, a whole shelf with every spine to the front, or one case with its
+disc half way out. A homebrew app for a jailbroken PS5: it looks like a theme, opens like any other app, and changes
+nothing about your console.
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/reinkaoss)
 
@@ -9,13 +10,15 @@ jailbroken PS5: it looks like a theme, opens like any other app, and changes not
 
 ![Bookshelf: every game side by side with its spine to the front, and the selected one pulled out](docs/screenshots/bookshelf.jpg)
 
+![Disc: one case with its disc half way out, over the picture of the game, and all covers in a row below](docs/screenshots/disc.jpg)
+
 > [!WARNING]
 > **Use this at your own risk.** I am not responsible for anything that happens to your console, your
 > games, your saves or your account. See the [disclaimer](#disclaimer).
 
 > [!NOTE]
 > This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
-> The **new 3D views** (Showcase and Bookshelf, with the moving light), **rest mode**, _Show files_ and _Open by itself_
+> The **new 3D views** (Showcase, Bookshelf and Disc, with the moving light), **rest mode**, _Show files_ and _Open by itself_
 > have not been tested on a console yet. Please read
 > [the first time on your console](#the-first-time-on-your-console) before you start.
 
@@ -45,7 +48,8 @@ download games are not mine, and I do not support them.
   Move it to N64 and it gets an N64 box on the N64 tab.
 - **Finds covers, backgrounds, logos and descriptions** by itself, if you let it go online.
 - **Shows play time, last played and trophies** of the selected game.
-- **Five views:** Showcase, Bookshelf, Gallery, Compact and List, chosen for each tab.
+- **Six views:** Showcase, Bookshelf, Disc, Gallery, Compact and List, chosen for each tab.
+  In Disc, only consoles with loose discs have one: not cards or cartridges, nor the UMDs of the PSP.
 - **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
   playing, completed or abandoned.
 - **Media tab** for homebrew and media apps.
@@ -130,7 +134,7 @@ Try one new thing at a time:
 **□** opens the list of views, and each one is shown beside it as you move to it. ✕ keeps it for this tab, △ for every
 tab, and ○ goes back to the one you had.
 
-In **Showcase** and **Bookshelf**, Down opens the details. Hold Left or Right to go faster. In the **other views**, Up and
+In **Showcase**, **Bookshelf** and **Disc**, Down opens the details. Hold Left or Right to go faster. In the **other views**, Up and
 Down move between the rows, and Down from the last row leads to the menu.
 
 **Show files** in Options opens a read-only listing at the location reported
@@ -175,8 +179,9 @@ Game titles are sent to those sites to search for them. PlayStation's own sites 
 - **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
   console or status. A filter lasts until you close the app.
 - **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases (moving
-  light, still light, or the picture of the game), the game's logo in the place of its title, the size of the 3D cases,
-  the space between the covers in Gallery and Compact, and when Cinema starts by itself.
+  light, still light, or the picture of the game), the game's logo in the place of its title (Disc always has the
+  picture and the logo), the size of the 3D cases, the space between the covers in Gallery and Compact, and when Cinema
+  starts by itself.
 
 **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
 title in or out of it.

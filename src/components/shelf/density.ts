@@ -29,6 +29,7 @@ export function resizeCase(box: CaseShape, size: Density): CaseShape {
     radius: (box.radius ?? 3.5) * k,
     spineRadius: (box.spineRadius ?? 1.6) * k,
     band: box.band && { ...box.band, size: box.band.size * k },
+    disc: box.disc && box.disc * k,
   }
   return scaled
 }
