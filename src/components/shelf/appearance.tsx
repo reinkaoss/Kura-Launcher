@@ -27,7 +27,11 @@ const adjustments = [
 
 const switches = [
   ['clock', 'Clock', 'Show the time on the home screen and in Cinema.'],
-  ['logo', 'Game logo', 'Show the logo of the game instead of its title, as Disc and Orbit always do.'],
+  [
+    'logo',
+    'Game logo',
+    'Show the logo of the game instead of its title, as Disc and Orbit always do.',
+  ],
   ['description', 'Description', 'In Bookshelf, Disc, Orbit and List, say what the game is about.'],
   ['stats', 'Game stats', 'Show play time and trophies. On the console this needs websrv.'],
   ['hints', 'Button hints', 'On the home screen, show what each button does.'],
