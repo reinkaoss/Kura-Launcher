@@ -5,7 +5,8 @@
  *   - it has just started, or a game or an app that is not the console's own was open,
  *   - that one has ended, and so has every other. A game that waits behind the home screen has not,
  *   - none of the console's own apps is in front, like the browser or the disc player,
- *   - no app came or went for ten seconds,
+ *   - no app came or went for two seconds. For ten after the start, before it tries again, and when
+ *     the folder of another game has come, which may take some seconds to start,
  *   - the console is not going to sleep or off, and did not just wake up.
  * That happens once. Whoever then closes the shelf stays on the home screen. Neither does it open
  * for a game that has ended because the console went to sleep.
@@ -13,7 +14,7 @@
  * Told to "stay", it also brings the shelf back after the PS button: once the home screen has been
  * in front for five seconds, when it is the shelf that was left, still runs, and is the only app
  * that is open. For that it does nothing but ask for the focus of the running shelf, which can
- * neither start nor close anything. Whoever leaves the shelf again within fifteen seconds stays
+ * neither start nor close anything. Whoever leaves the shelf again within six seconds stays
  * on the home screen. With a paused game it does nothing. A game that is started on the home screen
  * in those five seconds may not be seen yet: then the shelf is in front of it until it has started.
  *
@@ -81,16 +82,19 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 
 /* All in seconds. */
 enum {
-  CALM = 10,         /* without anything new before the shelf is opened: the next game that is
-                        started from the home screen may only be seen after eight */
+  SOON = 2,          /* without anything new before the shelf is opened after a game. The folder of the
+                        next game that is started from the home screen is there within one. Only
+                        ShadowMountPlus may take longer to mount it: then the shelf is first */
+  CALM = 10,         /* the same after the start, before each further try, and once there is such a
+                        folder: the game itself was seen up to four seconds later */
   AWAKE = 10,        /* since the console woke up */
   MOUNTS_COME = 60,  /* ShadowMountPlus, after the start */
   TOO_SHORT = 10,    /* open for less, the shelf may have crashed */
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
   GIVES_UP = 60,     /* on a console that does not answer */
   LEFT = 5,          /* on the home screen before the shelf is brought back. An app that is closed
-                        there still runs for two of them */
-  AGAIN = 15,        /* left again within that, it stays behind */
+                        there still runs for up to four of them */
+  AGAIN = 6,         /* left again within that, it stays behind */
   COMES = 3,         /* back to the front, after that was asked for */
 };
 /* How often to try. After the start the shelf itself may not be mounted yet. While nobody is
@@ -384,6 +388,7 @@ typedef enum { UNKNOWN_APPS = -1, NO_APP, AN_APP } apps_open;
  * comes or goes, and `games` when that is not one of the console's own. */
 typedef struct {
   uint32_t all, games;
+  int count; /* of those in `games` */
 } folders;
 
 static apps_open others_open(folders *seen) {
@@ -403,6 +408,7 @@ static apps_open others_open(folders *seen) {
       own = own || in_use(e->d_name);
     } else {
       seen->games += hash;
+      seen->count++;
       others = others || is_running(title) || in_use(e->d_name);
     }
   }
@@ -557,10 +563,11 @@ int main(void) {
   /* Whether to open the shelf, and what has to end before that: the last app that was in front,
    * and the last one of the console's own. `first` until the shelf was open once: then it may take
    * a while before it can be, and what was used for the jailbreak may be open. */
-  int first = !asked, due = first, tries = TRIES_AT_START, alone = 0;
+  int first = !asked, due = first, tries = TRIES_AT_START, alone = 0, slow = 0;
   char left[16] = "", paused[16] = "";
   int calm = 0, unknown = 0, blind = 0, mounts = 0;
   uint32_t apps = 0;
+  folders before = {0};
   /* How long the shelf is open. When it was opened from here: since when it is gone, and how
    * often in a row it went too soon. */
   int up = 0, ours = 0, gone = 0, crashes = 0;
@@ -634,6 +641,11 @@ int main(void) {
       strcpy(left, front);
       due = crashes < 2;
       tries = first ? TRIES_AT_START : TRIES;
+      slow = 0;
+      /* What is there now is not the next one. */
+      others_open(&before);
+      /* Its end is something new, even when all looks as it did before it. */
+      apps = 0;
       alone = 0;
       calm = 0;
       continue;
@@ -663,24 +675,27 @@ int main(void) {
       continue;
     }
     /* Neither may anything else that was open before, or that was never seen in front. */
-    folders seen;
+    folders seen = before;
     apps_open others = others_open(&seen);
     if (others == UNKNOWN_APPS && ++blind == GIVES_UP) {
       notify("Kura Launcher does not open by itself: this console does not say what is open.");
       return 1;
     }
     if (others != UNKNOWN_APPS) blind = 0;
+    if (seen.games != before.games && seen.count >= before.count) slow = 1;
+    before = seen;
     if (others != NO_APP || seen.all != apps || an_app_shows()) {
       apps = seen.all;
       calm = 0;
       continue;
     }
-    if (++calm < CALM) continue;
+    if (++calm < (first || slow ? CALM : SOON)) continue;
 
     calm = 0;
     int result = open_shelf();
     /* A slow start is no sleep: for that it has looked at the signals itself. */
     tick = clock_ms();
+    slow = result != 0;
     if (result == 1) continue;
     if (result == 0) {
       first = due = gone = 0;

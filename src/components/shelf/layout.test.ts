@@ -260,7 +260,7 @@ it('reads files of an earlier version', () => {
   })
   expect(old.views).toEqual({ all: 'Showcase', ps5: 'Gallery' })
   expect(old.browseView).toBe('Showcase')
-  expect(old.backdrop).toBe('Moving light')
+  expect(old.backdrop).toBe('Game picture')
   expect(old.appearance).toMatchObject({ idle: 30, logo: false })
 })
 

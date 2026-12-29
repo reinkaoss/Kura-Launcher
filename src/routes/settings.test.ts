@@ -17,6 +17,13 @@ vi.mock('@tanstack/react-router', async (original) => ({
   useRouter: () => ({ navigate }),
 }))
 vi.mock('@prosperokit/native/client', () => ({ custom: { home } }))
+vi.mock('@/components/ui/switch', async () => {
+  const { Text } = await import('@prosperokit/react')
+  return {
+    Switch: ({ checked }: { checked: boolean }) =>
+      createElement(Text, null, checked ? 'switched on' : 'switched off'),
+  }
+})
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('@/components/shelf/appearance', () => ({ Appearance: () => null }))
 vi.mock('@/components/shelf/keyboard', () => ({ askText: async () => 'a key' }))
@@ -88,25 +95,32 @@ describe('Settings', () => {
     const open_ = async () => {
       const view = await open('ps5')
       await act(async () => {})
-      return { ...view, press: () => act(async () => view.fireEvent(view.row('home'), 'press')) }
+      const switched = () => view.row('home').text.endsWith('switched on')
+      const press = () => act(async () => view.fireEvent(view.row('home'), 'press'))
+      return { ...view, switched, press }
     }
 
     it('is switched by what runs on the console, not by what is saved', async () => {
-      const { press, row } = await open_()
-      expect(row('home').text).toMatch(/Off$/)
+      const { press, switched } = await open_()
+      expect(switched()).toBe(false)
       await press()
-      expect(home.set.mock.calls).toEqual([[{ mode: 'on', ownTitleId: 'X' }]])
+      expect(home.set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
       expect(toast.mock.lastCall?.[0].description).toContain('home.elf')
-      expect(row('home').text).toMatch(/After a game$/)
-      await press()
-      expect(home.set.mock.lastCall).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
-      expect(toast.mock.lastCall?.[0].description).toContain('To stay there')
-      expect(row('home').text).toMatch(/After a game or the PS button$/)
+      expect(switched()).toBe(true)
       await press()
       expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
       expect(toast).toHaveBeenLastCalledWith('This app no longer opens by itself.')
-      expect(row('home').text).toMatch(/Off$/)
+      expect(switched()).toBe(false)
       expect(update).not.toHaveBeenCalled()
+    })
+
+    it('turns off what an older version has started, and is whole when it is on again', async () => {
+      home.state.mockResolvedValueOnce({ mode: 'on' })
+      const { press, switched } = await open_()
+      expect(switched()).toBe(true)
+      await press()
+      await press()
+      expect(home.set.mock.calls.map(([{ mode }]) => mode)).toEqual(['off', 'stay'])
     })
 
     it('says so when there is no payload loader, and stays off', async () => {
@@ -117,7 +131,7 @@ describe('Settings', () => {
       expect(toast.mock.lastCall?.[0].description).toContain('port 9021')
       expect(log).toHaveBeenCalled()
       await press()
-      expect(home.set.mock.lastCall).toEqual([{ mode: 'on', ownTitleId: 'X' }])
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
     })
 
     it('looks again after something went wrong', async () => {
@@ -132,31 +146,28 @@ describe('Settings', () => {
       expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
     })
 
-    it('stays as it is when a change was not saved', async () => {
-      home.state.mockResolvedValue({ mode: 'on' })
-      const { press, row } = await open_()
+    it.each([
+      ['off', 'It could not be turned on', false],
+      ['stay', 'It could not be turned off', true],
+    ])('stays %s when a change was not saved', async (mode, title, on) => {
+      home.state.mockResolvedValueOnce({ mode }).mockResolvedValueOnce({ mode })
+      const { press, switched } = await open_()
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'ESAVE' }))
       await press()
-      expect(toast.mock.lastCall?.[0].title).toBe('It still opens only after a game')
+      expect(toast.mock.lastCall?.[0].title).toBe(title)
       expect(toast.mock.lastCall?.[0].description).toContain('nothing has changed')
-      expect(row('home').text).toMatch(/After a game$/)
-      home.state.mockResolvedValue({ mode: 'off' })
+      expect(switched()).toBe(on)
     })
 
     it.each(['ENOLOADER', 'ESAVE', 'EHOME'])('can always be switched off: %s', async (code) => {
-      home.state.mockResolvedValue({ mode: 'on' })
-      const { press, row } = await open_()
+      home.state.mockResolvedValueOnce({ mode: 'stay' }).mockResolvedValueOnce({ mode: 'stay' })
+      const { press } = await open_()
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('no'), { code }))
       await press()
       await press()
-      await press()
-      await press()
-      // The way to the PS button is open again once it was off.
-      expect(home.set.mock.calls.map(([{ mode }]) => mode)).toEqual(['stay', 'off', 'on', 'stay'])
-      expect(row('home').text).toMatch(/the PS button$/)
-      home.state.mockResolvedValue({ mode: 'off' })
+      expect(home.set.mock.calls.map(([{ mode }]) => mode)).toEqual(['off', 'off'])
     })
 
     it('does not promise that it stays off when that was not saved', async () => {

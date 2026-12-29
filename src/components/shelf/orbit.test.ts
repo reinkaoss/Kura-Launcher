@@ -226,6 +226,8 @@ it.each([2, 3, 4, 5, 9, 13])(
       { games: input.games, position: input.index, entrance: 1, shift: 0 },
     ])
   },
+  // Slow machines need more than the usual five seconds for so many steps.
+  30_000,
 )
 
 it('never leaves the place of the ring empty when the tabs are changed very fast', () => {

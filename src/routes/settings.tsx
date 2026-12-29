@@ -10,7 +10,7 @@ import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { LISTED } from '@/lib/collection'
-import { MODES, useHome } from '@/lib/home'
+import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
@@ -212,13 +212,13 @@ function SettingsPage() {
           ),
           {
             key: 'home',
-            title: 'Open by itself, like a home screen',
+            title: 'Use as home screen',
             description: preview
-              ? 'On the console only: opens this app after the jailbreak, and when you close a game.'
-              : 'After the jailbreak and a game, or after the PS button too. A small program does that.',
+              ? 'On the console only: this app comes back after a game and after the PS button.'
+              : 'This app comes back after a game and after the PS button. A small program does that.',
             disabled: preview || !home.known,
-            onPress: () => void home.next(),
-            trailing: showText(home.busy ? 'One moment…' : MODES[home.mode].name),
+            onPress: () => void home.flip(),
+            trailing: showSwitch(home.on, home.busy ? 'One moment…' : undefined),
           },
         ].map((item) => ({
           ...item,

@@ -388,7 +388,7 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(0.3)
+    time.sleep(0.1)
     # Its folder is there well before the game itself is seen.
     c.folder(OTHER).mkdir()
     c.stays(0.9)
@@ -399,18 +399,32 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.opens()
 
 
-def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Console):
+def it_opens_soon_after_a_game(c: Console):
+    c.started()
+    c.close(SHELF)
+    for left_over in (False, True):
+        c.play()
+        time.sleep(0.5)
+        began = time.monotonic()
+        c.close(GAME)
+        c.empty()
+        if not left_over:
+            c.folder().rmdir()
+        c.opens(0.8)
+        assert time.monotonic() - began > 0.19
+        time.sleep(1.5)
+        c.close(SHELF)
+
+
+def but_not_before_one_whose_folder_came_as_the_other_went(c: Console):
     c.started()
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(0.1)
     c.empty()
-    c.folder().rmdir()
+    c.folder().rename(c.folder(OTHER))
     c.stays(0.7)
-    c.folder(OTHER).mkdir()
-    c.stays(0.2)
     c.open(OTHER)
     c.fill(OTHER)
     c.stays()
@@ -500,9 +514,15 @@ def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):
     # It can be asked, and switched off, all the while.
     assert c.ask("ask") == "on\n"
     c.set("power", 1000)
+    dropped = 0
     for _ in range(8):
-        assert c.ask("ask") == "on\n"
+        try:
+            assert c.ask("ask") == "on\n"
+        except ConnectionResetError:
+            # Awake again it listens anew, which drops whoever asks in that moment, once.
+            dropped += 1
         c.stays(0.1)
+    assert dropped < 2
     c.stays(3)
     assert c.ask("ask") == "on\n"
     c.play()
@@ -549,7 +569,7 @@ def the_first_short_sign_of_a_sleep_is_enough(c: Console):
         c.play()
         time.sleep(0.5)
         c.quit()
-        time.sleep(0.5)
+        time.sleep(0.1)
         c.set("closing", 0x40000)
         time.sleep(0.04)
         c.set("closing", 0x80004)
@@ -771,14 +791,13 @@ def left_again_at_once_it_stays_behind(c: Console):
     c.comes_back()
 
 
-def so_it_does_when_that_took_a_moment(c: Console):
+def left_again_nine_seconds_later_it_comes_back(c: Console):
+    """On a console it stayed behind then, which nobody had asked for."""
     c.told_to_stay()
-    c.ps()
-    c.comes_back()
-    # Twelve of the fifteen seconds, with those that pass before it is seen.
-    time.sleep(1.1)
-    c.ps()
-    c.stays(3)
+    for _ in range(3):
+        c.ps()
+        c.comes_back()
+        time.sleep(0.9)
 
 
 def a_shelf_that_is_closed_does_not_come_back(c: Console):
