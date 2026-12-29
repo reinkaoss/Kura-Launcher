@@ -1,7 +1,7 @@
 import { Text, View } from '@prosperokit/react'
 import { formatClock, useClock } from '@prosperokit/ui'
 import { UiIcon } from '@prosperokit/ui/primitives'
-import { ChevronLeft, ChevronRight, type IconNode } from 'lucide'
+import { ChevronLeft, ChevronRight, ChevronsUpDown, type IconNode } from 'lucide'
 import { SYSTEM_IDS, system } from '@/lib/systems'
 import { textWidth } from '@/lib/titles'
 import { cn } from '@/lib/utils'
@@ -120,32 +120,59 @@ export function TopBar({
   const tabs = tabsFor(shelves, current, names)
   return (
     <View testID="top-bar" className="h-[120px]">
-      <View className="absolute left-0 right-0 top-[45px] h-[72px] flex-row items-center justify-center">
-        <Shoulder button="l1" on={current !== shelves[0] && shelves.length > 1} />
-        <More icon={ChevronLeft} on={tabs[0] !== shelves[0]} />
-        {tabs.map((id) => (
-          <View
-            key={id}
-            className={cn(
-              'h-[60px] justify-center rounded-full px-[28px]',
-              id === current && 'bg-white/20',
-            )}
-          >
-            <Text
-              testID={`tab-${id}`}
-              numberOfLines={1}
+      {view === 'Orbit' ? (
+        <View className="absolute left-[96px] top-[174px]">
+          {visibleTabs(shelves, current, 5).map((id) => (
+            <View
+              key={id}
+              className={cn('h-[50px] flex-row items-center gap-4', id !== current && 'opacity-70')}
+            >
+              <View
+                className="w-[30px] h-[14px] border-2 rounded-full border-white"
+                style={{ transform: [{ rotate: '10deg' }] }}
+              />
+              <Text
+                numberOfLines={1}
+                testID={`tab-${id}`}
+                className={cn(
+                  'max-w-[340px] text-[27px] text-white',
+                  id === current && 'font-semibold',
+                )}
+              >
+                {shelfName(id, names)}
+              </Text>
+              {id === current ? <UiIcon icon={ChevronsUpDown} size={24} color="#ffffff" /> : null}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View className="absolute left-0 right-0 top-[45px] h-[72px] flex-row items-center justify-center">
+          <Shoulder button="l1" on={current !== shelves[0] && shelves.length > 1} />
+          <More icon={ChevronLeft} on={tabs[0] !== shelves[0]} />
+          {tabs.map((id) => (
+            <View
+              key={id}
               className={cn(
-                'max-w-[270px] text-[26px] font-semibold',
-                id === current ? 'text-white' : 'text-white/95',
+                'h-[60px] justify-center rounded-full px-[28px]',
+                id === current && 'bg-white/20',
               )}
             >
-              {shelfName(id, names)}
-            </Text>
-          </View>
-        ))}
-        <More icon={ChevronRight} on={tabs.at(-1) !== shelves.at(-1)} />
-        <Shoulder button="r1" on={current !== shelves.at(-1) && shelves.length > 1} />
-      </View>
+              <Text
+                testID={`tab-${id}`}
+                numberOfLines={1}
+                className={cn(
+                  'max-w-[270px] text-[26px] font-semibold',
+                  id === current ? 'text-white' : 'text-white/95',
+                )}
+              >
+                {shelfName(id, names)}
+              </Text>
+            </View>
+          ))}
+          <More icon={ChevronRight} on={tabs.at(-1) !== shelves.at(-1)} />
+          <Shoulder button="r1" on={current !== shelves.at(-1) && shelves.length > 1} />
+        </View>
+      )}
       <View className="absolute left-[96px] top-[45px] h-[72px] flex-row items-center gap-9">
         {hints || unread ? (
           <View testID="menu-hint" className="h-[36px] min-w-[14px] justify-center">
@@ -168,7 +195,7 @@ export function TopBar({
         ) : null}
       </View>
       <View className="absolute right-[94px] top-[45px] h-[72px] flex-row items-center gap-10">
-        {hints ? <Hint button="square" label={view} /> : null}
+        {hints ? <Hint button="square" label={view === 'Orbit' ? 'All rings' : view} /> : null}
         {clock ? (
           <Text className="text-[28px] font-bold text-white">{formatClock(now)}</Text>
         ) : null}

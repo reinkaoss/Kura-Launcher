@@ -95,7 +95,7 @@ const pad = async (button: string) => {
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
 
-async function open(layout: 'Showcase' | 'Bookshelf' | 'Disc' | 'Gallery') {
+async function open(layout: 'Showcase' | 'Bookshelf' | 'Disc' | 'Gallery' | 'Orbit') {
   preferences = layoutSchema.parse({ views: { all: layout } })
   const { Route } = await import('./index')
   const Page = Route.options.component as FunctionComponent
@@ -345,4 +345,18 @@ it('has the music of the game in focus, until it is being started', async () => 
   await send('shelf', 'press')
   await wait(50)
   expect(music()).toBeUndefined()
+})
+
+it('loops through Orbit and uses Down to change tabs', async () => {
+  await open('Orbit')
+  expect(view.find('orbit')).not.toBeNull()
+  await key('left', 'down')
+  await wait(400)
+  expect(at('title').text).toBe('Game 23')
+  await key('right', 'down')
+  await wait(400)
+  expect(at('title').text).toBe('Game 10')
+  await key('down', 'down')
+  expect(cue).toHaveBeenCalledWith('tab')
+  expect(view.find('orbit')).toBeNull()
 })

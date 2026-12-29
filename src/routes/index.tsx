@@ -54,6 +54,7 @@ import { useLayout } from '@/components/shelf/layout-store'
 import { LibraryView } from '@/components/shelf/library-view'
 import { Messages } from '@/components/shelf/messages'
 import { Notice } from '@/components/shelf/notice'
+import { Orbit } from '@/components/shelf/orbit'
 import { useUnsafe } from '@/components/shelf/safety'
 import { opensAt } from '@/components/shelf/settings-row'
 import { SortMenu } from '@/components/shelf/sort-menu'
@@ -149,7 +150,8 @@ function ShelfPage() {
   const wanted = place ?? (settings.place as typeof place)
   const shelf = wanted && shelves.includes(wanted.shelf) ? wanted.shelf : 'all'
   const layout = trying ?? viewFor(preferences, shelf)
-  const browsing = !isCases(layout)
+  const orbit = layout === 'Orbit'
+  const browsing = !isCases(layout) && !orbit
   const view = isCases(layout) ? layout : 'Showcase'
   const onTab = useMemo(
     () => gamesForTab(games, shelf, preferences, history),
@@ -197,10 +199,16 @@ function ShelfPage() {
   // The other views only have it look at pictures, which is guarded just the same. An empty
   // shelf would take the guard away before the first game is drawn.
   const use =
-    !settings.cases3d || failed ? null : !games.length ? false : browsing ? 'pictures' : 'shelf'
+    !settings.cases3d || failed
+      ? null
+      : !games.length
+        ? false
+        : browsing || orbit
+          ? 'pictures'
+          : 'shelf'
   const { allowed, late } = useSafeStart(canStart ? use : undefined, useUnsafe())
-  const three = allowed && !browsing
-  const plain = canStart && !browsing && !three && (use === null || late)
+  const three = allowed && isCases(layout)
+  const plain = canStart && isCases(layout) && !three && (use === null || late)
   const drawing = started && three
   useEffect(() => {
     if (three) return
@@ -510,6 +518,12 @@ function ShelfPage() {
     const { button, phase } = e.nativeEvent
     // From here on it is another press, however soon that comes.
     if (phase !== 'down') held.current = { button, times: 0, last: 0 }
+    if (orbit && idle && phase === 'down' && (button === 'up' || button === 'down')) {
+      e.preventDefault()
+      e.stopPropagation()
+      switchShelf(button === 'up' ? -1 : 1)
+      return
+    }
     if (phase !== 'down' || !idle || !game) return
     const now = Date.now()
     const again = button === held.current.button && now - held.current.last < REPEAT_MS
@@ -520,7 +534,7 @@ function ShelfPage() {
       open('details')
       return
     }
-    const steps = !browsing && held.current.times > HELD ? STRIDE : 1
+    const steps = isCases(layout) && held.current.times > HELD ? STRIDE : 1
     let next = at.current
     for (let i = 0; i < steps; i++) next = navigate(layout, next, onShelf.length, button)
     if (next !== at.current) {
@@ -626,7 +640,16 @@ function ShelfPage() {
         next.current?.focus()
       }}
     >
-      {three ? (
+      {orbit ? (
+        <Orbit
+          tab={shelves.indexOf(shelf)}
+          games={shown}
+          index={index}
+          pictures={pictures}
+          aside={aside}
+          reduced={reduced}
+        />
+      ) : three ? (
         <StageView onReady={() => setStarted(true)} />
       ) : plain || beside ? (
         <FlatShelf games={shown} index={index} view={view} aside={aside} pictures={pictures} />
@@ -712,11 +735,11 @@ function ShelfPage() {
           {browsing ? null : (
             <GameInfo
               game={game}
-              view={view}
+              view={orbit ? 'Orbit' : view}
               // The buttons of the menu stand where the text is beside them, and a panel does.
               shown={
                 arrived &&
-                !(view === 'Bookshelf' && idle && area === 'dock') &&
+                !((orbit || view === 'Bookshelf') && idle && area === 'dock') &&
                 !(view === 'Disc' && aside)
               }
               aside={aside}
@@ -741,9 +764,9 @@ function ShelfPage() {
           <Actions
             shown={!aside && area === 'cases'}
             reduced={reduced}
-            place={browsing ? 'low' : ACTIONS[view]}
+            place={orbit ? 'orbit' : browsing ? 'low' : ACTIONS[view]}
             hints={look.hints}
-            details={browsing ? 'l2' : 'down'}
+            details={orbit || browsing ? 'l2' : 'down'}
             play={missing || !canPlay(game) ? undefined : verb}
             missing={missing}
             busy={BUSY[mode]}
