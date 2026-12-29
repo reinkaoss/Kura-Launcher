@@ -7,8 +7,9 @@
  * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
  * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
  * asked who has logged in, and `closing5` or `screen5` the one without a number at the fifth time.
- * So does `shell10` when it is asked for the tenth time which app is running. `screen` holds the app id of what is in front, `shell` is 2 while that is
- * the console itself, and `user` who plays. */
+ * So does `shell10` when it is asked for the tenth time which app is running. `blink` is a sign of a
+ * sleep that is gone after one look. `screen` holds the app id of what is in front, `shell` is 2
+ * while that is the console itself, and `user` who plays. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -112,7 +113,9 @@ int sceKernelOpenEventFlag(intptr_t *flag, const char *name) {
 
 int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t *found) {
   if (flag < 70 || flag > 73 || bits != UINT64_MAX || mode != 2) abort();
-  int now = app_of(SIGNAL_FILES[flag - 70]);
+  const char *file = SIGNAL_FILES[flag - 70];
+  if (strcmp(file, "closing") == 0 && unlink(in("blink")) == 0) return *found = 0x40000, 0;
+  int now = app_of(file);
   if (now <= 0) return (int)0x80020010;
   *found = (uint64_t)now;
   return 0;

@@ -879,13 +879,17 @@ def nor_when_an_app_began_to_start_at_the_last_moment(c: Console):
 
 def nor_long_after_a_sleep_that_did_not_come(c: Console):
     c.told_to_stay()
-    c.ps()
-    time.sleep(0.25)
-    # Too short for the look that is taken once a second, which would end the wait by itself.
-    c.set("closing", 0x40000)
-    time.sleep(0.03)
-    (c.root / "closing").unlink()
-    c.stays(4)
+    # Seen in one look only. When that is the one that is taken once a second, it ends the wait by
+    # itself, so there is more than one try.
+    c.set("closing", 1)
+    for _ in range(3):
+        c.ps()
+        time.sleep(0.25)
+        c.set("blink", "")
+        c.stays(2.2)
+        assert not (c.root / "blink").exists()
+        c.show()
+        time.sleep(0.4)
 
 
 def nor_when_a_sleep_began_at_the_last_moment(c: Console):
@@ -950,6 +954,16 @@ def nor_for_someone_who_took_over_before_the_home_screen_shows_that(c: Console):
     c.ps()
     c.stays(3)
     # Opened by them, it is theirs.
+    c.open(SHELF)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+    # Also when the console gives it the number of the one before.
+    c.close(SHELF)
+    time.sleep(0.4)
+    c.set("user", 1)
+    c.apps -= 1
     c.open(SHELF)
     c.show()
     time.sleep(0.4)
