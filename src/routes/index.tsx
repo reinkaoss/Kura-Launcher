@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useArrived } from '@/components/shelf/arrived'
+import { AskCovers } from '@/components/shelf/ask-covers'
 import { CoverRow } from '@/components/shelf/cover-row'
 import { resizeCase } from '@/components/shelf/density'
 import { Details } from '@/components/shelf/details'
@@ -84,8 +85,9 @@ const WHY: Record<string, string> = {
   EHELPER: 'The helper for that did not work with your payload loader.',
 }
 
-/** `panel`: the Options of the game in focus are open. */
+/** `panel`: the Options of the game in focus are open. `ask`: whether to look for covers. */
 type Mode =
+  | 'ask'
   | 'sort'
   | 'view'
   | 'messages'
@@ -300,23 +302,27 @@ function ShelfPage() {
       duration: 8000,
     })
   }, [platform, from, games.length])
-  // Said once, ever: it is off until someone wants it, and nothing else would tell them.
+  // Asked once, ever: it is off until someone wants it, and nothing else would tell them.
   const bare =
-    platform === 'ps5' &&
-    from === 'console' &&
+    (from === 'console' || (platform !== 'ps5' && from !== undefined)) &&
     !settings.onlineArt &&
     !settings.artTold &&
     games.length > 0 &&
     games.every((g) => !g.cover || isTile(g.system) || g.cover === g.icon)
   useEffect(() => {
-    if (!bare) return
-    void update({ artTold: true })
-    toast({
-      title: 'Covers and logos can be looked up',
-      description: 'Turn on “Look for artwork online” in Settings.',
-      duration: 10000,
+    if (bare && mode === 'shelf' && area === 'cases') setMode('ask')
+  }, [bare, mode, area])
+  const answerCovers = (yes: boolean) => {
+    setMode('shelf')
+    void update({ artTold: true, ...(yes && { onlineArt: true }) }).then((saved) => {
+      if (yes && saved)
+        toast({
+          title: 'Looking for covers',
+          description: 'They appear one after the other. The first time takes a few minutes.',
+          duration: 8000,
+        })
     })
-  }, [bare, update])
+  }
 
   // ── actions ───────────────────────────────────────────────────────────────
   const goTo = useCallback(
@@ -600,7 +606,6 @@ function ShelfPage() {
     opensAt.row = row
     void router.navigate({ to: '/settings' })
   }
-  const light = settings.cases3d && settings.lightBar
   const dock: DockItem[] = [
     { id: 'home', label: 'Home', onPress: () => goHome('all') },
     ...(shelves.includes('recent')
@@ -623,12 +628,6 @@ function ShelfPage() {
       label: `Online artwork: ${online ? 'on' : 'off'}`,
       off: !online,
       onPress: () => settingsAt('onlineArt'),
-    },
-    {
-      id: 'controller',
-      label: `Controller light: ${light ? 'on' : 'off'}`,
-      off: !light,
-      onPress: () => settingsAt(settings.cases3d ? 'lightBar' : 'cases3d'),
     },
     {
       id: 'settings',
@@ -818,6 +817,9 @@ function ShelfPage() {
         </Text>
       ) : null}
       {mode === 'messages' ? <Messages anchor={bellRef} close={closeMessages} /> : null}
+      {mode === 'ask' ? (
+        <AskCovers anchor={shelfRef} preview={!onConsole} answer={answerCovers} />
+      ) : null}
       {mode === 'sort' ? (
         <SortMenu
           anchor={shelfRef}

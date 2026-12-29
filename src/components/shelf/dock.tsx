@@ -5,7 +5,6 @@ import {
   Bell,
   Clapperboard,
   GalleryHorizontalEnd,
-  Gamepad2,
   House,
   type IconNode,
   Power,
@@ -32,7 +31,6 @@ const ICONS = {
   cinema: Clapperboard,
   tabs: SquarePen,
   online: Wifi,
-  controller: Gamepad2,
   settings: Settings,
   power: Power,
 }

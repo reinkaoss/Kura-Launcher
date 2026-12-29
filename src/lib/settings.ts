@@ -9,7 +9,7 @@ export const settingsSchema = z.object({
    * Off: neither the console nor the preview looks up artwork. Cached artwork stays.
    */
   onlineArt: z.boolean().catch(false),
-  /** It was said once that artwork can be looked for. */
+  /** Whether to look for artwork has been asked, or settled in Settings. */
   artTold: z.boolean().catch(false),
   reducedMotion: z.boolean().catch(false),
   /** The console's own sounds for moving, selecting and going back. */

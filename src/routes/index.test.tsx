@@ -14,6 +14,8 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 const nothing = async () => null
 let cases3d = false
 let launching = true
+/** What was said about looking for covers. */
+let art = { artTold: true, onlineArt: false }
 /** The list from last time, and what the console says now. */
 let known = installed
 let answer: typeof installed | null = installed
@@ -21,7 +23,7 @@ const writeSettings = vi.fn(async (_: { data: { place?: object } }) => {})
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, artTold: true },
+    settings: { ...defaultSettings, cases3d, launching, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -131,6 +133,7 @@ beforeEach(() => {
   writeSettings.mockClear()
   cases3d = false
   launching = true
+  art = { artTold: true, onlineArt: false }
   known = answer = installed
 })
 afterEach(() => {
@@ -269,8 +272,62 @@ it('has everything that has no button of its own in the menu', async () => {
   expect(wentTo('dock-home')).toBe(true)
   for (const name of ['recent', 'search', 'messages', 'cinema', 'tabs', 'online'])
     expect(view.find(`dock-${name}`), name).not.toBeNull()
-  for (const name of ['controller', 'settings', 'profile', 'power'])
+  for (const name of ['settings', 'profile', 'power'])
     expect(view.find(`dock-${name}`), name).not.toBeNull()
+})
+
+describe('looking for covers', () => {
+  const asked = () => view.find('ask-covers') !== null
+  const saved = () => writeSettings.mock.lastCall?.[0].data
+  beforeEach(() => {
+    art = { artTold: false, onlineArt: false }
+  })
+
+  it.each([
+    ['ask-covers-yes', 'press', true],
+    ['ask-covers-no', 'press', false],
+    ['ask-covers', 'back', false],
+  ])('is asked once, and does as it is told (%s, %s)', async (id, event, onlineArt) => {
+    await open('Showcase')
+    expect(asked()).toBe(true)
+    expect(writeSettings, 'nothing before the answer').not.toHaveBeenCalled()
+    await wait(1000)
+    await send(id, event)
+    await wait(100)
+    expect(asked()).toBe(false)
+    expect(saved()).toMatchObject({ artTold: true, onlineArt })
+    expect(toast).toHaveBeenCalledTimes(onlineArt ? 1 : 0)
+    await wait(5000)
+    expect(asked(), 'never again').toBe(false)
+    expect(at('title').text).toBe('Game 10')
+  })
+
+  it('does not take a press that was meant for the game as an answer', async () => {
+    await open('Showcase')
+    await send('ask-covers-yes', 'press')
+    await send('ask-covers', 'back')
+    expect(asked()).toBe(true)
+    expect(writeSettings).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { artTold: true, onlineArt: false },
+    { artTold: false, onlineArt: true },
+  ])('is not asked when that is settled (%o)', async (settled) => {
+    art = settled
+    await open('Showcase')
+    await wait(1000)
+    expect(asked()).toBe(false)
+  })
+
+  it('waits for a list of games', async () => {
+    known = answer = []
+    await open('Showcase')
+    expect(asked()).toBe(false)
+    answer = installed
+    await wait(6000)
+    expect(asked()).toBe(true)
+  })
 })
 
 it('says that a game is not installed only when it is not', async () => {
