@@ -16,6 +16,8 @@ console. _Kura_ (蔵) is Japanese for the storehouse in which a family kept what
 > [!WARNING]
 > **This is an early version. Use it at your own risk.** I am not responsible for anything that happens to your console, your
 > games, your saves or your account. See the [disclaimer](#disclaimer).
+>
+> **The newest build has a new look that has not run on a console yet.** If it does not open, hold **L2** while it starts.
 
 **Start here:** [1. What you need](#1-what-you-need) · [2. Install it](#2-install-it) · [3. Open it](#3-open-it) ·
 [4. Help test it](#4-help-test-it) · [5. Tell me what happened](#5-tell-me-what-happened)
@@ -67,6 +69,8 @@ You do not have to build anything.
 Go from top to bottom, one thing at a time. That way you know what caused a problem.
 
 ✅ works on my PS5 (firmware 13.60) · ⚠️ not always · 🧪 not tried on a console yet: **your result helps most here**
+
+The look is new since 29/12/2026. The ✅ are from the version just before it, so it also helps to hear that they still work.
 
 |     | Try this                                    | This should happen                                                                    | So far                                      |
 | --- | ------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------- |
