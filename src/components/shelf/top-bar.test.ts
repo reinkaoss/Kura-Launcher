@@ -44,14 +44,14 @@ describe('tab names', () => {
 
   it('draws fewer tabs when long names would push the clock away', () => {
     const all: ShelfId[] = ['all', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'snes', 'switch', 'switch2']
-    const some = all.slice(0, 7)
+    const some = all.slice(0, 6)
     expect(tabsFor(some, 'ps3')).toEqual(some)
     // Counted as if each of them were bold, or the last one would be cut off while it is.
     expect(tabsFor(all, 'ps3')).toEqual(some)
 
     const long = Object.fromEntries(all.map((id) => [id, 'Eighteen letters!!']))
     const drawn = tabsFor(all, 'ps3', long)
-    expect(drawn.length).toBeLessThan(7)
+    expect(drawn.length).toBeLessThan(6)
     expect(drawn).toContain('ps3')
     expect(tabsFor(all, 'ps3', long, 0)).toEqual(['ps3'])
   })

@@ -53,7 +53,7 @@ describe('flatPlaces', () => {
     expect(places.map((p) => p.game.id)).toEqual(['2'])
     const [{ left, width, scale }] = places as [(typeof places)[0]]
     expect(left).toBe(96)
-    expect(left + width + ((system(id).case.disc ?? 0) * scale) / 2).toBeLessThan(856)
+    expect(left + width + ((system(id).case.disc ?? 0) * scale) / 2).toBeLessThan(770)
     expect(flatPlaces(games(5, id), 2, 'Disc', 1200), 'beside a panel').toEqual(places)
   })
 

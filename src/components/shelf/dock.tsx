@@ -79,7 +79,7 @@ export function Dock({
     <View
       testID="dock"
       // Below the last row of covers, and with room for the name of the button.
-      className={`absolute left-0 right-0 top-[978px] flex-row items-center justify-center gap-4 ${fade(shown, reduced)}`}
+      className={`absolute left-0 right-0 top-[916px] flex-row items-center justify-center gap-[20px] ${fade(shown, reduced)}`}
     >
       {items.map(({ id, label, off, dot, onPress }, i) => {
         const own = i === 0 ? first : i === items.length - 1 ? last : undefined
@@ -93,25 +93,25 @@ export function Dock({
             nextFocusRight={i === items.length - 1 ? last : undefined}
             onFocus={onFocus}
             onPress={onPress}
-            className="h-[60px] w-[60px] items-center justify-center rounded-full bg-white/10 transition-all duration-150 focus:scale-[1.12] focus:bg-ps-selection"
+            className="h-[84px] w-[84px] items-center justify-center rounded-full bg-white/15 transition-all duration-150 focus:scale-[1.12] focus:bg-ps-selection"
           >
             {({ focused }) => (
               <>
                 {id === 'profile' ? (
-                  <Avatar profile={profile} size={42} />
+                  <Avatar profile={profile} size={58} />
                 ) : (
                   <UiIcon
                     icon={off && id === 'online' ? WifiOff : ICONS[id]}
-                    size={28}
+                    size={32}
                     color={focused ? colors.onSelection : off ? '#ffffff80' : colors.text}
                   />
                 )}
                 {dot ? (
-                  <View className="absolute right-[2px] top-[2px] h-[14px] w-[14px] rounded-full bg-[#ff5a52]" />
+                  <View className="absolute right-[5px] top-[3px] h-[20px] w-[20px] rounded-full border-[3px] border-[#0a0b0e] bg-[#ff5a5f]" />
                 ) : null}
                 {focused ? (
-                  <View className="absolute left-[-170px] top-[62px] w-[400px] items-center">
-                    <Text numberOfLines={1} className="text-[24px] font-semibold text-white">
+                  <View className="absolute left-[-158px] top-[90px] w-[400px] items-center">
+                    <Text numberOfLines={1} className="text-[22px] font-semibold text-white">
                       {label}
                     </Text>
                   </View>

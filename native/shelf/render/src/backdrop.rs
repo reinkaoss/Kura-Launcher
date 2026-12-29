@@ -206,12 +206,12 @@ const BELOW: [Zone; TEXTS] = [
     BAR,
     // The game's title, its figures and the buttons, below the cases. They are small, and
     // there may be a logo in the picture too.
-    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.60, 0.755, 1.0, EDGE], limit: 0.09, dimmest: 0.32 },
+    Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.53, 0.715, 1.0, EDGE], limit: 0.09, dimmest: 0.32 },
 ];
 const BESIDE: [Zone; TEXTS] = [
     BAR,
     // The same at the right of the case. Around it the picture stays as it is.
-    Zone { x: [0.26, 0.43, 0.94, 1.12], y: [0.18, 0.41, 0.70, 0.86], limit: 0.13, dimmest: 0.36 },
+    Zone { x: [0.24, 0.40, 0.78, 0.98], y: [0.10, 0.24, 0.67, 0.84], limit: 0.13, dimmest: 0.36 },
 ];
 
 /// 1 between the middle numbers, 0 past the outer ones.
@@ -385,7 +385,7 @@ mod tests {
                 *p = [150, 140, 60, 255];
             }
         }
-        let behind = [(Text::Below, [(40, 220), (175, 230), (330, 265)]), (Text::Beside, [(210, 120), (300, 140), (350, 170)])];
+        let behind = [(Text::Below, [(40, 220), (175, 230), (330, 265)]), (Text::Beside, [(210, 100), (270, 140), (300, 170)])];
         let beyond = [(40, 70), (330, 10), (200, 20)];
         for (text, places) in behind {
             let [plain, titled] = [false, true].map(|t| Backdrop::picture(SCREEN.0, SCREEN.1, &art, t, text));
@@ -443,8 +443,8 @@ mod tests {
                     let bar = y < 100;
                     // What is said about the game, and how well it has to be read.
                     let game = match text {
-                        Text::Below => (y > 820).then_some(6.0),
-                        Text::Beside => ((840..1800).contains(&x) && (450..750).contains(&y)).then_some(5.0),
+                        Text::Below => (y > 780).then_some(6.0),
+                        Text::Beside => ((770..1470).contains(&x) && (260..716).contains(&y)).then_some(5.0),
                     };
                     if let Some(least) = game.or(bar.then_some(4.5)) {
                         let contrast = 1.05 / (light(b, x, y) + 0.05);
@@ -475,7 +475,7 @@ mod tests {
             let shown = |x: usize, y: usize| f32::from(b.px[(y / 4 * b.w + x / 4) * 4]) / 90.0;
             assert!(shown(60, 470) < 0.30, "behind the case: {}", shown(60, 470));
             assert!(shown(900, 1000) < 0.30, "behind the row of covers: {}", shown(900, 1000));
-            for (x, y) in [(1000, 220), (1880, 300)] {
+            for (x, y) in [(1880, 300), (1880, 560)] {
                 assert!(shown(x, y) > 0.75, "at {x},{y}: {}", shown(x, y));
             }
             // Behind the text, only the one with a logo in it is.

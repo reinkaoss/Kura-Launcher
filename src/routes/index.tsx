@@ -45,7 +45,6 @@ import {
   setEveryView,
   setView,
   sortFor,
-  sortSummary,
   type TabId,
   tabNames,
   viewFor,
@@ -131,6 +130,8 @@ function ShelfPage() {
   useToastsBesidePanel(aside)
   /** The view that is looked at in the panel for it, before it is chosen. */
   const [trying, setTrying] = useState<Layout>()
+  /** The panel for sorting comes back from the one for the views. */
+  const [sawViews, setSawViews] = useState(false)
   const [asSystem, setAsSystem] = useState<SystemId | null>(null)
   const [started, setStarted] = useState(false)
   const [area, setArea] = useState<Area>('cases')
@@ -468,6 +469,12 @@ function ShelfPage() {
     setPlace({ shelf, game: game.id })
     setMode(next)
   }
+  /** On to another game, which Back then goes to as well. */
+  const show = (other: Game) => {
+    about.current = other.id
+    before.current = 'shelf'
+    setPlace({ shelf: onShelf.some((g) => g.id === other.id) ? shelf : 'all', game: other.id })
+  }
   // The list may change behind it. Nothing is ever done to the game that comes instead.
   const gone = ['panel', 'details'].includes(mode) && game?.id !== about.current
   useEffect(() => {
@@ -484,29 +491,21 @@ function ShelfPage() {
     cue('enter')
     setMode('ambient')
   })
-  usePadButton('l2', () => {
-    if (idle) open('details')
-  })
   usePadButton('l1', () => idle && switchShelf(-1))
   usePadButton('r1', () => idle && switchShelf(1))
-  usePadButton('square', () => {
-    if (!idle) return
-    cue('menu')
-    setMode('view')
-  })
+  usePadButton('square', () => idle && open('details'))
   usePadButton('triangle', () => {
     if (!idle) return
-    cue('enter')
-    void router.navigate({ to: '/tabs' })
+    cue('menu')
+    setSawViews(false)
+    setMode('sort')
+  })
+  usePadButton('touchpad', () => {
+    if (idle) (area === 'cases' ? dockRef : shelfRef).current?.focus()
   })
   // What was played last is always in that order.
   const order = shelf === 'recent' ? undefined : sortFor(preferences, shelf)
   const sortable = onTab.length > 1 || isFiltered(filter)
-  usePadButton('touchpad', () => {
-    if (!idle || !sortable) return
-    cue('menu')
-    setMode('sort')
-  })
   usePadButton('options', () => idle && open('panel'))
 
   const { columns } = dimensions[layout]
@@ -627,6 +626,12 @@ function ShelfPage() {
   ]
   // The other views have no case to hold up beside the panel, so one is drawn for them.
   const beside = browsing && mode === 'panel'
+  /** Said where the games are not all to be seen, or some of them are left out. */
+  const count = isFiltered(filter)
+    ? `${onShelf.length} of ${onTab.length} games`
+    : browsing && onShelf.length > 5
+      ? `${index + 1} of ${onShelf.length}`
+      : undefined
   const samples = !onConsole && game && !isTile(game.system) && (look.stats || shelf === 'recent')
   const { reducedMotion: reduced } = settings
   const covered = mode === 'ambient' || mode === 'details'
@@ -665,9 +670,9 @@ function ShelfPage() {
           shelves={layoutReady ? shelves : []}
           current={shelf}
           names={tabNames(settings.tabNames, preferences)}
-          view={layout}
+          orbit={orbit}
           unread={news}
-          sort={sortable ? sortSummary(order ?? 'Default', filter) : undefined}
+          count={count}
         />
       </View>
       <View className="flex-1">
@@ -729,7 +734,6 @@ function ShelfPage() {
                 layout={layout}
                 focused={focused || mode === 'view'}
                 absent={onConsole}
-                note={BUSY[mode] ?? (game.hidden ? 'Hidden' : missing ? 'Not installed' : '')}
               />
             ) : null
           }
@@ -739,14 +743,14 @@ function ShelfPage() {
       <View className="h-[96px]" />
       {layoutReady && game && !covered ? (
         <>
-          {browsing ? null : (
+          {beside ? null : (
             <GameInfo
               game={game}
-              view={orbit ? 'Orbit' : view}
+              view={orbit ? 'Orbit' : browsing ? 'Grid' : view}
               // The buttons of the menu stand where the text is beside them, and a panel does.
               shown={
                 arrived &&
-                !((orbit || view === 'Bookshelf') && idle && area === 'dock') &&
+                !((orbit || browsing || view === 'Bookshelf') && idle && area === 'dock') &&
                 !(view === 'Disc' && aside)
               }
               aside={aside}
@@ -773,7 +777,6 @@ function ShelfPage() {
             reduced={reduced}
             place={orbit ? 'orbit' : browsing ? 'low' : ACTIONS[view]}
             hints={look.hints}
-            details={orbit || browsing ? 'l2' : 'down'}
             play={missing || !canPlay(game) ? undefined : verb}
             missing={missing}
             busy={BUSY[mode]}
@@ -810,6 +813,10 @@ function ShelfPage() {
           sort={order}
           filter={filter}
           sample={!onConsole}
+          view={layout}
+          again={sawViews}
+          sortable={sortable}
+          onView={() => setMode('view')}
           onSort={(next) => {
             if (game) setPlace({ shelf, game: game.id })
             if (order !== next)
@@ -827,16 +834,31 @@ function ShelfPage() {
           onTry={setTrying}
           onUse={(next) => leaveView(setView(preferences, shelf, next))}
           onEvery={(next) => leaveView(setEveryView(preferences, next))}
-          close={() => leaveView()}
+          close={() => {
+            setTrying(undefined)
+            setSawViews(true)
+            setMode('sort')
+          }}
         />
       ) : null}
       {mode === 'ambient' && game ? (
         <Idle
           reduced={settings.reducedMotion}
           game={game}
+          games={games}
           clock={look.clock}
           anchor={shelfRef}
           close={() => setMode('shelf')}
+          canPlay={canPlay}
+          play={(other) => {
+            show(other)
+            setMode('shelf')
+            void play(other)
+          }}
+          details={(other) => {
+            show(other)
+            setMode('details')
+          }}
         />
       ) : null}
       {mode === 'details' && game && !gone ? (
@@ -851,15 +873,7 @@ function ShelfPage() {
             setMode('shelf')
             void play(game)
           }}
-          choose={(other) => {
-            // On to the page of that one. Back then goes to its case.
-            about.current = other.id
-            before.current = 'shelf'
-            setPlace({
-              shelf: onShelf.some((g) => g.id === other.id) ? shelf : 'all',
-              game: other.id,
-            })
-          }}
+          choose={show}
         />
       ) : null}
       {mode === 'panel' && game && !gone ? (

@@ -15,6 +15,15 @@ export const statsSchema = z.object({
       gold: z.number(),
       silver: z.number(),
       bronze: z.number(),
+      /** What there is of each grade; not known of a list that was read by an older version. */
+      totals: z
+        .object({
+          platinum: z.number(),
+          gold: z.number(),
+          silver: z.number(),
+          bronze: z.number(),
+        })
+        .optional(),
     })
     .optional(),
 })

@@ -102,5 +102,6 @@ export function countTrophies(trophies: Trophy[]): Trophies | null {
   const earned = trophies.filter((t) => t.earned)
   const grades = countGrades(earned)
   if (!trophies.length || !grades) return null
-  return { earned: earned.length, total: trophies.length, ...grades }
+  const totals = countGrades(trophies) ?? undefined
+  return { earned: earned.length, total: trophies.length, ...grades, ...(totals && { totals }) }
 }

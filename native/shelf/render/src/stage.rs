@@ -125,22 +125,22 @@ pub struct Stage {
 /// The screen that all lengths here are for.
 const SCREEN: (f32, f32) = (1920.0, 1080.0);
 /// Pixels a millimetre of the case in focus and of the ones beside it.
-const FOCUS: f32 = 3.58;
-const BESIDE: f32 = 2.70;
+const FOCUS: f32 = 2.75;
+const BESIDE: f32 = 2.08;
 /// The same on the bookshelf.
-const OPENED: f32 = 3.54;
-const SPINE: f32 = 3.29;
+const OPENED: f32 = 2.90;
+const SPINE: f32 = 2.68;
 /// The camera: millimetres to a case in focus and above the floor, and where on the screen
 /// that height is. It is the middle of the most common box, whose top and bottom are level then.
 const DISTANCE: f32 = 700.0;
 const EYE: f32 = 85.0;
-const HORIZON: f32 = 467.0;
+const HORIZON: f32 = 487.0;
 /// How far a case that shows its front is turned: the one in focus and those to its left one
 /// way, those to its right the other, all a little towards the middle.
 const TURNED: f32 = 0.19;
 /// Between two cases, and beside the one in focus.
-const GAP: (f32, f32) = (50.0, 87.0);
-const SPINE_GAP: (f32, f32) = (7.0, 38.0);
+const GAP: (f32, f32) = (53.0, 68.0);
+const SPINE_GAP: (f32, f32) = (8.0, 42.0);
 /// What a panel at the right leaves of the screen.
 const LEFT_OVER: f32 = 1200.0;
 /// Kept free at both ends of a bookshelf.
@@ -149,8 +149,8 @@ const MARGIN: f32 = 96.0;
 const REACH: usize = 12;
 /// The view with the disc: pixels a millimetre, where the camera stands, and how far from its
 /// place a case comes and goes.
-const ALONE: f32 = 3.46;
-const ALONE_AT: f32 = 336.0;
+const ALONE: f32 = 2.67;
+const ALONE_AT: f32 = 281.0;
 const ALONE_STEP: f32 = 90.0;
 /// A little more than half of a disc never leaves its case: its middle stays this much of its
 /// width inside.
@@ -183,7 +183,8 @@ impl Stage {
 
     /// Pixels a millimetre to draw a case with, for a screen `height` high.
     pub fn scale(height: usize) -> f32 {
-        FOCUS * height as f32 / SCREEN.1
+        // The largest that one is shown, which is on the bookshelf.
+        OPENED * height as f32 / SCREEN.1
     }
 
     /// The same for its disc, which is smaller where the case is shown smaller than it is.
@@ -721,18 +722,18 @@ mod tests {
         s.focus(4);
         settle(&mut s);
         let fronts = only(&s, "front");
-        assert_eq!(fronts.len(), 5, "two on either side: {fronts:?}");
-        let [l, r, top, bottom] = fronts[2];
+        assert_eq!(fronts.len(), 7, "three on either side, the last ones cut off: {fronts:?}");
+        let [l, r, top, bottom] = fronts[3];
         close((l + r) / 2.0, 960.0, 8.0, "the middle of the case in focus");
-        close(r - l, 468.0, 12.0, "its width");
-        close(top, 163.0, 3.0, "its top");
-        close(bottom, 771.0, 3.0, "its bottom");
-        for (n, [l, r, top, bottom]) in [(1, fronts[1]), (3, fronts[3])] {
-            close(r - l, 362.0, 12.0, "the width beside it");
-            close(top, 240.0, 10.0, "the top beside it");
-            close(bottom, 698.0, 10.0, "the bottom beside it");
-            let gap = if n == 1 { fronts[2][0] - r } else { l - fronts[2][1] };
-            close(gap, 87.0, 12.0, "between them");
+        close(r - l, 360.0, 12.0, "its width");
+        close(top, 253.0, 3.0, "its top");
+        close(bottom, 721.0, 3.0, "its bottom");
+        for (n, [l, r, top, bottom]) in [(2, fronts[2]), (4, fronts[4])] {
+            close(r - l, 279.0, 12.0, "the width beside it");
+            close(top, 310.0, 10.0, "the top beside it");
+            close(bottom, 664.0, 10.0, "the bottom beside it");
+            let gap = if n == 2 { fronts[3][0] - r } else { l - fronts[3][1] };
+            close(gap, 68.0, 12.0, "between them");
         }
         // The first one has nothing to its left, and is in the middle all the same.
         s.focus(0);
@@ -750,14 +751,14 @@ mod tests {
         let wide: Vec<_> = only(&s, "front").into_iter().filter(|[l, r, ..]| r - l > 300.0).collect();
         assert_eq!(wide.len(), 1, "one front");
         let [l, r, top, bottom] = wide[0];
-        close(r - l, 463.0, 12.0, "the width of the one in focus");
-        close(top, 167.0, 4.0, "its top");
-        close(bottom, 768.0, 4.0, "its bottom");
+        close(r - l, 380.0, 12.0, "the width of the one in focus");
+        close(top, 240.0, 4.0, "its top");
+        close(bottom, 733.0, 4.0, "its bottom");
         for w in spines[..7].windows(2) {
-            close(w[1][0] - w[0][0], 53.0, 1.0, "from spine to spine");
-            close(w[0][1] - w[0][0], 46.0, 1.0, "a spine");
-            close(w[0][2], 187.0, 3.0, "the top of a spine");
-            close(w[0][3], 747.0, 3.0, "the bottom of a spine");
+            close(w[1][0] - w[0][0], 46.0, 1.5, "from spine to spine");
+            close(w[0][1] - w[0][0], 38.0, 1.5, "a spine");
+            close(w[0][2], 259.0, 3.0, "the top of a spine");
+            close(w[0][3], 715.0, 3.0, "the bottom of a spine");
         }
         // The row as a whole stands in the middle.
         close(spines[0][0] + spines[19][1], 1920.0, 6.0, "both ends");
@@ -918,7 +919,8 @@ mod tests {
             assert!((now - last).abs() < 60.0, "from {last} to {now}");
             last = now;
         }
-        assert_eq!(only(&s, "spine").len(), 20);
+        // That of the one in focus is seen only near the middle.
+        assert!(only(&s, "spine").len() >= 19);
     }
 
     #[test]
@@ -965,13 +967,13 @@ mod tests {
         let ([_, r, top, bottom], [l, end, high, low]) = (fronts[0], discs[0]);
         let left = only(&s, "spine")[0][0];
         close(left, 102.0, 10.0, "the left edge of the case");
-        close(r, 565.0, 15.0, "its right edge");
-        close(top, 173.0, 6.0, "its top");
-        close(bottom, 763.0, 6.0, "its bottom");
-        close(end - r, 165.0, 10.0, "what is to be seen of the disc");
-        close(end - l, 390.0, 15.0, "as wide");
-        close(low - high, 390.0, 15.0, "as it is high");
-        close((low + high) / 2.0, 466.0, 4.0, "level with the middle of the case");
+        close(r, 451.0, 12.0, "its right edge");
+        close(top, 260.0, 6.0, "its top");
+        close(bottom, 714.0, 6.0, "its bottom");
+        close(end - r, 127.0, 10.0, "what is to be seen of the disc");
+        close(end - l, 301.0, 12.0, "as wide");
+        close(low - high, 301.0, 12.0, "as it is high");
+        close((low + high) / 2.0, 487.0, 4.0, "level with the middle of the case");
         // It is put on first, so the case is before it.
         let order: Vec<_> = faces(&s).into_iter().map(|(name, _)| name).collect();
         assert_eq!(order[0], "disc", "{order:?}");

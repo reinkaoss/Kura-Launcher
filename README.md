@@ -57,7 +57,7 @@ download games are not mine, and I do not support them.
 - **Your own order:** rename, move and hide tabs, make collections, sort, filter, pin, rate, and mark games as
   playing, completed or abandoned.
 - **Media tab** for homebrew and media apps.
-- **Cinema mode** that leaves only the artwork.
+- **Cinema mode** that shows your games on the whole screen, one after the other.
 
 |                                                                                                                 |                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -134,17 +134,15 @@ Try one new thing at a time:
 | Options      | Play, details, files, collections, console, rename, cover, pin, hide |
 | Left / Right | Previous or next game                                                |
 | L1 / R1      | Previous or next tab                                                 |
-| L2           | Game details                                                         |
-| R2           | Cinema: only the artwork                                             |
-| □            | Choose a view, for this tab or for every tab                         |
-| △            | Customise tabs                                                       |
-| Touchpad     | Sort and filter                                                      |
-| ○            | The menu at the bottom, and back                                     |
+| □            | Game details, with your trophies                                     |
+| △            | View: choose a view, sort and filter                                 |
+| R2           | Cinema: your games on the whole screen, one after the other          |
+| Touchpad, ○  | The menu at the bottom, and back                                     |
 
-**□** opens the list of views, and each one is shown beside it as you move to it. ✕ keeps it for this tab, △ for every
-tab, and ○ goes back to the one you had.
+**△**, then _View_, opens the list of views, and each one is shown beside it as you move to it. ✕ keeps it for this tab,
+△ for every tab, and ○ goes back to the one you had.
 
-In **Showcase**, **Bookshelf** and **Disc**, Down opens the details. Hold Left or Right to go faster. In **Orbit**, Left and Right loop through the games, Up and Down switch tabs, and L2 opens details. In the **other views**, Up and
+In **Showcase**, **Bookshelf** and **Disc**, Down opens the details. Hold Left or Right to go faster. In **Orbit**, Left and Right loop through the games, and Up and Down switch tabs. In the **other views**, Up and
 Down move between the rows, and Down from the last row leads to the menu.
 
 **Show files** in Options opens a read-only listing at the location reported
@@ -184,13 +182,13 @@ Game titles are sent to those sites to search for them. PlayStation's own sites 
 
 ### Tabs, collections and views
 
-- **△** opens _Customise tabs_: rename, move and hide tabs, change the view of each one, or make a collection.
+- **Customise tabs**, in the menu at the bottom: rename, move and hide tabs, change the view of each one, or make a collection.
 - **Options → Collections** adds the selected game to one.
-- **Sort and filter**, on the touchpad, sorts a tab by title, console, last played or your rating, and shows only one
+- **View**, on △, changes how a tab looks, sorts it by title, console, last played or your rating, and shows only one
   console or status. A filter lasts until you close the app.
 - **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases (moving
   light, still light, or the picture of the game), the game's logo in the place of its title (Disc always has the
-  picture and the logo), the size of the 3D cases, the space between the covers in Gallery and Compact, and when Cinema
+  picture and the logo, and Orbit the logo), the size of the 3D cases, the space between the covers in Gallery and Compact, and when Cinema
   starts by itself.
 
 **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
@@ -200,7 +198,7 @@ title in or out of it.
 
 ![Home, Continue playing, Search, Messages, Cinema, Customise tabs, online artwork, controller light, Settings, profile, and close](docs/screenshots/row.jpg)
 
-Press ○. From left to right: Home, Continue playing, Search, Messages (the last three things the app told you), Cinema,
+Press ○ or the touchpad. From left to right: Home, Continue playing, Search, Messages (the last three things the app told you), Cinema,
 Customise tabs, online artwork, controller light, Settings, profile, and close this app. A red dot at _Menu_ means that
 there is a new message. The PS button still opens the console's own Control Centre.
 

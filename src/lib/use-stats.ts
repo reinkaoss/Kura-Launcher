@@ -55,8 +55,16 @@ export function sampleStats({ title, system }: Pick<Game, 'title' | 'system'>, n
       earned: earned.platinum + earned.gold + earned.silver + earned.bronze,
       total: 1 + gold + silver + bronze,
       ...earned,
+      totals: { platinum: 1, gold, silver, bronze },
     },
   }
+}
+
+/** What is known about any game right now. Nothing more is asked for. */
+export function useAllStats(): (game: Game) => Stats | undefined {
+  const onConsole = useAppInfo().platform === 'ps5'
+  const { data } = useQuery({ queryKey: STATS, queryFn: () => readStats(), enabled: onConsole })
+  return (game) => (onConsole ? data?.[game.id] : sampleStats(game, Date.now()))
 }
 
 export interface GameStats {

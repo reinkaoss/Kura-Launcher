@@ -12,15 +12,15 @@ import { useLogo } from './system-badge'
 const SCREEN = { width: 1920, height: 1080 }
 /** The line that a case stands on, and pixels a millimetre: in focus, and beside it. */
 const STAND = {
-  Showcase: { focus: { floor: 771, scale: 3.58 }, other: { floor: 696, scale: 2.7 } },
-  Bookshelf: { focus: { floor: 768, scale: 3.54 }, other: { floor: 747, scale: 3.29 } },
+  Showcase: { focus: { floor: 721, scale: 2.75 }, other: { floor: 664, scale: 2.08 } },
+  Bookshelf: { focus: { floor: 733, scale: 2.9 }, other: { floor: 715, scale: 2.68 } },
 }
 /** The same for a case that stands on its own at the left, with its disc half way out. */
-const ALONE = { floor: 761, scale: 3.46 }
+const ALONE = { floor: 714, scale: 2.67 }
 /** How much of the disc's width its middle is inside the case. */
 const DISC_INSIDE = 0.035
 /** Between two cases, and beside the one in focus. */
-const GAP = { Showcase: [50, 87], Bookshelf: [7, 38] } as const
+const GAP = { Showcase: [53, 68], Bookshelf: [8, 42] } as const
 /** What a panel leaves of the screen, and what is kept free at the ends of a bookshelf. */
 const LEFT_OVER = 1200
 const MARGIN = 96

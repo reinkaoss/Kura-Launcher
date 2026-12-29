@@ -69,7 +69,15 @@ const NPBIND = '/system_data/priv/appmeta/PPSA00001/trophy2/npbind.dat'
 const NPBIND_IN_GAME = '/user/app/PPSA00001/sce_sys/trophy2/npbind.dat'
 const TRPTITLE = '/user/home/10000000/trophy2/nobackup/data/NPWR12345_00/TRPTITLE.DAT'
 
-const EARNED = { earned: 2, total: 4, platinum: 0, gold: 1, silver: 0, bronze: 1 }
+const EARNED = {
+  earned: 2,
+  total: 4,
+  platinum: 0,
+  gold: 1,
+  silver: 0,
+  bronze: 1,
+  totals: { platinum: 1, gold: 1, silver: 0, bronze: 2 },
+}
 const PLAYED = {
   PPSA00001: { playSeconds: 8040, lastPlayed: Date.UTC(2026, 11, 20, 18, 40, 5) },
   PPSA00002: { lastPlayed: Date.UTC(2026, 10, 2, 8) },

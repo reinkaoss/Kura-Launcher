@@ -4,6 +4,7 @@ import type { Game } from '@/lib/games'
 import { played, type Stats } from '@/lib/stats'
 import { system } from '@/lib/systems'
 import { textWidth, titleLines } from '@/lib/titles'
+import { Cup } from './facts'
 import { CORNER, FlatCase } from './flat-shelf'
 import { Lines } from './lines'
 import { Logo } from './logo'
@@ -340,7 +341,7 @@ function Caption({ game, description, stats, notes }: Info) {
         {time && unit ? <Figure value={time} unit={unit} label="Played" /> : null}
         {trophies?.total ? (
           <>
-            <View className="w-[72px] h-[72px] rounded-full border-2 border-white/60" />
+            <Cup grade="gold" height={62} />
             <Figure
               value={String(trophies.earned)}
               unit={`of ${trophies.total}`}

@@ -85,6 +85,7 @@ describe('trophies', () => {
       gold: 1,
       silver: 1,
       bronze: 2,
+      totals: { platinum: 1, gold: 2, silver: 2, bronze: 4 },
     })
     expect(countGrades(list)).toEqual({ platinum: 1, gold: 2, silver: 2, bronze: 4 })
   })
@@ -100,6 +101,7 @@ describe('trophies', () => {
     expect(odd[1]?.grade).toBeUndefined()
     expect(countGrades(odd), 'one has no grade').toBeNull()
     expect(countTrophies(odd), 'but that one is not earned').toMatchObject({ earned: 1, total: 2 })
+    expect(countTrophies(odd)?.totals, 'nobody knows of which grade').toBeUndefined()
     const unsure = readTrophies(made([[0x11, 0]])) as Trophy[]
     expect(unsure).toEqual([{ id: 0, earned: true, grade: undefined }])
     expect(countTrophies(unsure)).toBeNull()

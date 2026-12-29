@@ -1,26 +1,37 @@
 import { Image, Text, View } from '@prosperokit/react'
 import { useSystemLogo } from '@/lib/library'
 import { SYSTEM_LOGOS } from '@/lib/system-logos'
-import { type SystemId, system } from '@/lib/systems'
+import { isTile, type SystemId, system } from '@/lib/systems'
 import { useArt } from './art'
 
-/** `small` stands in a list; the other beside a title. */
+/** One size for every console. `small` stands in a list; the other beside a title. */
 const SIZES = {
-  normal: { height: 48, wide: 128, tall: 26, side: 16, radius: 10 },
-  small: { height: 32, wide: 84, tall: 17, side: 11, radius: 7 },
+  normal: { width: 134, height: 40, radius: 9, letters: 21 },
+  small: { width: 107, height: 32, radius: 7, letters: 17 },
 }
-/** For one long line of letters, which would be too low to read in the width of the others. */
-const LONG = { ratio: 6, normal: { wide: 176, side: 12 }, small: { wide: 98, side: 6 } }
-/** A name with more letters than this is as wide as such a logo. */
-const LETTERS = 7
-/** A logo that is nearly as high as it is wide needs more of the height to be read. */
-const SQUARE = 1.6
+/** How high a logo is in it: one long line of letters, and one nearly as high as it is wide. */
+const LINE = 0.6
+const BLOCK = 0.82
+const SQUARE = 3
 /** For systems whose boxes have no strip, or a black one that is lost on a dark page. */
 const PLAIN = { color: '#3a4358', ink: '#ffffff' }
 /** For logos in colours of their own. */
-const WHITE = { color: '#ffffff', ink: undefined }
+const WHITE = { color: '#ffffff', ink: '#0c0d10' }
+/** The field of a logo that is one itself: it goes on to both sides of it. */
+const FIELDS: Partial<Record<SystemId, string>> = { switch: '#e60012', switch2: '#e60012' }
 
-function badgeColours(band: { color: string; ink: string } | undefined) {
+/**
+ * The colours that stand for a console, and what is written on them. `own`: its logo keeps
+ * the colours it has.
+ */
+export function systemColours(id: SystemId): { color: string; ink: string; own?: boolean } {
+  if (isTile(id)) return { color: '#ffffff2e', ink: '#ffffff' }
+  const logo = SYSTEM_LOGOS[id]
+  const ground = logo?.ground ?? FIELDS[id]
+  if (ground) return { color: ground, ink: '#ffffff', own: true }
+  if (logo?.kind === 'colours') return { ...WHITE, own: true }
+  if (id === 'ps5') return WHITE
+  const { band } = system(id).case
   if (!band) return PLAIN
   const lightest = Math.max(
     ...[1, 3, 5].map((i) => Number.parseInt(band.color.slice(i, i + 2), 16)),
@@ -76,34 +87,18 @@ export function LogoMark({
  */
 export function SystemBadge({ id, small = false }: { id: SystemId; small?: boolean }) {
   const size = SIZES[small ? 'small' : 'normal']
-  const { short, case: box } = system(id)
   const { logo } = useLogo(id)
-  if (logo?.kind === 'field' && !logo.ground) {
-    return (
-      <View
-        testID={`badge-${id}`}
-        className="overflow-hidden"
-        style={{ borderRadius: size.radius }}
-      >
-        <LogoMark id={id} height={size.height} widest={size.height * logo.ratio} />
-      </View>
-    )
-  }
-  const { color, ink } = logo?.ground
-    ? { color: logo.ground, ink: undefined }
-    : logo?.kind === 'colours'
-      ? WHITE
-      : badgeColours(box.band)
-  const shown = logo ? logo.ratio / (logo.part ?? 1) : 1
-  const isLong = logo ? shown > LONG.ratio : short.length > LETTERS
-  const { wide, side } = isLong ? LONG[small ? 'small' : 'normal'] : size
+  const { color, ink, own } = systemColours(id)
+  const shape = logo ? logo.ratio / (logo.part ?? 1) : 1
+  const whole = logo?.kind === 'field' && !logo.ground
+  const height = size.height * (whole ? 1 : shape < SQUARE ? BLOCK : LINE)
   return (
     <View
       testID={`badge-${id}`}
-      className="items-center justify-center"
+      className="items-center justify-center overflow-hidden"
       style={{
+        width: size.width,
         height: size.height,
-        paddingHorizontal: side,
         borderRadius: size.radius,
         backgroundColor: color,
         // Some are white, and so is a row in focus.
@@ -114,17 +109,17 @@ export function SystemBadge({ id, small = false }: { id: SystemId; small?: boole
       {logo ? (
         <LogoMark
           id={id}
-          height={shown < SQUARE ? size.tall * 1.45 : size.tall}
-          widest={wide}
-          ink={ink}
+          height={height}
+          widest={size.width * 0.85}
+          ink={own || whole ? undefined : ink}
         />
       ) : (
         <Text
           numberOfLines={1}
-          className={small ? 'text-xs font-bold' : 'text-base font-bold'}
-          style={{ color: ink }}
+          className="font-bold"
+          style={{ color: ink, fontSize: size.letters }}
         >
-          {short}
+          {isTile(id) ? 'App' : system(id).short}
         </Text>
       )}
     </View>

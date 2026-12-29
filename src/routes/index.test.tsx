@@ -1,7 +1,7 @@
 import { act, installMockBridge, renderNative } from '@prosperokit/testing'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { FunctionComponent } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { layoutSchema } from '@/components/shelf/layout'
 import { defaultSettings } from '@/lib/settings'
 
@@ -161,8 +161,11 @@ it('goes to the bottom row with a quick second press', async () => {
 
 it('shows each view while it is in focus in the panel, and keeps only what is chosen', async () => {
   await open('Showcase')
-  const says = () => at('top-bar').text
-  await pad('square')
+  const views = async () => {
+    if (!view.find('sort-menu')) await pad('triangle')
+    await send('open-view', 'press')
+  }
+  await views()
   expect(view.find('view-panel')).not.toBeNull()
   await send('view-Bookshelf', 'focus')
   expect(view.find('flat-shelf')).not.toBeNull()
@@ -172,19 +175,47 @@ it('shows each view while it is in focus in the panel, and keeps only what is ch
   expect(view.find('flat-shelf')).toBeNull()
   await send('view-panel', 'back')
   expect(view.find('view-panel')).toBeNull()
-  expect(says(), 'as it was').toContain('Showcase')
-  await pad('triangle')
+  expect(at('open-view').text, 'as it was').toContain('Showcase')
+  expect(at('open-view').props.autoFocus, 'where it was opened from').toBe(true)
   expect(save).not.toHaveBeenCalled()
 
-  await pad('square')
+  await views()
   await send('view-Bookshelf', 'focus')
   await send('view-Bookshelf', 'press')
+  expect(view.find('sort-menu')).toBeNull()
   expect(save.mock.lastCall?.[0].views).toEqual({ all: 'Bookshelf' })
-  await pad('square')
+  await views()
   await send('view-Gallery', 'focus')
   await pad('triangle')
   expect(view.find('view-panel')).toBeNull()
   expect(save.mock.lastCall?.[0]).toMatchObject({ views: {}, browseView: 'Gallery' })
+})
+
+it('offers the views, and no order, where there is only one game', async () => {
+  known = answer = installed.slice(0, 1)
+  await open('Showcase')
+  await pad('triangle')
+  expect(at('open-view').props.autoFocus).toBe(true)
+  expect(view.find('sort-Default')).toBeNull()
+  expect(view.find('filter-status')).toBeNull()
+})
+
+it('goes to the menu and back with the touchpad', async () => {
+  await open('Showcase')
+  await pad('touchpad')
+  expect(wentTo('dock-home')).toBe(true)
+  await send('dock-home', 'focus')
+  view.ops.length = 0
+  await pad('touchpad')
+  expect(wentTo('shelf')).toBe(true)
+})
+
+it('says which game of how many it is only where many are seen at a time', async () => {
+  await open('Gallery')
+  expect(at('count').text).toBe('1 of 14')
+  view.unmount()
+  await open('Showcase')
+  expect(view.find('count')).toBeNull()
 })
 
 it('has all games in a row below a case with its disc, but for where the menu is', async () => {
@@ -214,15 +245,14 @@ it('names the game when the 3D shelf cannot start', async () => {
 
 it.each([
   ['options', 'game-panel'],
-  ['touchpad', 'sort-menu'],
-  ['square', 'view-panel'],
+  ['triangle', 'sort-menu'],
 ])('opens what belongs to a button beside the cases (%s)', async (button, panel) => {
   await open('Showcase')
   await pad(button)
   expect(view.find(panel)).not.toBeNull()
 })
 
-it.each(['l2', 'r2', 'down'])('leaves the cases for a page of its own (%s)', async (button) => {
+it.each(['square', 'r2', 'down'])('leaves the cases for a page of its own (%s)', async (button) => {
   await open('Showcase')
   expect(view.find('actions')).not.toBeNull()
   if (button === 'down') await key('down', 'down')
@@ -247,16 +277,13 @@ it('says that a game is not installed only when it is not', async () => {
   expect(view.find('play')).toBeNull()
 })
 
-it.each(['options', 'square', 'touchpad'])(
-  'says what the game is beside a panel (%s)',
-  async (button) => {
-    await open('Bookshelf')
-    await send('dock-home', 'focus')
-    await pad(button)
-    await wait(300)
-    expect(at('title').text).toBe('Game 10')
-  },
-)
+it.each(['options', 'triangle'])('says what the game is beside a panel (%s)', async (button) => {
+  await open('Bookshelf')
+  await send('dock-home', 'focus')
+  await pad(button)
+  await wait(300)
+  expect(at('title').text).toBe('Game 10')
+})
 
 it('opens the messages from the menu, and goes back to it', async () => {
   await open('Showcase')
@@ -388,4 +415,47 @@ it('keeps the focus on an empty ring, where Down leads to the next tab', async (
     .flatMap((op) => op.map((part) => (part as { nextFocusDown?: number } | null)?.nextFocusDown))
     .filter((id) => id !== undefined)
   expect(down.at(-1)).toBe(at('shelf').id)
+})
+
+describe('cinema mode', () => {
+  const page = () => at('cinema-page')
+  const press = (button: string) => send('cinema-page', 'key', { button, phase: 'down' })
+  const begin = async () => {
+    known = answer = installed.map((g) => ({ ...g, scene: `data://scenes/${g.titleId}.png` }))
+    await open('Showcase')
+    await pad('r2')
+    await wait(50)
+  }
+
+  it('shows the buttons with the first press, and starts the game with the next', async () => {
+    await begin()
+    expect(page().text).toContain('Game 10')
+    await send('cinema-page', 'press')
+    expect(launch).not.toHaveBeenCalled()
+    await send('cinema-page', 'press')
+    await wait(50)
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(view.find('cinema')).toBeNull()
+  })
+
+  it('goes on by itself and with Right, and opens the page of the game that is shown', async () => {
+    await begin()
+    await wait(12_100)
+    expect(page().text).not.toContain('Game 10')
+    await press('left')
+    expect(page().text).toContain('Game 10')
+    await press('right')
+    const shown = /Game \d+/g.exec(page().text.split('Game 10').join(''))?.[0]
+    await press('square')
+    expect(view.find('cinema')).toBeNull()
+    expect(at('details-title').text).toBe(shown)
+  })
+
+  it('closes with Circle, on the game it was opened from', async () => {
+    await begin()
+    await press('right')
+    await send('cinema', 'back')
+    expect(view.find('cinema')).toBeNull()
+    expect(at('title').text).toBe('Game 10')
+  })
 })
