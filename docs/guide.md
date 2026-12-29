@@ -1,0 +1,110 @@
+# Guide to Kura Launcher
+
+Everything in more detail. New here? Begin with the [README](../README.md).
+
+## A game under the wrong console
+
+Press **Options → Console** and pick the right one. The game moves to that console's tab, gets that console's box,
+and still starts with ✕. _Undo my changes_ puts back what was detected.
+
+With online look-ups on, most of Nintendo's own games are recognised without that. If a game has a Switch remake
+and an older original, the remake is chosen. What you choose yourself always wins.
+
+## Covers, backgrounds and logos
+
+The app asks once, the first time it lists your games, whether to look for covers online. You can change your answer with
+**Settings → Look for artwork online**. While it is on, each game is looked up once, and what is found is kept on the
+console. While it is off, a game shows the icon from its tile, or a case with its title printed on it.
+- **Covers:** scans of printed boxes first, then libretro, Steam and Nintendo's site.
+- **Backgrounds and logos:** the background of an installed game is the one of your console's own home screen, if websrv
+  or Kraken Mount can hand it out. For the rest: SteamGridDB if you enter your own free key in Settings, then Nintendo's site,
+  Steam, libretro and Wikimedia Commons.
+- **Descriptions:** a set that comes with the app, then Nintendo's site, Steam and Wikipedia.
+
+**To choose a cover yourself,** press **Options → Cover**. A cover that you chose is never replaced.
+
+**Privacy:** the titles of your games are sent to those sites to search for them. PlayStation's own sites are never
+contacted from a console.
+
+## Views, tabs and collections
+
+- **Change the view:** △, then _View_. Each one is shown beside the list as you move to it. ✕ keeps it for this tab, △ for
+  every tab, and ○ goes back to the one you had.
+- **Sort and filter:** △. A filter lasts until you close the app.
+- **Collections:** _Options → Collections_ adds the selected game to one.
+- **Customise tabs,** in the menu: rename, move and hide tabs, change the view of each one, or make a collection.
+- **Media** holds what is not a game: anything whose title ID is not that of a retail game. _Options → Console_ moves a
+  title in or out of it.
+- **Settings → Appearance** has four presets (Classic, Minimal, Collector, Cinematic), what is behind the cases, logos in the
+  place of titles, the size of the 3D cases, the space between covers, and when Cinema starts by itself.
+
+In Disc, only consoles with loose discs have one: not cards or cartridges, nor the UMDs of the PSP.
+
+## The menu at the bottom
+
+![Home, Continue playing, Search, Messages, Cinema, Customise tabs, online artwork, Settings, profile, and close](screenshots/row.jpg)
+
+Press ○ or the touchpad. From left to right: Home, Continue playing, Search, Messages (the last three things the app told
+you), Cinema, Customise tabs, online artwork, Settings, profile, and close this app. A red dot at _Menu_ means that there is a
+new message. The PS button still opens the console's own Control Centre.
+
+The controller's light takes the colour of the selected game on the 3D shelf. Switch that off in Settings if you like.
+
+## Sounds and music
+
+Moving, selecting and going back sound as they do on your console, and a game that has music on the home screen plays it
+here too, a moment after you select it. Both are read from your own console through websrv each time the app opens, and none
+of them are in this repository. Without websrv the app is silent. _Sounds_ in Settings switches either of them off, or both.
+
+## Show files
+
+**Options → Show files** opens a read-only listing of the folder that a game is in, as ShadowMountPlus reports it. Press ✕ to
+open a folder or to see the size and date of a file, and ○ to go up or close. No file is opened or changed. Installed games
+may need websrv.
+
+## Extra details and screenshots of a game
+
+Optional: `game-details.json` in the app's own folder can give a game a `genre`, a `release` date and up to three
+`screenshots`, which are file names in the `screenshots` folder beside it.
+
+## How _Use as home screen_ works
+
+How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
+- The switch starts a small program that looks about once a second at what is open. Holding the PS button always leads to the
+  console's own home screen: to change that, Sony's software would have to be patched, and this app never does that. The
+  program notices it instead, and brings this app back to the front. A short press only opens the Control Centre and does
+  not count.
+- **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the
+  console's home screen just before this app comes back can still collide with it: this app may be in front of it until the
+  game has started.
+- It does not come back once a game or another app is in front, when someone else has taken over, or when the console goes to
+  rest mode. When anything is unclear, you stay where you are. The console's own settings count as the home screen here.
+- If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
+- While it is on, it writes down what it saw in `/data/ps5-theme/home.log`: times, the title IDs of open games, and why it
+  did or did not come back. After 500 lines it begins anew. It stays on your console.
+- If it still opens while the switch shows off, switch it on and off again once, or take `home.elf` out of your autoload list.
+
+## What guards against a crash
+
+- _3D cases_ and _Sounds_ in Settings switch them off for good.
+- Holding **L2 while the app opens** switches both off before any of their code runs.
+- If the app closed before it drew its first shelf, both are off the next time and the app says so. Closing it by hand
+  that early looks the same.
+- If the shelf stops drawing for a few seconds, the flat shelf takes over.
+
+## The two small payloads
+
+- **To start a game:** when you press ✕, a small helper is sent to your payload loader. It waits until this app has closed,
+  starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Switch off _Start
+  games from this app_ in Settings and it is never sent.
+- **To come back:** only if you switch on _Use as home screen_. It keeps running, also while you play. It asks the console what
+  is open, what is in front and whether it is going to sleep, and it opens this app or brings it back to the front. It never
+  closes anything. In its own folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, and `home.log`.
+
+Like every payload they are started with the loader's kernel access, so they carry the same small risk as any other.
+
+## The old name and icon
+
+The app was called _My Console Ui_ before. Your console goes on showing the old name and icon, because ShadowMountPlus adds
+an app only once. To see the new ones, [remove it](../README.md#turn-it-off-or-remove-it), but leave out the last step, and
+install it again. The console may delete your settings and covers along with the tile all the same.
