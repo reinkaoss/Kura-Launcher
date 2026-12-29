@@ -223,17 +223,12 @@ The desktop preview is silent too, unless you give it the address of a console o
 running: `SHELF_CONSOLE=192.168.1.50 pnpm preview`. Then you hear that console's interface sounds. The music of games plays
 on the console only.
 
-### Open it by itself, like a home screen
+### Use it as your home screen
 
-Optional, and off until you switch it on. The app then opens after the jailbreak, and comes back when you close a game. The
-console's own home screen stays as it is: this app only opens in front of it, two or three seconds after a game and about
-ten seconds after the jailbreak.
-1. Press _Open by itself, like a home screen_ in Settings until it says what you want. That starts a small program, which
-   works until you restart the console.
-   - **After a game:** also after the jailbreak.
-   - **After a game or the PS button:** also when you hold the PS button in this app to go to the home screen. This is
-     new and not tested on a console yet, see [below](#back-after-the-ps-button).
-   - **Off:** this app opens only when you open it.
+Optional, and off until you switch it on. The app then comes back when you close a game, two or three seconds later, and
+[when you hold the PS button](#back-after-the-ps-button) in it. It can open after each jailbreak too, about ten seconds
+later. The console's own home screen stays as it is: this app only opens in front of it.
+1. Turn on _Use as home screen_ in Settings. That starts a small program, which works until you restart the console.
 2. To have it after every jailbreak too, add [`home.elf`](native/shelf/launcher/home.elf) as the **last** entry of your
    autoload list, after kstuff, ShadowMountPlus and websrv. It is in `native/shelf/launcher` on your computer.
    - **With an `autoload.txt`:** copy it to the `ps5_autoloader` folder and put `home.elf` on the last line.
@@ -245,14 +240,13 @@ ten seconds after the jailbreak.
 - **Starting another game right after one?** This app opens two or three seconds after a game has ended, and waits when it sees
   another one coming. A game that you start from the home screen just then can still collide with it.
 - **Rest mode** with this app open has not been tested yet, so close it before you use rest mode.
-- **There is always a way out.** Close this app, and you stay on the console's home screen. The same goes for holding the PS
-  button, unless you chose that it comes back after that.
+- **There is always a way out.** Close this app, and you stay on the console's home screen. Holding the PS button twice does the
+  same, see [below](#back-after-the-ps-button).
 - **To turn it off,** use the same switch. The program ends, and ends at once after the next restarts too, until you switch
   it on again. If it still opens, or complains, while the switch shows off, switch it on and off again once, or remove
   `home.elf` from your autoload list. To be rid of it, remove it from that list and delete the folder `/data/ps5-theme`.
 - **After an update of this app,** switch it off and on once, and import `home.elf` again, or replace it in `ps5_autoloader`.
-  Otherwise the old program goes on running. One from before the PS button choice was there also turns that back into
-  _After a game_ at the next restart.
+  Otherwise the old program goes on running, and an early one does not mind the PS button.
 - If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
 
 #### Back after the PS button

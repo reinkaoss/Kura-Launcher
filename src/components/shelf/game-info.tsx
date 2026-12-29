@@ -54,7 +54,7 @@ export function GameInfo({
   /** A panel covers the right of the screen, and the cases have moved over for it. */
   aside: boolean
   reduced: boolean
-  /** Its logo stands in the place of its title. Beside a disc it always does. */
+  /** Its logo stands in the place of its title. Beside a disc and in Orbit it always does. */
   logo: boolean
   showStats: boolean
   description: boolean
@@ -69,7 +69,6 @@ export function GameInfo({
         shown={shown}
         reduced={reduced}
         game={game}
-        logo={logo}
         description={description}
         stats={showStats && !isTile(game.system) ? stats : undefined}
         notes={notes}

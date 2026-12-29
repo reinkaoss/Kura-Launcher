@@ -292,7 +292,6 @@ function Figure({ value, unit, label }: { value: string; unit: string; label: st
 
 interface Info {
   game: Game
-  logo: boolean
   description: boolean
   stats?: Stats
   notes: string[]
@@ -316,7 +315,7 @@ export function OrbitInfo(info: Info & { shown: boolean; reduced: boolean }) {
   )
 }
 
-function Caption({ game, logo, description, stats, notes }: Info) {
+function Caption({ game, description, stats, notes }: Info) {
   const [time, unit] = played(stats?.playSeconds ?? 0)?.split(' ') ?? []
   const trophies = stats?.trophies
   const title = <OrbitTitle title={game.title} />
@@ -325,7 +324,7 @@ function Caption({ game, logo, description, stats, notes }: Info) {
       testID="info"
       className="absolute left-[96px] top-[445px] w-[535px] h-[460px] justify-end gap-5"
     >
-      {logo && game.logo ? (
+      {game.logo ? (
         <Logo key={game.logo} source={game.logo}>
           {title}
         </Logo>
