@@ -261,7 +261,7 @@ Holding the PS button always leads to the console's own home screen: to change t
 patched, and this app never does that. Instead the small program notices it and brings this app back to the front about five
 seconds later. A short press only opens the Control Centre, over this app, and does not count.
 - **Want to stay on the home screen,** or go to the console's own settings, which count as the home screen here? Go to the
-  home screen again within fifteen seconds after this app has come back, or close this app. It then stays away until you open
+  home screen again within six seconds after this app has come back, or close this app. It then stays away until you open
   it yourself or close a game.
 - **From a paused game you do not come back.** The console closes a paused game when an app like this one opens, so nothing
   happens as long as another game or app is open.

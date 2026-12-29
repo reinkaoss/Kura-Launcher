@@ -514,9 +514,15 @@ def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):
     # It can be asked, and switched off, all the while.
     assert c.ask("ask") == "on\n"
     c.set("power", 1000)
+    dropped = 0
     for _ in range(8):
-        assert c.ask("ask") == "on\n"
+        try:
+            assert c.ask("ask") == "on\n"
+        except ConnectionResetError:
+            # Awake again it listens anew, which drops whoever asks in that moment, once.
+            dropped += 1
         c.stays(0.1)
+    assert dropped < 2
     c.stays(3)
     assert c.ask("ask") == "on\n"
     c.play()
@@ -785,14 +791,13 @@ def left_again_at_once_it_stays_behind(c: Console):
     c.comes_back()
 
 
-def so_it_does_when_that_took_a_moment(c: Console):
+def left_again_nine_seconds_later_it_comes_back(c: Console):
+    """On a console it stayed behind then, which nobody had asked for."""
     c.told_to_stay()
-    c.ps()
-    c.comes_back()
-    # Twelve of the fifteen seconds, with those that pass before it is seen.
-    time.sleep(1.1)
-    c.ps()
-    c.stays(3)
+    for _ in range(3):
+        c.ps()
+        c.comes_back()
+        time.sleep(0.9)
 
 
 def a_shelf_that_is_closed_does_not_come_back(c: Console):

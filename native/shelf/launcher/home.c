@@ -14,7 +14,7 @@
  * Told to "stay", it also brings the shelf back after the PS button: once the home screen has been
  * in front for five seconds, when it is the shelf that was left, still runs, and is the only app
  * that is open. For that it does nothing but ask for the focus of the running shelf, which can
- * neither start nor close anything. Whoever leaves the shelf again within fifteen seconds stays
+ * neither start nor close anything. Whoever leaves the shelf again within six seconds stays
  * on the home screen. With a paused game it does nothing. A game that is started on the home screen
  * in those five seconds may not be seen yet: then the shelf is in front of it until it has started.
  *
@@ -93,8 +93,8 @@ enum {
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
   GIVES_UP = 60,     /* on a console that does not answer */
   LEFT = 5,          /* on the home screen before the shelf is brought back. An app that is closed
-                        there still runs for two of them */
-  AGAIN = 15,        /* left again within that, it stays behind */
+                        there still runs for up to four of them */
+  AGAIN = 6,         /* left again within that, it stays behind */
   COMES = 3,         /* back to the front, after that was asked for */
 };
 /* How often to try. After the start the shelf itself may not be mounted yet. While nobody is
