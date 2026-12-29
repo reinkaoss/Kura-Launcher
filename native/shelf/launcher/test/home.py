@@ -1,4 +1,5 @@
 """The cases for home.c. Run by run.py. A second of the program is a tenth of one here."""
+import itertools
 import os
 import signal
 import socket
@@ -12,10 +13,18 @@ DISC, BROWSER = "NPXS40140", "NPXS40008"  # The console's own.
 OPENED = [f"start {SHELF}", "focus 900"]
 
 
+# Below those that the system hands out by itself, so that nobody else gets one before it is used.
+PORTS = itertools.count(20000 + os.getpid() % 100 * 100)
+
+
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in PORTS:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
 
 
 class Console(run.Console):
@@ -685,9 +694,11 @@ def a_newer_one_takes_over(c: Console):
 def a_caller_that_is_gone_does_not_stop_it(c: Console):
     c.started()
     for _ in range(20):
-        s = socket.create_connection(("127.0.0.1", c.port), 3)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
-        s.close()
+        with socket.socket() as s:
+            # Before it connects: a Mac refuses it once the other end has hung up.
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
+            s.settimeout(3)
+            s.connect(("127.0.0.1", c.port))
     assert c.ask("ask") == "on\n"
     c.set("power", 100)
     assert c.process.wait(3) == 0
