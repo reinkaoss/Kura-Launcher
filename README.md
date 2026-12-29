@@ -88,8 +88,8 @@ the game did not start, and you can still start it from the home screen.
 1. Get the code:
 
    ```sh
-   git clone https://github.com/reinkaoss/PS5-Theme.git
-   cd PS5-Theme
+   git clone https://github.com/reinkaoss/Kura-Launcher.git
+   cd Kura-Launcher
    pnpm install
    ```
 
@@ -360,7 +360,7 @@ This is a free project made in spare time. If you enjoy it, you can buy me a cof
 
 **[ko-fi.com/reinkaoss](https://ko-fi.com/reinkaoss)**
 
-Found a bug? [Open an issue](https://github.com/reinkaoss/PS5-Theme/issues) with your firmware, what you pressed and what
+Found a bug? [Open an issue](https://github.com/reinkaoss/Kura-Launcher/issues) with your firmware, what you pressed and what
 happened.
 
 ## Disclaimer
