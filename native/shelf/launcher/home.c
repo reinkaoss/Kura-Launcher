@@ -7,19 +7,27 @@
  *   - none of the console's own apps is in front, like the browser or the disc player,
  *   - no app came or went for ten seconds,
  *   - the console is not going to sleep or off, and did not just wake up.
- * That happens once. Whoever then closes the shelf, or goes to the home screen, stays there.
- * Neither does it open for a game that has ended because the console went to sleep.
+ * That happens once. Whoever then closes the shelf stays on the home screen. Neither does it open
+ * for a game that has ended because the console went to sleep.
  *
- * For that it asks the console what is open and whether it stays on, and reads the names in
- * /mnt/sandbox. Before the first time it waits up to a minute for ShadowMountPlus to answer. When
- * it gives up, it says so on the screen. It keeps one small file of its own, FOLDER/home.txt, once
- * it was switched on or off. It closes nothing and changes nothing else.
+ * Told to "stay", it also brings the shelf back after the PS button: once the home screen has been
+ * in front for five seconds, when it is the shelf that was left, still runs, and is the only app
+ * that is open. For that it does nothing but ask for the focus of the running shelf, which can
+ * neither start nor close anything. Whoever leaves the shelf again within fifteen seconds stays
+ * on the home screen. With a paused game it does nothing.
  *
- * On 127.0.0.1 it answers one line at a time: "HOME1 ask" with "on", "HOME1 off" with "off" and
- * "HOME1 leave" with "bye". The last two end it. "off" is kept: started again, it ends at once.
- * If that could not be kept, the answer to it is "bye" too.
- * The shelf can start it too. Then "HOME1 on <shelf title id>" follows the program on the same
- * connection, which is answered with "on" and undoes an "off".
+ * For all that it asks the console what is open, what is in front and whether it stays on, and
+ * reads /mnt/sandbox. Before the first time it waits up to a minute for ShadowMountPlus to answer.
+ * When it gives up, it says so on the screen. It keeps a small file of its own once it was told
+ * what to do, FOLDER/home.txt, and another one while it is told to stay: FOLDER/home.log, with
+ * what it saw. It closes nothing and changes nothing else.
+ *
+ * On 127.0.0.1 it answers one line at a time. "HOME1 ask" is answered with what it does, "on" or
+ * "stay". Either word instead of "ask" makes it do that, or is answered with "no" when that could
+ * not be kept. "HOME1 off" with "off" and "HOME1 leave" with "bye" end it. "off" is kept: started
+ * again, it ends at once. If that could not be kept, the answer to it is "bye" too.
+ * The shelf can start it too. Then "HOME1 on <shelf title id>", or "stay", follows the program on
+ * the same connection, which is answered with that word and undoes an "off".
  *
  * Built by build.sh. SPDX-License-Identifier: GPL-3.0-or-later */
 
@@ -30,6 +38,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +62,7 @@ int sceUserServiceGetForegroundUser(uint32_t *);
 int sceLncUtilInitialize(void);
 int sceLncUtilGetAppId(const char *title_id);
 int sceLncUtilGetAppIdOfRunningBigApp(void);
-int sceLncUtilSetAppFocus(int app_id, int flag);
+int sceLncUtilSetAppFocus(int app_id, int flag, int context);
 int sceLncUtilLaunchApp(const char *title_id, const char *argv[], launch_param *);
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 int sceLncUtilGetAppTitleId(uint32_t app_id, char *title_id);
@@ -66,6 +75,7 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 #define PORT 9167
 #define MOUNTS_PORT 10101
 #define FOLDER "/data/ps5-theme"
+#define MOST_LINES 500 /* in home.log, which begins anew with each start */
 #endif
 
 /* All in seconds. */
@@ -77,6 +87,10 @@ enum {
   TOO_SHORT = 10,    /* open for less, the shelf may have crashed */
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
   GIVES_UP = 60,     /* on a console that does not answer */
+  LEFT = 5,          /* on the home screen before the shelf is brought back. An app that is closed
+                        there still runs for two of them */
+  AGAIN = 15,        /* left again within that, it stays behind */
+  COMES = 3,         /* back to the front, after that was asked for */
 };
 /* How often to try. After the start the shelf itself may not be mounted yet. While nobody is
  * logged in, one is refused after each CALM: that goes on for five minutes. */
@@ -84,6 +98,11 @@ enum { TRIES_AT_START = 10, TRIES = 3, TRIES_ALONE = 300 / CALM };
 #define NOBODY_IS_LOGGED_IN ((int)0x8094000a)
 
 static char shelf[16] = "PPSA91671";
+
+/* What it was told to do. "stay": also bring the shelf back after the PS button. */
+static int stays;
+static const char *doing(void) { return stays ? "stay" : "on"; }
+static int is_mode(const char *word) { return !strcmp(word, "on") || !strcmp(word, "stay"); }
 
 /* These are as in launch.c, which is left as it is. */
 
@@ -110,7 +129,7 @@ static int is_running(const char *title_id) { return sceLncUtilGetAppId(title_id
 
 /* Started from the home screen, an app stays behind it until it is brought forward. */
 static int in_front(int app) {
-  if (app > 0) sceLncUtilSetAppFocus(app, 0);
+  if (app > 0) sceLncUtilSetAppFocus(app, 0, 0);
   return app >= 0;
 }
 
@@ -164,6 +183,7 @@ static int was_switched_off(void) {
   close(fd);
   if (sscanf(text, "%7s %15s", mode, title) != 2 || !is_title_id(title)) return 0;
   strcpy(shelf, title);
+  stays = strcmp(mode, "stay") == 0;
   return strcmp(mode, "off") == 0;
 }
 
@@ -213,11 +233,16 @@ static int take_over(void) {
 static int answer(int listener) {
   int s = accept(listener, 0, 0);
   if (s < 0) return -1;
-  char line[32];
+  char line[32], say[8] = "";
   read_line(s, line, sizeof line, 500);
-  int off = strcmp(line, "HOME1 off") == 0, leave = strcmp(line, "HOME1 leave") == 0;
-  const char *say = strcmp(line, "HOME1 ask") == 0 ? "on\n" : "";
-  if (off || leave) say = off && keep("off") ? "off\n" : "bye\n";
+  const char *word = strncmp(line, "HOME1 ", 6) == 0 ? line + 6 : "";
+  int off = strcmp(word, "off") == 0, leave = strcmp(word, "leave") == 0, told = is_mode(word);
+  if (told && keep(word)) stays = strcmp(word, "stay") == 0;
+  else if (told) word = "no";
+  if (off || leave) word = off && keep("off") ? "off" : "bye";
+  else if (strcmp(word, "ask") == 0) word = doing();
+  else if (!told) word = 0;
+  if (word) snprintf(say, sizeof say, "%s\n", word);
   int said = write(s, say, strlen(say)) >= 0;
   close(s);
   return said && (off || leave);
@@ -266,6 +291,49 @@ static power power_now(void) {
   return now;
 }
 
+/* Who has the screen, by the app ID that the console itself goes by. 0 when it does not say. The
+ * Control Centre, which a short press of the PS button opens, leaves that as it is. */
+static uint32_t on_screen(void) {
+  static intptr_t focus;
+  static int has_focus;
+  uint64_t bits = 0;
+  return flag("SceShellCoreUtilAppFocus", &focus, &has_focus, &bits) ? (uint32_t)bits : 0;
+}
+
+/* All that the console shows of its own, like the home screen and its settings. The rest of the
+ * number is another one after each sleep. */
+static int is_home(uint32_t app) { return (app & 0x1fff) == 7; }
+
+/* A second sign of that, up to a second later. It goes as soon as an app is started. */
+static int shell_works(void) {
+  static intptr_t status;
+  static int has_status;
+  uint64_t bits = 0;
+  return flag("SceLncUtilSystemStatus", &status, &has_status, &bits) && bits & 2;
+}
+
+/* What it saw and did, for whoever wants to know why the shelf came back, or did not. */
+static void note(const char *format, ...) {
+  static int lines;
+  if (lines >= MOST_LINES) return;
+  char text[256];
+  time_t now = time(0);
+  struct tm day;
+  size_t n = gmtime_r(&now, &day) ? strftime(text, sizeof text, "%H:%M:%S ", &day) : 0;
+  va_list args;
+  va_start(args, format);
+  int more = vsnprintf(text + n, sizeof text - n - 1, format, args);
+  va_end(args);
+  if (more < 0) return;
+  n += (size_t)more < sizeof text - n - 1 ? (size_t)more : sizeof text - n - 2;
+  text[n++] = '\n';
+  mkdir(FOLDER, 0755);
+  int fd = open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC), 0644);
+  if (fd < 0) return;
+  if (write(fd, text, n) != (ssize_t)n) lines = MOST_LINES;
+  close(fd);
+}
+
 typedef enum { NOTHING, SHELF, OTHER, UNCLEAR } what;
 
 static what open_now(char title[64]) {
@@ -305,28 +373,114 @@ typedef enum { UNKNOWN_APPS = -1, NO_APP, AN_APP } apps_open;
  * which the console may not name any more once something else was opened over it. So this has no
  * time limit: whatever has a folder in use may be a game with something to lose. Of the console's
  * own only the disc player counts. Some of those always run: when none is seen, neither would a
- * game be. `seen` changes whenever a folder comes or goes: an app that starts has its folder first. */
-static apps_open others_open(uint32_t *seen) {
+ * game be. An app that starts has its folder first, still empty: `all` changes whenever a folder
+ * comes or goes, and `games` when that is not one of the console's own. */
+typedef struct {
+  uint32_t all, games;
+} folders;
+
+static apps_open others_open(folders *seen) {
   DIR *dir = opendir("/mnt/sandbox");
   if (!dir) return UNKNOWN_APPS;
   int others = 0, own = 0;
+  *seen = (folders){0};
   errno = 0;
   for (struct dirent *e; (e = readdir(dir)); errno = 0) {
     uint32_t hash = 2166136261u;
     for (const char *c = e->d_name; *c; c++) hash = (hash ^ (unsigned char)*c) * 16777619u;
-    *seen += hash;
+    seen->all += hash;
     char title[10] = "";
     if (strlen(e->d_name) > 9 && e->d_name[9] == '_') memcpy(title, e->d_name, 9);
     if (!is_title_id(title) || strcmp(title, shelf) == 0) continue;
     if (strncmp(title, "NPXS", 4) == 0 && strcmp(title, "NPXS40140") != 0) {
       own = own || in_use(e->d_name);
     } else {
+      seen->games += hash;
       others = others || is_running(title) || in_use(e->d_name);
     }
   }
   int whole = errno == 0;
   closedir(dir);
   return others ? AN_APP : own && whole ? NO_APP : UNKNOWN_APPS;
+}
+
+/* The return after the PS button. */
+static struct {
+  int left;      /* the app ID of the shelf that had the screen last. 0: whatever has it now is where
+                    the player wants to be */
+  uint32_t user; /* who used it */
+  int away;      /* how long the home screen is there instead */
+  uint32_t games;
+  int front;     /* how long the shelf has the screen since it was brought back */
+  int asked;     /* since when it was asked to come back */
+  int failed;    /* how often in a row it did not */
+} back = {.front = AGAIN};
+
+static void stay_there(void) { back.left = back.away = back.asked = 0; }
+
+/* Why the player stays on the home screen, or 0. All that is not certain is a reason. */
+static const char *why_not(int app, uint32_t screen) {
+  uint32_t user = 0;
+  folders seen;
+  if (!is_home(screen)) return "something else is in front";
+  if (app != back.left) return "it was closed";
+  if (back.front < AGAIN) return "it was left again";
+  if (back.failed >= 2) return "that does not work here";
+  if (sceUserServiceGetForegroundUser(&user) != 0 || user != back.user) return "someone else plays";
+  if (back.away > 1 && !shell_works()) return "an app starts";
+  if (others_open(&seen) != NO_APP) return "another app is open";
+  if (back.away == 0) back.games = seen.games;
+  if (seen.games != back.games) return "an app came or went";
+  int big = sceLncUtilGetAppIdOfRunningBigApp();
+  return big > 0 && big != app ? "another app was named" : 0;
+}
+
+/* Once a second while the shelf is open: brings it back when the PS button was pressed in it. */
+static void after_the_ps_button(void) {
+  int app = sceLncUtilGetAppId(shelf);
+  uint32_t screen = on_screen();
+  if (app > 0 && screen == (uint32_t)app) {
+    /* Opened by the player, it may be left at once. */
+    if (back.left != app) back.front = back.asked ? 0 : AGAIN;
+    if (back.asked) note("it is back");
+    if (back.asked) back.failed = 0;
+    if (back.front < AGAIN) back.front++;
+    stay_there();
+    if (sceUserServiceGetForegroundUser(&back.user) == 0) back.left = app;
+    return;
+  }
+  if (back.asked && ++back.asked > COMES) {
+    back.asked = 0;
+    note("it did not come back");
+    if (++back.failed == 2) notify("The shelf does not come back after the PS button here.");
+  }
+  if (!back.left) return;
+  const char *why = why_not(app, screen);
+  if (!why && ++back.away < LEFT) return;
+  /* To ask all of that took time. */
+  if (!why && power_now() != WORKING) why = "the console goes to sleep";
+  if (!why && (on_screen() != screen || sceLncUtilGetAppId(shelf) != app)) why = "that has changed";
+  stay_there();
+  note("%s%s", why ? "not brought back: " : "brought back", why ? why : "");
+  if (why) return;
+  sceLncUtilSetAppFocus(app, 0, 0);
+  back.asked = 1;
+}
+
+/* Writes down what the console says, whenever that is something new. */
+static void watch(const char *game) {
+  static char last[160];
+  char now[160], title[64] = "";
+  int big = sceLncUtilGetAppIdOfRunningBigApp();
+  if (big > 0 && sceLncUtilGetAppTitleId((uint32_t)big, title) != 0) title[0] = 0;
+  title[63] = 0;
+  folders seen;
+  apps_open others = others_open(&seen);
+  snprintf(now, sizeof now, "screen %x shell %d big %x %s shelf %x game %s %x others %d", on_screen(),
+           shell_works(), (unsigned)big, title, (unsigned)sceLncUtilGetAppId(shelf), game,
+           game[0] ? (unsigned)sceLncUtilGetAppId(game) : 0, others);
+  if (strcmp(now, last) != 0) note("%s", now);
+  strcpy(last, now);
 }
 
 /* 0, or why not. 1: not now, as nobody is logged in yet or the console goes to sleep. */
@@ -355,23 +509,27 @@ static int open_shelf(void) {
 
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
-  char line[32] = "", title[16];
+  char line[32] = "", word[8], title[16];
   struct stat in;
   /* Only a loader's connection has something to say. What else is there may never let go. */
   if (fstat(STDIN_FILENO, &in) == 0 && S_ISSOCK(in.st_mode)) {
     read_line(STDIN_FILENO, line, sizeof line, 2000);
   }
-  int asked = sscanf(line, "HOME1 on %15s", title) == 1 && is_title_id(title);
+  int asked = sscanf(line, "HOME1 %7s %15s", word, title) == 2 && is_mode(word) && is_title_id(title);
   if (asked) {
     strcpy(shelf, title);
-    keep("on");
+    stays = strcmp(word, "stay") == 0;
+    keep(word);
   } else if (was_switched_off()) {
     return 0;
   }
   int listener = take_over();
   if (listener < 0) return 1;
   /* What the system wrote there before may not have ended its line. */
-  if (asked && write(STDOUT_FILENO, "\non\n", 4) != 4) return 1;
+  if (asked) {
+    int n = snprintf(line, sizeof line, "\n%s\n", word);
+    if (write(STDOUT_FILENO, line, (size_t)n) != n) return 1;
+  }
   /* Whoever has sent this program may wait for the end of the connection. */
   int null = open("/dev/null", O_RDWR);
   for (int fd = 0; null >= 0 && fd < 3; fd++) dup2(null, fd);
@@ -397,7 +555,10 @@ int main(void) {
     for (int i = 0; i < 10 && !(called = heard(listener, SECOND / 10)); i++) power_now();
     tick = clock_ms();
     /* The console stopped this program meanwhile, so it has slept. */
-    if (tick - last > 10 * SECOND) awake = calm = ours = 0;
+    if (tick - last > 10 * SECOND) {
+      awake = calm = ours = 0;
+      stay_there();
+    }
     if (called) {
       int end = answer(listener);
       if (end > 0) return 0;
@@ -415,6 +576,7 @@ int main(void) {
     if (now != WORKING) {
       /* A shelf that was open until then has not crashed. */
       calm = ours = 0;
+      stay_there();
       if (up > 0) crashes = 0;
       continue;
     }
@@ -436,6 +598,9 @@ int main(void) {
 
     char front[64];
     what is = open_now(front);
+    if (stays) watch(left);
+    if (stays && is == SHELF) after_the_ps_button();
+    else stay_there();
     if (is == SHELF) {
       first = due = gone = 0;
       if (up < TOO_SHORT && ++up == TOO_SHORT) ours = crashes = 0;
@@ -477,15 +642,15 @@ int main(void) {
       continue;
     }
     /* Neither may anything else that was open before, or that was never seen in front. */
-    uint32_t seen = 0;
+    folders seen;
     apps_open others = others_open(&seen);
     if (others == UNKNOWN_APPS && ++blind == GIVES_UP) {
       notify("The shelf does not open by itself: this console does not say what is open.");
       return 1;
     }
     if (others != UNKNOWN_APPS) blind = 0;
-    if (others != NO_APP || seen != apps) {
-      apps = seen;
+    if (others != NO_APP || seen.all != apps) {
+      apps = seen.all;
       calm = 0;
       continue;
     }

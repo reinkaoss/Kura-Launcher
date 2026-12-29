@@ -8,8 +8,8 @@ const toast = vi.fn()
 const update = vi.fn<(patch: Partial<Settings>) => Promise<boolean>>()
 let settings: Settings
 const home = {
-  state: vi.fn(async () => ({ on: false })),
-  set: vi.fn(async ({ on }: { on: boolean }) => ({ on })),
+  state: vi.fn(async () => ({ mode: 'off' })),
+  set: vi.fn(async ({ mode }: { mode: string }) => ({ mode })),
 }
 let online = false
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -92,13 +92,20 @@ describe('Settings', () => {
     }
 
     it('is switched by what runs on the console, not by what is saved', async () => {
-      const { press } = await open_()
+      const { press, row } = await open_()
+      expect(row('home').text).toMatch(/Off$/)
       await press()
-      expect(home.set.mock.calls).toEqual([[{ on: true, ownTitleId: 'X' }]])
+      expect(home.set.mock.calls).toEqual([[{ mode: 'on', ownTitleId: 'X' }]])
       expect(toast.mock.lastCall?.[0].description).toContain('home.elf')
+      expect(row('home').text).toMatch(/After a game$/)
       await press()
-      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
+      expect(toast.mock.lastCall?.[0].description).toContain('To stay on the console’s home screen')
+      expect(row('home').text).toMatch(/After a game or the PS button$/)
+      await press()
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
       expect(toast).toHaveBeenLastCalledWith('This app no longer opens by itself.')
+      expect(row('home').text).toMatch(/Off$/)
       expect(update).not.toHaveBeenCalled()
     })
 
@@ -110,23 +117,34 @@ describe('Settings', () => {
       expect(toast.mock.lastCall?.[0].description).toContain('port 9021')
       expect(log).toHaveBeenCalled()
       await press()
-      expect(home.set.mock.lastCall).toEqual([{ on: true, ownTitleId: 'X' }])
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'on', ownTitleId: 'X' }])
     })
 
     it('looks again after something went wrong', async () => {
       const { press } = await open_()
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
-      home.state.mockResolvedValueOnce({ on: true })
+      home.state.mockResolvedValueOnce({ mode: 'stay' })
       await press()
       expect(toast.mock.lastCall?.[0].description).toContain('restart the console')
       // It had started after all.
       await press()
-      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
+    })
+
+    it('stays as it is when a change was not saved', async () => {
+      home.state.mockResolvedValue({ mode: 'on' })
+      const { press, row } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'ESAVE' }))
+      await press()
+      expect(toast.mock.lastCall?.[0].description).toContain('nothing has changed')
+      expect(row('home').text).toMatch(/After a game$/)
+      home.state.mockResolvedValue({ mode: 'off' })
     })
 
     it('does not promise that it stays off when that was not saved', async () => {
-      home.state.mockResolvedValueOnce({ on: true })
+      home.state.mockResolvedValueOnce({ mode: 'stay' })
       const { press } = await open_()
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'EKEEP' }))
@@ -138,12 +156,12 @@ describe('Settings', () => {
       home.state.mockRejectedValueOnce(new Error('silent'))
       const { press } = await open_()
       await press()
-      expect(home.set.mock.lastCall).toEqual([{ on: false, ownTitleId: 'X' }])
+      expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
     })
 
     it('sends one thing at a time', async () => {
       const { press } = await open_()
-      let done = (_: { on: boolean }) => {}
+      let done = (_: { mode: string }) => {}
       home.set.mockReturnValueOnce(
         new Promise((resolve) => {
           done = resolve
@@ -152,7 +170,7 @@ describe('Settings', () => {
       await press()
       await press()
       expect(home.set).toHaveBeenCalledTimes(1)
-      await act(async () => done({ on: true }))
+      await act(async () => done({ mode: 'on' }))
     })
 
     it('is not asked for in the preview', async () => {

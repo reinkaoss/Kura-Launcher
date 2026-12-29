@@ -10,7 +10,7 @@ import { opensAt } from '@/components/shelf/settings-row'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { LISTED } from '@/lib/collection'
-import { useHome } from '@/lib/home'
+import { MODES, useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
@@ -135,6 +135,11 @@ function SettingsPage() {
     void update({ effects, music })
   }
 
+  const showText =
+    (text?: string) =>
+    ({ focused }: { focused: boolean }) => (
+      <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>{text}</Text>
+    )
   const showSwitch =
     (on: boolean, doing?: string) =>
     ({ focused }: { focused: boolean }) => (
@@ -191,11 +196,7 @@ function SettingsPage() {
               online ? '.' : ', once “Look for artwork online” is on.'
             }`,
             onPress: askKey,
-            trailing: ({ focused }: { focused: boolean }) => (
-              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
-                {settings.steamGridDbKey ? 'Saved' : 'Not set'}
-              </Text>
-            ),
+            trailing: showText(settings.steamGridDbKey ? 'Saved' : 'Not set'),
           },
           {
             key: 'sounds',
@@ -203,11 +204,7 @@ function SettingsPage() {
             description:
               'Your own console’s sounds, and the music of the selected game. Needs websrv.',
             onPress: nextSounds,
-            trailing: ({ focused }: { focused: boolean }) => (
-              <Text className={focused ? 'text-ps-on-selection' : 'text-ps-text'}>
-                {SOUNDS[heard]?.name}
-              </Text>
-            ),
+            trailing: showText(SOUNDS[heard]?.name),
           },
           ...TOGGLES.filter((row) => COLLECTS || row.key !== 'showCollection').map((row) =>
             // Only the 3D shelf sets the light.
@@ -218,10 +215,10 @@ function SettingsPage() {
             title: 'Open by itself, like a home screen',
             description: preview
               ? 'On the console only: opens this app after the jailbreak, and when you close a game.'
-              : 'After the jailbreak, and when you close a game. A small program keeps running for that.',
+              : 'After the jailbreak and a game, or after the PS button too. A small program does that.',
             disabled: preview || !home.known,
-            onPress: () => void home.flip(),
-            trailing: showSwitch(home.on, home.busy ? 'One moment…' : undefined),
+            onPress: () => void home.next(),
+            trailing: showText(home.busy ? 'One moment…' : MODES[home.mode].name),
           },
         ].map((item) => ({
           ...item,

@@ -94,10 +94,13 @@ declare module '@prosperokit/native' {
     }
     /** The program that opens this app by itself, `native/shelf/launcher/home.c`. */
     home: {
-      /** Whether it is running. */
-      state(): Promise<{ on: boolean }>
-      /** Sends it to the console's payload loader, or ends it. Both are kept for the next restart. */
-      set(args: { on: boolean; ownTitleId: string }): Promise<{ on: boolean }>
+      /** `off`: it is not running. `on`: it opens this app. `stay`: and brings it back after the PS button. */
+      state(): Promise<{ mode: 'off' | 'on' | 'stay' }>
+      /** Sends it to the console's payload loader, tells it, or ends it. Kept for the next restart. */
+      set(args: {
+        mode: 'off' | 'on' | 'stay'
+        ownTitleId: string
+      }): Promise<{ mode: 'off' | 'on' | 'stay' }>
     }
     launcher: {
       /** Asks the console to start a title. `exit`: it starts once this app has closed. */

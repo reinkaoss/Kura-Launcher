@@ -112,6 +112,31 @@ class Console(run.Console):
         self.opens()
         time.sleep(1.5)
 
+    def show(self, app: int | None = None):
+        """An app has the screen, or the one that was opened last."""
+        self.set("shell", 1)
+        self.set("screen", app or self.apps)
+
+    def ps(self):
+        """The PS button. The number of the home screen is another one after each sleep."""
+        self.set("screen", 0x2007)
+        self.set("shell", 2)
+
+    def told_to_stay(self):
+        """By the shelf, which is in front."""
+        self.open(SHELF)
+        self.show()
+        assert self.begin(f"HOME1 stay {SHELF}\n") == "\nstay\n"
+        time.sleep(0.5)
+
+    def comes_back(self, app: int | None = None):
+        """The running shelf is brought forward once, after a while, and nothing is started."""
+        before, began = len(self.log()), time.monotonic()
+        while len(self.log()) == before and time.monotonic() < began + 6:
+            time.sleep(0.01)
+        assert self.log()[before:] == [f"focus {app or self.apps}"], self.log()
+        assert time.monotonic() - began > 0.35, "too soon: an app that is closed runs for two more"
+
     def __del__(self):
         if self.process:
             self.process.kill()
@@ -678,6 +703,266 @@ def a_game_that_is_started_at_once_is_no_crash(c: Console):
     c.opens()
 
 
+def told_to_stay_it_comes_back_after_the_ps_button(c: Console):
+    c.told_to_stay()
+    for _ in range(2):
+        c.ps()
+        c.comes_back()
+        # For longer than it takes to be left again on purpose.
+        c.stays(2.5)
+
+
+def only_when_it_was_told_to(c: Console):
+    c.open(SHELF)
+    c.show()
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
+    time.sleep(0.5)
+    c.ps()
+    c.stays(3)
+    assert not (c.root / "own" / "home.log").exists()
+
+
+def left_again_at_once_it_stays_behind(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+    # Opened again by the player, it comes back again, also when it is left at once.
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def a_shelf_that_is_closed_does_not_come_back(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.close(SHELF)
+    c.stays(3)
+
+
+def nor_does_one_that_was_opened_anew_meanwhile(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.open(SHELF)
+    c.stays(3)
+
+
+def it_does_not_come_back_over_a_paused_game(c: Console):
+    c.told_to_stay()
+    # The console names neither, as after something else was opened over the game.
+    c.fill(GAME)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+    # Its folder may stay, and is empty then.
+    c.empty(GAME)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_over_one_that_only_its_name_tells_of(c: Console):
+    c.told_to_stay()
+    c.folder().mkdir()
+    c.set(f"behind-{GAME}", 55)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_over_a_paused_film(c: Console):
+    c.told_to_stay()
+    c.fill(DISC)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_it_cannot_see_what_is_open(c: Console):
+    c.told_to_stay()
+    (c.root / "sandbox").rename(c.root / "elsewhere")
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_the_console_does_not_say_what_is_in_front(c: Console):
+    c.told_to_stay()
+    (c.root / "screen").unlink()
+    c.stays(3)
+    # That was no sign of the player coming back either.
+    c.ps()
+    c.stays(3)
+
+
+def nor_while_something_else_is_in_front(c: Console):
+    c.told_to_stay()
+    c.show(4321)
+    c.stays(2)
+    # To leave that is not to leave the shelf.
+    c.ps()
+    c.stays(3)
+
+
+def nor_over_an_app_that_the_console_itself_works_with(c: Console):
+    c.told_to_stay()
+    c.set("screen", 4321)
+    c.set("shell", 2)
+    c.stays(3)
+
+
+def nor_when_another_app_is_named_that_has_no_folder(c: Console):
+    c.told_to_stay()
+    c.set(f"run-{OTHER}", 5000)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_something_came_to_the_front_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    c.set("screen5", 4321)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "screen").read_text() == "4321"
+
+
+def nor_when_a_sleep_began_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    c.set("closing5", 0x200)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "closing").exists()
+
+
+def nor_when_a_game_was_chosen_on_the_home_screen(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.25)
+    # The first that is seen of it: the console works for an app again, and its folder is there.
+    c.set("shell", 1)
+    c.stays(3)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.25)
+    c.folder(OTHER).mkdir()
+    c.stays(3)
+
+
+def nor_into_a_sleep(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.25)
+    c.set("closing", 0x200)
+    c.stays(1)
+    c.set("power", 300)
+    c.stays(1)
+    (c.root / "closing").unlink()
+    c.set("power", 1000)
+    # The console shows its home screen after that, and the shelf is where it was.
+    c.stays(4)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_for_someone_else(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.set("user", 2)
+    c.stays(3)
+
+
+def it_says_so_when_it_does_not_come_back(c: Console):
+    c.told_to_stay()
+    c.set("stuck", "")
+    said = 0
+    for _ in range(3):
+        before = len(c.log())
+        c.ps()
+        time.sleep(2)
+        said += len(c.log()) - before
+        c.show()
+        time.sleep(0.4)
+    # Twice, and never again.
+    focus = f"focus {c.apps}"
+    assert c.log()[:2] == [focus] * 2 and len(c.log()) == 3, c.log()
+    assert "does not come back" in c.log()[2] and said == 3
+
+
+def it_opens_after_a_game_and_comes_back_too(c: Console):
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    c.stays()
+    c.quit()
+    c.ps()
+    c.opens()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back(900)
+
+
+def it_can_be_told_later_and_that_is_kept(c: Console):
+    c.open(SHELF)
+    c.show()
+    c.begin()
+    time.sleep(0.5)
+    assert c.ask("ask") == "on\n"
+    assert c.ask("stay") == "stay\n" and c.ask("ask") == "stay\n"
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+    c.process.kill()
+    c.process.wait()
+    # The autoloader sends it again after the next jailbreak.
+    c.begin()
+    assert c.ask("ask") == "stay\n"
+    assert c.ask("on") == "on\n" and c.ask("ask") == "on\n"
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+
+
+def it_says_when_that_cannot_be_kept(c: Console):
+    c.open(SHELF)
+    c.show()
+    (c.root / "own").write_text("in the way")
+    c.begin()
+    assert c.ask("stay") == "no\n" and c.ask("ask") == "on\n"
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+
+
+def it_writes_down_what_it_saw_but_not_for_ever(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    time.sleep(0.4)
+    own = c.root / "own"
+    lines = (own / "home.log").read_text().splitlines()
+    assert any(line.endswith("brought back") for line in lines), lines
+    assert any(line.endswith("it is back") for line in lines), lines
+    assert sorted(p.name for p in own.iterdir()) == ["home.log", "home.txt"]
+    # Each app that comes to the front is something new.
+    for app in range(5000, 5080):
+        c.show(app)
+        time.sleep(0.11)
+    lines = (own / "home.log").read_text().splitlines()
+    assert len(lines) == 40, len(lines)
+
+
 def the_shelf_switches_it_on(c: Console):
     c.open(SHELF)
     # On a line of its own, whatever the system has written before.
@@ -763,7 +1048,7 @@ def other_questions_change_nothing(c: Console):
 
 
 def main() -> int:
-    flags = ["-include", "stdlib.h", "-DSECOND=100", '-DFOLDER="own"']
+    flags = ["-include", "stdlib.h", "-DSECOND=100", "-DMOST_LINES=40", '-DFOLDER="own"']
     flags += ["-DPORT=({ int console_port(void); console_port(); })"]
     flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))']
     return run.check("home.c", flags, globals(), Console)
