@@ -34,8 +34,8 @@ it('remembers the TV controls and safely reads old preferences', () => {
   expect(layoutSchema.parse({ density: 'bad' })).toMatchObject({
     density: 'Standard',
     spacing: 'Standard',
-    backdrop: 'Moving light',
+    backdrop: 'Game picture',
   })
-  const custom = { density: 'Small', spacing: 'Wide', backdrop: 'Game picture' }
+  const custom = { density: 'Small', spacing: 'Wide', backdrop: 'Moving light' }
   expect(layoutSchema.parse(custom)).toMatchObject(custom)
 })

@@ -138,7 +138,7 @@ const view = z.enum([...layouts, 'Shelf']).transform((v) => (v === 'Shelf' ? 'Sh
 
 export const layoutSchema = z.object({
   density: z.enum(densities).catch('Standard'),
-  backdrop: z.enum(backdrops).catch('Moving light'),
+  backdrop: z.enum(backdrops).catch('Game picture'),
   spacing: z.enum(spacings).catch('Standard'),
   appearance: appearance.catch(classic),
   collections: listOf(
