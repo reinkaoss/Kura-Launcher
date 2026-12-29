@@ -21,9 +21,9 @@ _Kura_ (蔵) is Japanese for the storehouse in which a family kept what it value
 > games, your saves or your account. See the [disclaimer](#disclaimer).
 
 > [!NOTE]
-> This is an early version. On one real PS5 (firmware 13.60) covers, backgrounds, music and starting a game work.
-> The **new 3D views** (Showcase, Bookshelf and Disc, with the moving light), **rest mode**, _Show files_ and _Open by itself_
-> have not been tested on a console yet. Please read
+> This is an early version. On one real PS5 (firmware 13.60) the 3D views, covers, backgrounds, music, starting a game,
+> _Show files_ and coming back after a game work. The **new look** in these pictures, **rest mode** and opening by itself
+> **right after the jailbreak** have not been tested on a console yet. Please read
 > [the first time on your console](#the-first-time-on-your-console) before you start.
 
 <sub>The games in these pictures are made up. Yours show their own covers, backgrounds and logos.</sub>
@@ -61,10 +61,10 @@ download games are not mine, and I do not support them.
 
 |                                                                                                                 |                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ![The page of a game, with its story, play time and trophies](docs/screenshots/details.jpg)<br>**Game details** | ![Choosing Nintendo 64 for a game that was detected as PS4: the case is now an N64 box](docs/screenshots/console.jpg)<br>**Pick the right console** |
+| ![The page of a game, with its story, play time and a table of its trophies](docs/screenshots/details.jpg)<br>**Game details** | ![Choosing Nintendo 64 for a game that was detected as PS4: the case is now an N64 box](docs/screenshots/console.jpg)<br>**Pick the right console** |
 | ![Covers in rows of seven](docs/screenshots/gallery.jpg)<br>**Gallery view**                                    | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                   |
 | ![The list of views, with the one in focus shown beside it](docs/screenshots/view.jpg)<br>**Choose a view**     | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                                          |
-| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                             | ![Only the artwork and the clock](docs/screenshots/cinema.jpg)<br>**Cinema**                                                                        |
+| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                             | ![The picture of a game on the whole screen, and how long it was played](docs/screenshots/cinema.jpg)<br>**Cinema**                                                                        |
 
 ## What you need
 
@@ -123,7 +123,7 @@ Try one new thing at a time:
 4. Open the app again and switch on _3D cases_ in Settings.
 5. Then _Sounds_, first _Effects only_.
 6. Switch on _Look for artwork online_ if you want covers to be found.
-7. Only then [_Open by itself_](#open-it-by-itself-like-a-home-screen): first the switch alone with one game, then a rest,
+7. Only then [_Use as home screen_](#use-it-as-your-home-screen): first the switch alone with one game, then a rest,
    and the autoload list last.
 
 ## Controls
@@ -274,7 +274,7 @@ Optional: `game-details.json` in the app's own folder can give a game a `genre`,
 
 No homebrew is free of risk, but this app is built to stay out of the way:
 - **It is an ordinary app.** It does not replace the home screen, or patch or install anything in the system. It does not
-  open by itself unless you [set that up](#open-it-by-itself-like-a-home-screen). Close it and your console is as it was.
+  open by itself unless you [set that up](#use-it-as-your-home-screen). Close it and your console is as it was.
 - **It writes to its own folder only.** It reads your list of games from ShadowMountPlus, and from Kraken Mount if you
   use that too, and play times, trophies, sounds, backgrounds, your user name and picture through websrv. _Show files_
   asks them for the names, sizes and dates of a game's files. It changes nothing there.
@@ -285,7 +285,7 @@ has closed, starts the game, brings it to the front and ends. It writes no files
 every payload it is started with the loader's kernel access, so it carries the same small risk as any other. Switch off
 _Start games from this app_ in Settings and it is never sent.
 
-The other one is only there if you switch on _Open by itself_. It keeps running, also while you play. About once a second it
+The other one is only there if you switch on _Use as home screen_. It keeps running, also while you play. About once a second it
 asks the console what is open, what is in front and whether it is going to sleep, and it opens this app when a game has
 ended, or brings it back to the front. It never closes anything. In its own folder `/data/ps5-theme` it writes `home.txt`,
 which holds your choice, and `home.log` while it [comes back after the PS button](#back-after-the-ps-button). Nothing else.
@@ -300,10 +300,10 @@ which holds your choice, and `home.log` while it [comes back after the PS button
 ## Turn it off or remove it
 
 **Turn it off:** close it with the last button of the row at the bottom, or with the PS button like any other app.
-Nothing keeps running, unless you switched on _Open by itself_: switch that off first.
+Nothing keeps running, unless you switched on _Use as home screen_: switch that off first.
 
 **Remove it:**
-1. If you used _Open by itself_: switch it off, take `home.elf` out of your autoload list, and delete `/data/ps5-theme`.
+1. If you used _Use as home screen_: switch it off, take `home.elf` out of your autoload list, and delete `/data/ps5-theme`.
 2. Close the app.
 3. Run `pnpm exec prosperokit undeploy 192.168.1.50`.
 4. Delete its tile on the console.

@@ -209,9 +209,10 @@ const BELOW: [Zone; TEXTS] = [
     Zone { x: [-EDGE, 0.0, 1.0, EDGE], y: [0.53, 0.715, 1.0, EDGE], limit: 0.09, dimmest: 0.32 },
 ];
 const BESIDE: [Zone; TEXTS] = [
-    BAR,
-    // The same at the right of the case. Around it the picture stays as it is.
-    Zone { x: [0.24, 0.40, 0.78, 0.98], y: [0.10, 0.24, 0.67, 0.84], limit: 0.13, dimmest: 0.36 },
+    Zone { y: [-EDGE, 0.0, 0.095, 0.34], limit: 0.13, dimmest: 0.36, ..BAR },
+    // The same at the right of the case. From top to bottom, and clear at the right: a patch
+    // behind the text alone would be seen as one on a bright picture.
+    Zone { x: [-EDGE, 0.0, 0.74, 1.02], y: [-EDGE, 0.0, 1.0, EDGE], limit: 0.13, dimmest: 0.36 },
 ];
 
 /// 1 between the middle numbers, 0 past the outer ones.
@@ -279,9 +280,13 @@ fn shaded(
 ) -> Backdrop {
     let lut = to_linear();
     let zones = text.zones();
-    // The bar at the top is the first of them.
-    let left: [f32; TEXTS] = [1.0, left];
-    let levels: [f32; TEXTS] = std::array::from_fn(|i| zones[i].level(art) * left[i]);
+    // The bar at the top is the first of them. Beside a case the other one goes on behind it,
+    // and a line would show below the bar if that were any lighter.
+    let left: [f32; TEXTS] = [if text == Text::Beside { left } else { 1.0 }, left];
+    let mut levels: [f32; TEXTS] = std::array::from_fn(|i| zones[i].level(art) * left[i]);
+    if text == Text::Beside {
+        levels = [levels[0].min(levels[1]); TEXTS];
+    }
     let mut px = vec![255; w * h * 4];
     let mut line = vec![[0.0; 3]; w];
     let across: Vec<[f32; TEXTS]> = (0..w)
@@ -386,8 +391,12 @@ mod tests {
             }
         }
         let behind = [(Text::Below, [(40, 220), (175, 230), (330, 265)]), (Text::Beside, [(210, 100), (270, 140), (300, 170)])];
-        let beyond = [(40, 70), (330, 10), (200, 20)];
         for (text, places) in behind {
+            // Beside the case all of it is dimmed, but for what is at the very right.
+            let beyond: &[(usize, usize)] = match text {
+                Text::Below => &[(40, 70), (330, 10), (200, 20)],
+                Text::Beside => &[],
+            };
             let [plain, titled] = [false, true].map(|t| Backdrop::picture(SCREEN.0, SCREEN.1, &art, t, text));
             let row = |b: &Backdrop, (x, y): (usize, usize)| -> Vec<i32> {
                 (x..x + 72).map(|x| i32::from(b.px[(y * b.w + x) * 4])).collect()
@@ -402,7 +411,7 @@ mod tests {
                 assert!(b * 10 < a * 8, "{text:?} at {at:?}: {b} of {a}");
                 assert!(step * 10 >= b * 8, "{text:?} at {at:?}: a step of {step} in {b}");
             }
-            for at in beyond {
+            for &at in beyond {
                 assert_eq!(row(&plain, at), row(&titled, at), "{text:?} at {at:?}");
             }
         }
