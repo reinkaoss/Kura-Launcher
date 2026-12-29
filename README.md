@@ -1,6 +1,6 @@
 # Kura Launcher
 
-<img src="branding/logo.webp" width="320" alt="The logo of Kura Launcher">
+<img src="branding/logo.webp" width="220" alt="The logo of Kura Launcher">
 
 Your games as 3D cases on a jailbroken PS5. It looks like a theme, opens like any other app, and changes nothing about your
 console. _Kura_ (蔵) is Japanese for the storehouse in which a family kept what it valued.
@@ -66,18 +66,18 @@ You do not have to build anything.
 
 Go from top to bottom, one thing at a time. That way you know what caused a problem.
 
-✅ works on my PS5 (firmware 13.60) · ⚠️ not always · ❔ not tried on a console yet: **your result helps most here**
+✅ works on my PS5 (firmware 13.60) · ⚠️ not always · 🧪 not tried on a console yet: **your result helps most here**
 
 |     | Try this                                    | This should happen                                                                    | So far                                      |
 | --- | ------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------- |
 | 1   | Look through your games                     | They are all there, each under the right console                                      | ✅                                          |
-| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again | ❔ The question is new. Covers ✅           |
-| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move        | ✅ Music. ❔ The sounds                     |
+| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again | 🧪 The question is new. Covers ✅           |
+| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move        | ✅ Music. 🧪 The sounds                     |
 | 4   | Press **✕** on a game                       | The app closes, the console's home screen shows for a moment, the game opens          | ✅                                          |
-| 5   | Close that game and open the app again      | It is still on the same game                                                          | ❔                                          |
-| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                    | ✅ Showcase, Bookshelf, Disc. ❔ The others |
-| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen          | ❔                                          |
-| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back | ❔                                          |
+| 5   | Close that game and open the app again      | It is still on the same game                                                          | 🧪                                          |
+| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                    | ✅ Showcase, Bookshelf, Disc. 🧪 The others |
+| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen          | 🧪                                          |
+| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back | 🧪                                          |
 | 9   | **Options → Show files**                    | You see the folder of the game. Nothing in it can be changed                          | ✅                                          |
 
 **Only when all of that works,** try it [as your home screen](#use-it-as-your-home-screen):
@@ -86,7 +86,7 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 | --- | -------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------- |
 | 10  | Switch on _Use as home screen_ in Settings, start a game and close it      | The app is back two or three seconds later      | ✅                                |
 | 11  | Hold the PS button in the app, then wait                                   | The app is back about five seconds later        | ⚠️ Changed since, not tried again |
-| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later | ❔                                |
+| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later | 🧪                                |
 
 **Leave rest mode out for now:** close the app before you use it.
 
