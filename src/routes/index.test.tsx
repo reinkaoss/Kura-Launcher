@@ -95,8 +95,11 @@ const pad = async (button: string) => {
 /** Whether the page has moved the focus there. */
 const wentTo = (id: string) => view.ops.some((op) => op[0] === 8 && op[1] === at(id).id)
 
-async function open(layout: 'Showcase' | 'Bookshelf' | 'Disc' | 'Gallery' | 'Orbit') {
-  preferences = layoutSchema.parse({ views: { all: layout } })
+async function open(
+  layout: 'Showcase' | 'Bookshelf' | 'Disc' | 'Gallery' | 'Orbit',
+  others: object = {},
+) {
+  preferences = layoutSchema.parse({ views: { all: layout }, ...others })
   const { Route } = await import('./index')
   const Page = Route.options.component as FunctionComponent
   const bridge = installMockBridge()
@@ -359,4 +362,30 @@ it('loops through Orbit and uses Down to change tabs', async () => {
   await key('down', 'down')
   expect(cue).toHaveBeenCalledWith('tab')
   expect(view.find('orbit')).toBeNull()
+})
+
+it('takes a held Down in Orbit for one press, whatever view the next tab has', async () => {
+  await open('Orbit', { hidden: ['recent'] })
+  await key('down', 'down')
+  for (const ms of [350, 80, 80]) {
+    await wait(ms)
+    await key('down', 'down')
+  }
+  expect(cue.mock.calls).toEqual([['tab']])
+  expect(view.find('actions'), 'and no page is open').not.toBeNull()
+  await key('down', 'up')
+  await key('down', 'down')
+  expect(cue.mock.calls.length, 'another press counts').toBe(2)
+})
+
+it('keeps the focus on an empty ring, where Down leads to the next tab', async () => {
+  known = answer = []
+  await open('Orbit')
+  await wait(1000)
+  expect(view.find('orbit')).not.toBeNull()
+  const down = view.ops
+    .filter((op) => op[1] === at('shelf').id)
+    .flatMap((op) => op.map((part) => (part as { nextFocusDown?: number } | null)?.nextFocusDown))
+    .filter((id) => id !== undefined)
+  expect(down.at(-1)).toBe(at('shelf').id)
 })

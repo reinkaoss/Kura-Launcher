@@ -514,31 +514,33 @@ function ShelfPage() {
   const lastRow =
     browsing && Math.floor(index / columns) >= Math.floor((onShelf.length - 1) / columns)
   const held = useRef({ button: '', times: 0, last: 0 })
+  /** Where the ring turns. With two games both ways lead to the other one. */
+  const [way, setWay] = useState(1)
   const onKey = (e: NativeEvent<KeyPayload>) => {
     const { button, phase } = e.nativeEvent
     // From here on it is another press, however soon that comes.
     if (phase !== 'down') held.current = { button, times: 0, last: 0 }
-    if (orbit && idle && phase === 'down' && (button === 'up' || button === 'down')) {
-      e.preventDefault()
-      e.stopPropagation()
-      switchShelf(button === 'up' ? -1 : 1)
-      return
-    }
-    if (phase !== 'down' || !idle || !game) return
+    if (phase !== 'down' || !idle) return
     const now = Date.now()
     const again = button === held.current.button && now - held.current.last < REPEAT_MS
     held.current = { button, times: again ? held.current.times + 1 : 0, last: now }
-    if (button === 'down' && !browsing) {
+    const updown = button === 'up' || button === 'down'
+    if (updown && (orbit || (game && button === 'down' && !browsing))) {
       e.preventDefault()
       e.stopPropagation()
-      open('details')
+      // Still held, it is meant for what was there before: another tab, or the menu.
+      if (again) return
+      if (orbit) switchShelf(button === 'up' ? -1 : 1)
+      else open('details')
       return
     }
+    if (!game) return
     const steps = isCases(layout) && held.current.times > HELD ? STRIDE : 1
     let next = at.current
     for (let i = 0; i < steps; i++) next = navigate(layout, next, onShelf.length, button)
     if (next !== at.current) {
       cue('move')
+      setWay(button === 'left' ? -1 : 1)
       goTo(next)
     }
     // Whoever holds it wants the end of the list, not what is below it.
@@ -645,6 +647,7 @@ function ShelfPage() {
           tab={shelves.indexOf(shelf)}
           games={shown}
           index={index}
+          way={way}
           pictures={pictures}
           aside={aside}
           reduced={reduced}
@@ -692,12 +695,16 @@ function ShelfPage() {
           ref={shelfRef}
           testID="shelf"
           nextFocusUp={shelfRef}
-          nextFocusDown={game ? shelfRef : dockRef}
+          nextFocusDown={game || orbit ? shelfRef : dockRef}
           nextFocusLeft={shelfRef}
           nextFocusRight={shelfRef}
           autoFocus
           className="absolute bottom-0 left-0 right-0 top-0"
-          onFocus={() => setArea('cases')}
+          onFocus={() => {
+            // Up leads here from the menu, and may still be held.
+            if (area === 'dock') held.current = { button: 'up', times: 0, last: Date.now() }
+            setArea('cases')
+          }}
           onKey={onKey}
           onPress={() => {
             if (game && idle) void play(game)

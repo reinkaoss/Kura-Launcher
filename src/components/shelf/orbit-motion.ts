@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Game } from '@/lib/games'
 import { system } from '@/lib/systems'
 
@@ -126,15 +126,30 @@ interface Frame {
 }
 
 /** Tick only while moving. Each new input starts at the last drawn position. */
-export function useOrbitMotion(games: Game[], index: number, tab: number, instant: boolean) {
+export function useOrbitMotion(
+  games: Game[],
+  index: number,
+  tab: number,
+  way: number,
+  instant: boolean,
+) {
   const last = useRef<Ring>({ games: [], index, tab })
+  /** Where the ring is turning to. It counts on past the last game, so that a held button never
+   * makes it swing back. */
+  const goal = useRef(index)
+  // A cover or a background that comes in makes another list of the same games.
+  const ids = useMemo(() => games.map((game) => game.id).join(' '), [games])
+  const now = useRef({ games, way })
+  now.current = { games, way }
   const [frame, setFrame] = useState<Frame>({
     position: index,
     entrance: instant ? 1 : 0,
     shift: 0,
   })
   const current = useRef(frame)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a ring that turns goes on when only what is known of its games has changed
   useLayoutEffect(() => {
+    const { games, way } = now.current
     const prev = last.current
     last.current = { games, index, tab }
     const swap = prev.tab !== tab
@@ -151,15 +166,19 @@ export function useOrbitMotion(games: Game[], index: number, tab: number, instan
       setFrame(next)
     }
     if (instant || !games.length || (!swap && !entering && !rotating)) {
+      goal.current = index
       draw(end)
       return
     }
+    goal.current = rotating && !swap ? goal.current + (games.length === 2 ? way : delta) : index
+    const to = goal.current
     const start = Date.now()
     const duration = swap ? 690 : entering ? 840 : 560
     let timer: ReturnType<typeof setTimeout>
     const tick = () => {
       const t = (Date.now() - start) / duration
       if (t >= 1) {
+        goal.current = index
         draw(end)
         return
       }
@@ -167,11 +186,14 @@ export function useOrbitMotion(games: Game[], index: number, tab: number, instan
         const shift = Math.sign(tab - prev.tab) * (1 - settle(Math.max(0, t - 0.06) / 0.94)) * 1000
         draw({ ...end, previous: prev, shift })
       } else if (entering) draw({ ...end, entrance: t })
-      else draw({ ...end, position: mix(from, from + turn(from, index, games.length), settle(t)) })
+      else draw({ ...end, position: mix(from, to, settle(t)) })
       timer = setTimeout(tick, 16)
     }
     tick()
     return () => clearTimeout(timer)
-  }, [games, index, tab, instant])
+  }, [ids, index, tab, instant])
+  useLayoutEffect(() => {
+    last.current.games = games
+  }, [games])
   return frame
 }

@@ -1,8 +1,10 @@
+import { act, renderNative } from '@prosperokit/testing'
+import { createElement } from 'react'
 import { expect, it, vi } from 'vitest'
 import type { Game } from '@/lib/games'
 import { SYSTEM_IDS } from '@/lib/systems'
 import { navigate } from './layout'
-import { orbitPlaces, settle, turn } from './orbit-motion'
+import { orbitPlaces, settle, turn, useOrbitMotion } from './orbit-motion'
 
 vi.mock('@/lib/library', () => ({ useSettings: () => ({}), useSystemLogo: () => undefined }))
 
@@ -23,6 +25,50 @@ it.each([0, 1, 2, 3, 4, 5, 12, 13, 14, 500])(
     }
   },
 )
+const ring = { games: [] as Game[], index: 0, way: 1, seen: [] as number[] }
+function Probe() {
+  ring.seen.push(useOrbitMotion(ring.games, ring.index, 0, ring.way, false).position)
+  return null
+}
+
+/** Turns a ring by `steps` that come 80 ms apart, as a held button does. */
+async function turned(count: number, way: 1 | -1, steps: number) {
+  vi.useFakeTimers()
+  const games = Array.from({ length: count }, (_, i) => ({ id: String(i), system: 'ps5' }))
+  Object.assign(ring, { games, index: 0, way, seen: [] })
+  const view = renderNative(createElement(Probe))
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  await wait(1000)
+  ring.seen = []
+  for (let i = 0; i < steps; i++) {
+    ring.index = navigate('Orbit', ring.index, count, way > 0 ? 'right' : 'left')
+    await act(async () => view.rerender(createElement(Probe)))
+    await wait(40)
+    // A cover comes in meanwhile.
+    ring.games = [...ring.games]
+    await act(async () => view.rerender(createElement(Probe)))
+    await wait(40)
+  }
+  const moving = [...ring.seen]
+  await wait(1000)
+  view.unmount()
+  vi.useRealTimers()
+  return { moving, end: ring.seen.at(-1), index: ring.index }
+}
+
+it.each([2, 3, 4, 5, 6, 7, 8, 24])('turns %i games the way of the button only', async (count) => {
+  for (const way of [1, -1] as const) {
+    const { moving, end, index } = await turned(count, way, 20)
+    for (let i = 1; i < moving.length; i++) {
+      const by = ((moving[i] ?? 0) - (moving[i - 1] ?? 0)) * way
+      expect(by).toBeGreaterThanOrEqual(0)
+      expect(by, 'and never jumps').toBeLessThan(0.9)
+    }
+    expect(moving.at(-1)).not.toBe(index)
+    expect(end).toBe(index)
+  }
+})
+
 it('handles empty rings and wraps on both ends', () => {
   expect(navigate('Orbit', 0, 0, 'left')).toBe(0)
   expect(navigate('Orbit', 0, 7, 'left')).toBe(6)

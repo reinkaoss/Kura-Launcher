@@ -90,6 +90,7 @@ export function Orbit({
   reduced,
   mini = false,
   tab = 0,
+  way = 1,
 }: {
   games: Game[]
   index: number
@@ -98,11 +99,14 @@ export function Orbit({
   reduced: boolean
   mini?: boolean
   tab?: number
+  /** 1 for Right and -1 for Left. */
+  way?: number
 }) {
   const { position, entrance, shift, previous } = useOrbitMotion(
     games,
     index,
     tab,
+    way,
     reduced || mini || aside,
   )
   const game = games[index]
@@ -112,7 +116,7 @@ export function Orbit({
       testID="orbit"
       style={{
         ...screen,
-        ...(mini ? { left: -704, top: -338, transform: [{ scale: 0.48 }] } : {}),
+        ...(mini ? { left: -619, top: -338, transform: [{ scale: 0.48 }] } : {}),
       }}
     >
       <View
