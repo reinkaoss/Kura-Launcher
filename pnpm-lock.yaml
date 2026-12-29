@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@prosperokit/cli@0.1.0-alpha.3': fbd8ed9f9224ab5d83145099d5bee3e915850984b7f624876de9463a8658d69f
+  '@prosperokit/cli@0.1.0-alpha.3': ddd63573013e01764a4995206fddf8d9a34af3453c6187de3620f8bb8078fdf2
 
 importers:
 
@@ -220,7 +220,7 @@ importers:
         version: 2.6.2
       '@prosperokit/cli':
         specifier: ^0.1.0-alpha.3
-        version: 0.1.0-alpha.3(patch_hash=fbd8ed9f9224ab5d83145099d5bee3e915850984b7f624876de9463a8658d69f)(@tanstack/react-start@1.169.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.19)(supports-color@8.1.1)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))(@types/node@26.6.5)(@types/react@19.3.0)(hono@5.0.5)(jiti@1.21.7)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(terser@5.51.4)
+        version: 0.1.0-alpha.3(patch_hash=ddd63573013e01764a4995206fddf8d9a34af3453c6187de3620f8bb8078fdf2)(@tanstack/react-start@1.169.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.19)(supports-color@8.1.1)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))(@types/node@26.6.5)(@types/react@19.3.0)(hono@5.0.5)(jiti@1.21.7)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(terser@5.51.4)
       '@prosperokit/testing':
         specifier: ^0.1.0-alpha.3
         version: 0.1.0-alpha.3(@tanstack/react-router@1.170.45(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.5)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))
@@ -2586,7 +2586,7 @@ snapshots:
 
   '@oxc-project/types@0.156.0': {}
 
-  '@prosperokit/cli@0.1.0-alpha.3(patch_hash=fbd8ed9f9224ab5d83145099d5bee3e915850984b7f624876de9463a8658d69f)(@tanstack/react-start@1.169.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.19)(supports-color@8.1.1)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))(@types/node@26.6.5)(@types/react@19.3.0)(hono@5.0.5)(jiti@1.21.7)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(terser@5.51.4)':
+  '@prosperokit/cli@0.1.0-alpha.3(patch_hash=ddd63573013e01764a4995206fddf8d9a34af3453c6187de3620f8bb8078fdf2)(@tanstack/react-start@1.169.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.19)(supports-color@8.1.1)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))(@types/node@26.6.5)(@types/react@19.3.0)(hono@5.0.5)(jiti@1.21.7)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(terser@5.51.4)':
     dependencies:
       '@hono/node-server': 2.1.5(hono@5.0.5)
       '@prosperokit/ui': 0.1.0-alpha.3(@tanstack/react-start@1.169.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.19)(supports-color@8.1.1)(vite@8.3.5(@types/node@26.6.5)(jiti@1.21.7)(terser@5.51.4)))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))
