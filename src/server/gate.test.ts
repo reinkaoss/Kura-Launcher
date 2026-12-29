@@ -237,7 +237,8 @@ describe('the way around the gate', () => {
       ['home.c', 'launch.c'].map((name) => `native/shelf/launcher/${name}`),
     )
     const code = [...c.values()].join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
-    // Of the console they ask what is open and whether it stays on, and they start an app.
+    // Of the console they ask what is open, what is in front and whether it stays on. They start an
+    // app, or bring one forward.
     expect([...new Set(code.match(/\bsce\w+/g))].sort()).toEqual([
       'sceKernelOpenEventFlag',
       'sceKernelPollEventFlag',
@@ -255,21 +256,38 @@ describe('the way around the gate', () => {
     expect([...new Set(code.match(/"\/[^"]*"/g))].sort()).toEqual([
       '"/data/ps5-theme"',
       '"/dev/null"',
+      '"/home.log"',
       '"/home.new"',
       '"/home.txt"',
       '"/mnt/sandbox"',
+      '"/mnt/sandbox/%s"',
     ])
     expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
       'mkdir(FOLDER, 0755)',
       'open(FOLDER "/home.new", O_WRONLY | O_CREAT | O_TRUNC, 0644)',
       'rename(FOLDER "/home.new", FOLDER "/home.txt")',
       'open(FOLDER "/home.txt", O_RDONLY)',
+      'mkdir(FOLDER, 0755)',
+      'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC)',
       'open("/dev/null", O_RDWR)',
     ])
     expect(code).not.toMatch(
       /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_\w+)\s*\(/,
     )
     expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
+    // Starting an app closes a paused game. So the return after the PS button never does that.
+    const home = c.get('native/shelf/launcher/home.c') ?? ''
+    const body = (name: string) =>
+      home.match(
+        new RegExp(`^static [^\\n;]*\\b${name}\\([^\\n;]*\\) \\{(?:[^\\n]*\\}|.*?\\n\\})$`, 'ms'),
+      )?.[0]
+    const back = ['after_the_ps_button', 'why_not', 'stay_there', 'note', 'watch'].map((name) => {
+      expect(body(name), name).toBeDefined()
+      return body(name)
+    })
+    expect(
+      back.join('\n').match(/\b(sce(?!\w*Get)\w+|\w*[lL]aunch\w*|open_shelf|in_front|is_up)\(/g),
+    ).toEqual(['sceLncUtilSetAppFocus('])
   })
 
   it('is taken for sounds too, which only reads two kinds of file', () => {

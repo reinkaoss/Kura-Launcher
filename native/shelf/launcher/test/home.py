@@ -5,11 +5,12 @@ import signal
 import socket
 import subprocess
 import time
+from pathlib import Path
 
 import run
 
 SHELF, GAME, OTHER = run.SHELF, run.GAME, run.OTHER
-DISC, BROWSER = "NPXS40140", "NPXS40008"  # The console's own.
+DISC, BROWSER, SYSTEM = "NPXS40140", "NPXS40008", "NPXS40000"  # The console's own.
 OPENED = [f"start {SHELF}", "focus 900"]
 
 
@@ -34,6 +35,8 @@ class Console(run.Console):
         super().__init__(helper, root)
         self.close(SHELF)
         self.tidy()
+        # Some of the console's own are always there.
+        self.fill(SYSTEM)
         self.set("power", 1000)
         self.port, self.mounts = free_port(), socket.create_server(("127.0.0.1", 0))
         self.process = None
@@ -64,13 +67,25 @@ class Console(run.Console):
             s.sendall(f"HOME1 {line}\n".encode())
             return s.recv(8).decode()
 
+    def folder(self, title: str = GAME) -> Path:
+        return self.root / "sandbox" / f"{title}_000"
+
+    def fill(self, title: str = GAME):
+        """What an open app sees of the console. The folder is there first, and empty."""
+        self.folder(title).mkdir(exist_ok=True)
+        (self.folder(title) / "app0").mkdir()
+
+    def empty(self, title: str = GAME):
+        (self.folder(title) / "app0").rmdir()
+
     def play(self, title: str = GAME):
         self.open(title)
-        (self.root / "sandbox" / f"{title}_000").mkdir()
+        self.fill(title)
 
     def quit(self, title: str = GAME):
         self.close(title)
-        (self.root / "sandbox" / f"{title}_000").rmdir()
+        self.empty(title)
+        self.folder(title).rmdir()
 
     def log(self) -> list[str]:
         log = self.root / "log"
@@ -82,7 +97,8 @@ class Console(run.Console):
 
     def end(self, title: str = GAME):
         (self.root / f"behind-{title}").unlink()
-        (self.root / "sandbox" / f"{title}_000").rmdir()
+        self.empty(title)
+        self.folder(title).rmdir()
 
     def opens(self, within: float = 6):
         """The shelf is opened once more, and nothing else happens."""
@@ -104,6 +120,42 @@ class Console(run.Console):
         self.begin()
         self.opens()
         time.sleep(1.5)
+
+    def show(self, app: int | None = None):
+        """An app has the screen, or the one that was opened last."""
+        self.set("shell", 1)
+        self.set("screen", app or self.apps)
+
+    def ps(self, late: float = 0):
+        """The PS button. The number of the home screen is another one after each sleep."""
+        self.set("screen", 0x2007)
+        self.left = time.monotonic()
+        time.sleep(late)
+        self.set("shell", 2)
+
+    def until(self, lines: int, within: float = 40):
+        """So much has happened. A busy computer may take a while for it."""
+        end = time.monotonic() + within
+        while len(self.log()) < lines and time.monotonic() < end:
+            time.sleep(0.02)
+        assert len(self.log()) >= lines, self.log()
+
+    def told_to_stay(self):
+        """By the shelf, which is in front."""
+        self.open(SHELF)
+        self.show()
+        assert self.begin(f"HOME1 stay {SHELF}\n") == "\nstay\n"
+        time.sleep(0.5)
+
+    def comes_back(self, app: int | None = None):
+        """The running shelf is brought forward once, after a while, and nothing is started."""
+        before = len(self.log())
+        while len(self.log()) == before and time.monotonic() < self.left + 6:
+            time.sleep(0.01)
+        assert self.log()[before:] == [f"focus {app or self.apps}"], self.log()
+        took = time.monotonic() - self.left
+        assert took > 0.35, "too soon: an app that is closed runs for two more"
+        assert took < 1.3, f"too late: that should be about five, not {took * 10:.0f}"
 
     def __del__(self):
         if self.process:
@@ -176,11 +228,13 @@ def it_waits_a_minute_for_the_mounts(c: Console):
 def it_tries_again_while_the_shelf_is_not_mounted(c: Console):
     c.set("unmounted", "")
     c.begin()
-    time.sleep(3)
+    c.until(2)
     (c.root / "unmounted").unlink()
-    time.sleep(2)
+    tried = len(c.log())
+    c.until(tried + 2)
     assert c.log()[-2:] == OPENED
-    assert 1 < c.log().count(OPENED[0]) < 6
+    assert set(c.log()[:-2]) == {OPENED[0]}, c.log()
+    c.stays()
 
 
 def it_gives_up_with_a_reason(c: Console):
@@ -190,7 +244,7 @@ def it_gives_up_with_a_reason(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(6)
+    c.until(6)
     tried = c.log()[2:]
     assert tried[:3] == [OPENED[0]] * 3 and "ShadowMountPlus" in tried[3] and len(tried) == 4, tried
     c.stays()
@@ -204,10 +258,11 @@ def a_slow_start_is_not_taken_for_a_sleep(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    time.sleep(4)
+    c.until(4)
     assert c.log()[2:] == [OPENED[0]] * 2, c.log()
+    # Before the second one is through.
     (c.root / "unmounted").unlink()
-    time.sleep(3)
+    c.until(5)
     assert c.log()[-2:] == OPENED, c.log()
 
 
@@ -312,7 +367,7 @@ def nor_over_a_film_that_was_paused_before(c: Console):
 
 
 def it_does_not_open_when_it_cannot_see_what_is_open(c: Console):
-    (c.root / "sandbox").rmdir()
+    (c.root / "sandbox").rename(c.root / "elsewhere")
     c.begin()
     assert c.process.wait(12) == 1
     assert len(c.log()) == 1 and "does not say what is open" in c.log()[0]
@@ -335,9 +390,10 @@ def another_game_that_starts_meanwhile_is_left_alone(c: Console):
     c.quit()
     time.sleep(0.3)
     # Its folder is there well before the game itself is seen.
-    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.folder(OTHER).mkdir()
     c.stays(0.9)
     c.open(OTHER)
+    c.fill(OTHER)
     c.stays()
     c.quit(OTHER)
     c.opens()
@@ -350,11 +406,13 @@ def nor_does_it_open_before_a_game_that_takes_eight_seconds_to_be_seen(c: Consol
     time.sleep(0.5)
     c.close(GAME)
     c.stays(0.1)
-    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.empty()
+    c.folder().rmdir()
     c.stays(0.7)
-    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.folder(OTHER).mkdir()
     c.stays(0.2)
     c.open(OTHER)
+    c.fill(OTHER)
     c.stays()
     c.quit(OTHER)
     c.opens()
@@ -367,18 +425,65 @@ def the_folder_of_the_game_goes_first(c: Console):
     time.sleep(0.5)
     c.close(GAME)
     c.stays(1.5)
-    (c.root / "sandbox" / f"{GAME}_000").rmdir()
+    c.empty()
+    c.folder().rmdir()
     c.opens()
 
 
-def a_folder_that_stays_only_delays_it(c: Console):
+def nothing_opens_over_what_has_the_screen(c: Console):
+    c.show(4321)
+    c.begin()
+    c.stays(3)
+    c.ps()
+    c.opens()
+
+
+def an_empty_folder_is_left_over(c: Console):
+    """Seen on firmware 13.60: it was still there, and empty, on the day after the game had ended."""
     c.started()
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
     c.close(GAME)
-    c.stays(1.8)
+    c.empty()
     c.opens()
+
+
+def a_paused_game_that_only_its_folder_tells_of_is_never_closed(c: Console):
+    """Seen on firmware 10.20: once an app that lay over the game has closed, it is not named any more."""
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.pause()
+    c.play(OTHER)
+    time.sleep(0.5)
+    c.quit(OTHER)
+    (c.root / f"behind-{GAME}").unlink()
+    # For far longer than anything here waits.
+    c.stays(6)
+    c.empty()
+    c.opens()
+
+
+def nor_one_whose_folder_cannot_be_read(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.close(GAME)
+    c.empty()
+    c.folder().chmod(0)
+    c.stays(4)
+    c.folder().chmod(0o700)
+    c.opens()
+
+
+def it_does_not_open_when_it_sees_none_of_the_apps_that_always_run(c: Console):
+    c.empty(SYSTEM)
+    c.begin()
+    assert c.process.wait(12) == 1
+    assert len(c.log()) == 1 and "does not say what is open" in c.log()[0]
 
 
 def nothing_opens_during_a_sleep_or_for_what_it_has_ended(c: Console):
@@ -474,8 +579,7 @@ def a_shelf_that_starts_into_a_sleep_is_not_brought_forward(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    while len(c.log()) < 3:
-        time.sleep(0.02)
+    c.until(3)
     c.set("closing", 0x40000)
     time.sleep(1)
     c.set("power", 300)
@@ -492,8 +596,7 @@ def a_sleep_during_the_last_try_is_no_failure(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    while len(c.log()) < 5:
-        time.sleep(0.02)
+    c.until(5)
     c.set("power", 300)
     c.stays()
     assert c.log()[2:] == OPENED[:1] * 3
@@ -629,6 +732,361 @@ def a_game_that_is_started_at_once_is_no_crash(c: Console):
     c.opens()
 
 
+def told_to_stay_it_comes_back_after_the_ps_button(c: Console):
+    c.told_to_stay()
+    for _ in range(2):
+        c.ps()
+        c.comes_back()
+        # For longer than it takes to be left again on purpose.
+        c.stays(2.5)
+
+
+def also_when_the_second_sign_of_the_home_screen_comes_later(c: Console):
+    c.told_to_stay()
+    c.ps(late=0.2)
+    c.comes_back()
+
+
+def only_when_it_was_told_to(c: Console):
+    c.open(SHELF)
+    c.show()
+    assert c.begin(f"HOME1 on {SHELF}\n") == "\non\n"
+    time.sleep(0.5)
+    c.ps()
+    c.stays(3)
+    assert not (c.root / "own" / "home.log").exists()
+
+
+def left_again_at_once_it_stays_behind(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+    # Opened again by the player, it comes back again, also when it is left at once.
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def so_it_does_when_that_took_a_moment(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    # Twelve of the fifteen seconds, with those that pass before it is seen.
+    time.sleep(1.1)
+    c.ps()
+    c.stays(3)
+
+
+def a_shelf_that_is_closed_does_not_come_back(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.close(SHELF)
+    c.stays(3)
+
+
+def nor_does_one_that_was_opened_anew_meanwhile(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.open(SHELF)
+    c.stays(3)
+
+
+def it_does_not_come_back_over_a_paused_game(c: Console):
+    c.told_to_stay()
+    # The console names neither, as after something else was opened over the game.
+    c.fill(GAME)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+    # Its folder may stay, and is empty then.
+    c.empty(GAME)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_over_one_that_only_its_name_tells_of(c: Console):
+    c.told_to_stay()
+    c.folder().mkdir()
+    c.set(f"behind-{GAME}", 55)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_over_a_paused_film(c: Console):
+    c.told_to_stay()
+    c.fill(DISC)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_it_cannot_see_what_is_open(c: Console):
+    c.told_to_stay()
+    (c.root / "sandbox").rename(c.root / "elsewhere")
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_the_console_does_not_say_what_is_in_front(c: Console):
+    c.told_to_stay()
+    (c.root / "screen").unlink()
+    c.stays(3)
+    # That was no sign of the player coming back either.
+    c.ps()
+    c.stays(3)
+
+
+def nor_while_something_else_is_in_front(c: Console):
+    c.told_to_stay()
+    c.show(4321)
+    c.stays(2)
+    # To leave that is not to leave the shelf.
+    c.ps()
+    c.stays(3)
+
+
+def nor_over_an_app_that_the_console_itself_works_with(c: Console):
+    c.told_to_stay()
+    c.set("screen", 4321)
+    c.set("shell", 2)
+    c.stays(3)
+
+
+def nor_when_another_app_is_named_that_has_no_folder(c: Console):
+    c.told_to_stay()
+    c.set(f"run-{OTHER}", 5000)
+    time.sleep(0.3)
+    c.ps()
+    c.stays(3)
+
+
+def nor_when_something_came_to_the_front_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    c.set("screen5", 4321)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "screen").read_text() == "4321"
+
+
+def nor_when_an_app_began_to_start_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    # It is asked twice in each second of these.
+    c.set("shell10", 1)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "shell").read_text() == "1"
+
+
+def nor_long_after_a_sleep_that_did_not_come(c: Console):
+    c.told_to_stay()
+    # Seen in one look only. When that is the one that is taken once a second, it ends the wait by
+    # itself, so there is more than one try.
+    c.set("closing", 1)
+    for _ in range(3):
+        c.ps()
+        time.sleep(0.25)
+        c.set("blink", "")
+        c.stays(2.2)
+        assert not (c.root / "blink").exists()
+        c.show()
+        time.sleep(0.4)
+
+
+def nor_when_a_sleep_began_at_the_last_moment(c: Console):
+    c.told_to_stay()
+    c.set("closing5", 0x200)
+    c.ps()
+    c.stays(3)
+    assert (c.root / "closing").exists()
+
+
+def nor_when_a_game_was_chosen_on_the_home_screen(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.25)
+    # The first that is seen of it: the console works for an app again, and its folder is there.
+    c.set("shell", 1)
+    c.stays(3)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.25)
+    c.folder(OTHER).mkdir()
+    c.stays(3)
+
+
+def nor_into_a_sleep(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.25)
+    c.set("closing", 0x200)
+    c.stays(1)
+    c.set("power", 300)
+    c.stays(1)
+    (c.root / "closing").unlink()
+    c.set("power", 1000)
+    # The console shows its home screen after that, and the shelf is where it was.
+    c.stays(4)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_for_someone_else(c: Console):
+    c.told_to_stay()
+    c.ps()
+    time.sleep(0.2)
+    c.set("user", 2)
+    c.stays(3)
+    # Back with the first one, it is as before.
+    c.set("user", 1)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def nor_for_someone_who_took_over_before_the_home_screen_shows_that(c: Console):
+    c.told_to_stay()
+    c.set("user", 2)
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+    # Opened by them, it is theirs.
+    c.open(SHELF)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+    # Also when the console gives it the number of the one before.
+    c.close(SHELF)
+    time.sleep(0.4)
+    c.set("user", 1)
+    c.apps -= 1
+    c.open(SHELF)
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def it_says_so_when_it_does_not_come_back(c: Console):
+    c.told_to_stay()
+    c.set("stuck", "")
+    said = 0
+    for _ in range(3):
+        before = len(c.log())
+        c.ps()
+        time.sleep(2)
+        said += len(c.log()) - before
+        c.show()
+        time.sleep(0.4)
+    # Twice, and never again.
+    focus = f"focus {c.apps}"
+    assert c.log()[:2] == [focus] * 2 and len(c.log()) == 3, c.log()
+    assert "does not come back" in c.log()[2] and said == 3
+
+
+def once_that_it_does_not_come_back_is_forgotten(c: Console):
+    c.told_to_stay()
+    for _ in range(2):
+        c.set("stuck", "")
+        c.ps()
+        c.until(len(c.log()) + 1)
+        time.sleep(0.8)
+        (c.root / "stuck").unlink()
+        c.show()
+        time.sleep(0.4)
+        c.ps()
+        c.comes_back()
+        c.stays(2.5)
+
+
+def it_opens_after_a_game_and_comes_back_too(c: Console):
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    c.stays()
+    c.quit()
+    c.ps()
+    c.opens()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back(900)
+
+
+def it_can_be_told_later_and_that_is_kept(c: Console):
+    c.open(SHELF)
+    c.show()
+    c.begin()
+    time.sleep(0.5)
+    assert c.ask("ask") == "on\n"
+    assert c.ask("stay") == "stay\n" and c.ask("ask") == "stay\n"
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+    c.process.kill()
+    c.process.wait()
+    # The autoloader sends it again after the next jailbreak.
+    c.begin()
+    assert c.ask("ask") == "stay\n"
+    assert c.ask("on") == "on\n" and c.ask("ask") == "on\n"
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+
+
+def it_says_when_that_cannot_be_kept(c: Console):
+    c.open(SHELF)
+    c.show()
+    (c.root / "own").write_text("in the way")
+    c.begin()
+    assert c.ask("stay") == "no\n" and c.ask("ask") == "on\n"
+    time.sleep(0.4)
+    c.ps()
+    c.stays(3)
+
+
+def it_writes_down_what_it_saw_but_not_for_ever(c: Console):
+    c.told_to_stay()
+    c.ps()
+    c.comes_back()
+    time.sleep(0.4)
+    own = c.root / "own"
+    lines = (own / "home.log").read_text().splitlines()
+    assert any(line.endswith("brings it back") for line in lines), lines
+    assert any(line.endswith("it is back") for line in lines), lines
+    assert sorted(p.name for p in own.iterdir()) == ["home.log", "home.txt"]
+    # Each app that comes to the front is something new.
+    for app in range(5000, 5080):
+        c.show(app)
+        time.sleep(0.11)
+    end = time.monotonic() + 5
+    while f"screen {5079:x} " not in (own / "home.log").read_text() and time.monotonic() < end:
+        time.sleep(0.05)
+    lines = (own / "home.log").read_text().splitlines()
+    assert 0 < len(lines) <= 40, len(lines)
+    assert f"screen {5079:x} " in lines[-1], "the newest are kept"
+    c.process.kill()
+    c.process.wait()
+    c.begin()
+    time.sleep(0.5)
+    text = (own / "home.log").read_text()
+    assert f"screen {5078:x} " not in text, "it begins anew with each start"
+
+
 def the_shelf_switches_it_on(c: Console):
     c.open(SHELF)
     # On a line of its own, whatever the system has written before.
@@ -716,7 +1174,7 @@ def other_questions_change_nothing(c: Console):
 
 
 def main() -> int:
-    flags = ["-include", "stdlib.h", "-DSECOND=100", '-DFOLDER="own"']
+    flags = ["-include", "stdlib.h", "-DSECOND=100", "-DMOST_LINES=40", '-DFOLDER="own"']
     flags += ["-DPORT=({ int console_port(void); console_port(); })"]
     flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))']
     return run.check("home.c", flags, globals(), Console)

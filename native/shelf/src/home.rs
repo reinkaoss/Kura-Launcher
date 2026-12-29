@@ -1,6 +1,7 @@
 //! `native.custom.home`: the switch of the program that opens this app after the jailbreak and
-//! after a game (`launcher/home.c`). It is on when that program runs. The program itself keeps
-//! what was chosen, as it is started before this app is.
+//! after a game, and brings it back after the PS button when told to (`launcher/home.c`). It is
+//! off when that program does not run. The program itself keeps what was chosen, as it is started
+//! before this app is.
 
 use std::io::{Error, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
@@ -18,21 +19,45 @@ static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 const HOME: u16 = 9167;
 
 pub fn register(reg: &mut ModuleRegistry) {
-    let state = |on| Ok(Value::obj([("on", Value::Bool(on))]));
-    reg.add_async("home", "state", Arc::new(move |_| state(is_on(HOME)?)));
+    let state = |mode: Mode| Ok(Value::obj([("mode", Value::Str(mode.name().into()))]));
+    reg.add_async("home", "state", Arc::new(move |_| state(now(HOME)?)));
     reg.add_async(
         "home",
         "set",
         Arc::new(move |args| {
             let own = args.get_str("ownTitleId").unwrap_or_default();
-            state(set(
-                args.get_bool("on").unwrap_or(false),
-                own,
-                LOADER,
-                HOME,
-            )?)
+            let mode = args.get_str("mode").unwrap_or_default();
+            let mode = Mode::named(mode)
+                .ok_or_else(|| NativeError::invalid(format!("not a mode: {mode:?}")))?;
+            state(set(mode, own, LOADER, HOME)?)
         }),
     );
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mode {
+    Off,
+    /// Opens this app after the jailbreak and after a game.
+    On,
+    /// Also brings it back after the PS button.
+    Stay,
+}
+
+impl Mode {
+    /// As the program calls it, and the app.
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Off => "off",
+            Mode::On => "on",
+            Mode::Stay => "stay",
+        }
+    }
+
+    fn named(name: &str) -> Option<Mode> {
+        [Mode::Off, Mode::On, Mode::Stay]
+            .into_iter()
+            .find(|mode| mode.name() == name)
+    }
 }
 
 fn failed(e: Error) -> NativeError {
@@ -44,43 +69,53 @@ fn unexpected(said: &str) -> NativeError {
 }
 
 /// Only where nobody listens it is off. One that does not answer may still open this app.
-fn is_on(home: u16) -> Result<bool, NativeError> {
+fn now(home: u16) -> Result<Mode, NativeError> {
     let Ok(s) = reach(Ipv4Addr::LOCALHOST, home, Duration::from_secs(3)) else {
-        return Ok(false);
+        return Ok(Mode::Off);
     };
     match ask(s, "ask").map_err(failed)?.as_str() {
-        "on\n" => Ok(true),
+        "on\n" => Ok(Mode::On),
+        "stay\n" => Ok(Mode::Stay),
         said => Err(unexpected(said)),
     }
 }
 
-fn set(on: bool, own: &str, loader: u16, home: u16) -> Result<bool, NativeError> {
+fn set(mode: Mode, own: &str, loader: u16, home: u16) -> Result<Mode, NativeError> {
     if !is_title_id(own) {
         return Err(NativeError::invalid(format!("not a title ID: {own:?}")));
     }
-    if is_on(home)? == on {
-        return Ok(on);
+    let before = now(home)?;
+    if before == mode {
+        return Ok(mode);
     }
-    if !on {
+    if before != Mode::Off {
         let s = reach(Ipv4Addr::LOCALHOST, home, Duration::from_secs(3)).map_err(failed)?;
-        return match ask(s, "off").map_err(failed)?.as_str() {
-            "off\n" => Ok(false),
-            "bye\n" => Err(NativeError::new(
-                "EKEEP",
-                "it has ended, but could not save that",
-            )),
-            said => Err(unexpected(said)),
-        };
+        match ask(s, mode.name()).map_err(failed)?.as_str().trim_end() {
+            said if said == mode.name() => return Ok(mode),
+            "bye" if mode == Mode::Off => {
+                return Err(NativeError::new(
+                    "EKEEP",
+                    "it has ended, but could not save that",
+                ));
+            }
+            "no" if mode != Mode::Off => {
+                return Err(NativeError::new("ESAVE", "it could not save that"));
+            }
+            // An older one does not know that. It makes way for the one that is sent now.
+            "" if mode == Mode::Stay => {}
+            said => return Err(unexpected(said)),
+        }
     }
     // It may have to wait for an older one to end.
     let longest = Duration::from_secs(12);
     let mut s = reach(Ipv4Addr::LOCALHOST, loader, longest)
         .map_err(|_| NativeError::new("ENOLOADER", "no payload loader is running (port 9021)"))?;
+    let word = mode.name();
     s.write_all(PROGRAM)
-        .and_then(|()| s.write_all(format!("HOME1 on {own}\n").as_bytes()))
-        .and_then(|()| answer(&mut s, &["on"], longest))
+        .and_then(|()| s.write_all(format!("HOME1 {word} {own}\n").as_bytes()))
+        .and_then(|()| answer(&mut s, &[word], longest))
         .map_err(failed)?;
-    Ok(true)
+    Ok(mode)
 }
 
 fn ask(mut s: TcpStream, what: &str) -> std::io::Result<String> {
@@ -128,21 +163,48 @@ mod tests {
 
     #[test]
     fn it_is_on_while_the_program_says_so() {
-        assert!(is_on(serve(vec![(10, "on\n")]).0).unwrap());
-        assert!(!is_on(closed()).unwrap());
+        for (said, mode) in [("on\n", Mode::On), ("stay\n", Mode::Stay)] {
+            assert_eq!(now(serve(vec![(10, said)]).0).unwrap(), mode);
+        }
+        assert_eq!(now(closed()).unwrap(), Mode::Off);
         for said in ["", "HTTP/1.1"] {
-            assert_eq!(is_on(serve(vec![(10, said)]).0).unwrap_err().code, "EHOME");
+            assert_eq!(now(serve(vec![(10, said)]).0).unwrap_err().code, "EHOME");
         }
     }
 
     #[test]
     fn switching_it_on_sends_the_program_and_this_title() {
-        let line = b"HOME1 on PPSA91671\n";
-        let (loader, t) = serve(vec![(PROGRAM.len() + line.len(), "\non\n")]);
-        assert!(set(true, OWN, loader, closed()).unwrap());
-        let got = t.join().unwrap().remove(0);
-        assert!(got.starts_with(PROGRAM) && got.ends_with(line));
+        for (mode, line, said) in [
+            (Mode::On, "HOME1 on PPSA91671\n", "\non\n"),
+            (Mode::Stay, "HOME1 stay PPSA91671\n", "\nstay\n"),
+        ] {
+            let (loader, t) = serve(vec![(PROGRAM.len() + line.len(), said)]);
+            assert_eq!(set(mode, OWN, loader, closed()).unwrap(), mode);
+            let got = t.join().unwrap().remove(0);
+            assert!(got.starts_with(PROGRAM) && got.ends_with(line.as_bytes()));
+        }
         assert!(PROGRAM.starts_with(b"\x7fELF"));
+    }
+
+    #[test]
+    fn one_that_runs_is_only_told() {
+        for (from, to, line) in [
+            ("on\n", Mode::Stay, "HOME1 stay\n"),
+            ("stay\n", Mode::On, "HOME1 on\n"),
+        ] {
+            let said = &line["HOME1 ".len()..];
+            let (home, t) = serve(vec![(10, from), (line.len(), said)]);
+            assert_eq!(set(to, OWN, closed(), home).unwrap(), to);
+            assert_eq!(t.join().unwrap()[1], line.as_bytes());
+        }
+    }
+
+    #[test]
+    fn an_older_one_is_replaced() {
+        let (home, _t) = serve(vec![(10, "on\n"), (11, "")]);
+        let (loader, t) = serve(vec![(PROGRAM.len() + 21, "\nstay\n")]);
+        assert_eq!(set(Mode::Stay, OWN, loader, home).unwrap(), Mode::Stay);
+        assert!(t.join().unwrap()[0].ends_with(b"HOME1 stay PPSA91671\n"));
     }
 
     #[test]
@@ -150,45 +212,57 @@ mod tests {
         // Also when that does not end its line.
         for said in ["[elfldr] pid 95\n\non\n", "[elfldr] pid 95\non\n"] {
             let (loader, _t) = serve(vec![(PROGRAM.len() + 19, said)]);
-            assert!(set(true, OWN, loader, closed()).unwrap());
+            assert_eq!(set(Mode::On, OWN, loader, closed()).unwrap(), Mode::On);
         }
         let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "no memory\n")]);
-        let why = set(true, OWN, loader, closed()).unwrap_err();
+        let why = set(Mode::On, OWN, loader, closed()).unwrap_err();
         assert!(why.message.contains("no memory"), "{}", why.message);
     }
 
     #[test]
     fn nothing_is_sent_when_it_is_on_already() {
-        let (home, _t) = serve(vec![(10, "on\n")]);
-        assert!(set(true, OWN, closed(), home).unwrap());
+        for mode in [Mode::On, Mode::Stay] {
+            let said = if mode == Mode::On { "on\n" } else { "stay\n" };
+            let (home, _t) = serve(vec![(10, said)]);
+            assert_eq!(set(mode, OWN, closed(), home).unwrap(), mode);
+        }
     }
 
     #[test]
     fn switching_it_off_asks_the_program_to_end() {
-        let (home, t) = serve(vec![(10, "on\n"), (10, "off\n")]);
-        assert!(!set(false, OWN, closed(), home).unwrap());
-        assert_eq!(t.join().unwrap()[1], b"HOME1 off\n");
+        for before in ["on\n", "stay\n"] {
+            let (home, t) = serve(vec![(10, before), (10, "off\n")]);
+            assert_eq!(set(Mode::Off, OWN, closed(), home).unwrap(), Mode::Off);
+            assert_eq!(t.join().unwrap()[1], b"HOME1 off\n");
+        }
         // It is not there, so it is off.
-        assert!(!set(false, OWN, closed(), closed()).unwrap());
+        assert_eq!(
+            set(Mode::Off, OWN, closed(), closed()).unwrap(),
+            Mode::Off
+        );
     }
 
     #[test]
     fn it_says_why_it_did_not_work() {
-        let code = |on, loader, home| set(on, OWN, loader, home).unwrap_err().code;
-        assert_eq!(code(true, closed(), closed()), "ENOLOADER");
+        let code = |mode, loader, home| set(mode, OWN, loader, home).unwrap_err().code;
+        assert_eq!(code(Mode::On, closed(), closed()), "ENOLOADER");
         let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "")]);
-        assert_eq!(code(true, loader, closed()), "EHOME");
+        assert_eq!(code(Mode::On, loader, closed()), "EHOME");
         let (loader, _t) = serve(vec![(PROGRAM.len() + 19, "no\n")]);
-        assert_eq!(code(true, loader, closed()), "EHOME");
+        assert_eq!(code(Mode::On, loader, closed()), "EHOME");
         for (said, why) in [("", "EHOME"), ("bye\n", "EKEEP")] {
             let (home, _t) = serve(vec![(10, "on\n"), (10, said)]);
-            assert_eq!(code(false, closed(), home), why);
+            assert_eq!(code(Mode::Off, closed(), home), why);
+        }
+        for (said, why) in [("no\n", "ESAVE"), ("on\n", "EHOME")] {
+            let (home, _t) = serve(vec![(10, "on\n"), (11, said)]);
+            assert_eq!(code(Mode::Stay, closed(), home), why);
         }
         // Whoever that is, a second program would only be in its way.
         let (home, _t) = serve(vec![(10, "")]);
-        assert_eq!(code(true, closed(), home), "EHOME");
+        assert_eq!(code(Mode::On, closed(), home), "EHOME");
         assert_eq!(
-            set(true, "../../x", closed(), closed()).unwrap_err().code,
+            set(Mode::On, "../../x", closed(), closed()).unwrap_err().code,
             "EINVAL"
         );
     }

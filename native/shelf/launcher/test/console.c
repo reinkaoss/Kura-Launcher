@@ -6,7 +6,10 @@
  * shelf fail to start, `unpicked` has every start refused until someone has picked a profile,
  * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
  * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
- * asked who has logged in. */
+ * asked who has logged in, and `closing5` or `screen5` the one without a number at the fifth time.
+ * So does `shell10` when it is asked for the tenth time which app is running. `blink` is a sign of a
+ * sleep that is gone after one look. `screen` holds the app id of what is in front, `shell` is 2
+ * while that is the console itself, and `user` who plays. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -38,13 +41,27 @@ static void did(const char *what, const char *to) {
   close(fd);
 }
 
+/* `<name>5` is `<name>4` from now on, and so on, until it is there. */
+static void comes_closer(const char *name) {
+  for (int i = 1; i < 20; i++) {
+    char from[512], file[32];
+    snprintf(file, sizeof file, "%s%d", name, i);
+    snprintf(from, sizeof from, "%s", in(file));
+    snprintf(file, sizeof file, i > 1 ? "%s%d" : "%s", name, i - 1);
+    rename(from, in(file));
+  }
+}
+
 int sceUserServiceInitialize(void *p) { return p != 0; }
 int sceUserServiceGetForegroundUser(uint32_t *user) {
   char resting[512];
   snprintf(resting, sizeof resting, "%s", in("resting"));
   rename(resting, in("closing"));
+  comes_closer("closing");
+  comes_closer("screen");
   if (access(in("nobody"), F_OK) == 0) return (int)0x80960009;
-  return *user = 1, 0;
+  int now = app_of("user");
+  return *user = now > 0 ? (uint32_t)now : 1, 0;
 }
 int sceLncUtilInitialize(void) { return 0; }
 
@@ -81,11 +98,12 @@ int console_port(void) {
   return port > 0 ? port : atoi(getenv("PORT"));
 }
 
-static const char *const SIGNALS[] = {"SceSystemStateMgrInfo", "SceSystemStateMgrStatus"};
-static const char *const SIGNAL_FILES[] = {"power", "closing"};
+static const char *const SIGNALS[] = {"SceSystemStateMgrInfo", "SceSystemStateMgrStatus",
+                                      "SceShellCoreUtilAppFocus", "SceLncUtilSystemStatus"};
+static const char *const SIGNAL_FILES[] = {"power", "closing", "screen", "shell"};
 
 int sceKernelOpenEventFlag(intptr_t *flag, const char *name) {
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 4; i++) {
     if (strcmp(name, SIGNALS[i]) != 0 || access(in(SIGNAL_FILES[i]), F_OK) != 0) continue;
     *flag = 70 + i;
     return 0;
@@ -94,14 +112,17 @@ int sceKernelOpenEventFlag(intptr_t *flag, const char *name) {
 }
 
 int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t *found) {
-  if (flag < 70 || flag > 71 || bits != UINT64_MAX || mode != 2) abort();
-  int now = app_of(SIGNAL_FILES[flag - 70]);
+  if (flag < 70 || flag > 73 || bits != UINT64_MAX || mode != 2) abort();
+  const char *file = SIGNAL_FILES[flag - 70];
+  if (strcmp(file, "closing") == 0 && unlink(in("blink")) == 0) return *found = 0x40000, 0;
+  int now = app_of(file);
   if (now <= 0) return (int)0x80020010;
   *found = (uint64_t)now;
   return 0;
 }
 
 int sceLncUtilGetAppIdOfRunningBigApp(void) {
+  comes_closer("shell");
   /* Once it was asked for, a game may come up between any two looks. */
   if (access(in("log"), F_OK) == 0) {
     char late[512];
@@ -118,9 +139,21 @@ int sceLncUtilGetAppIdOfRunningBigApp(void) {
   return newest;
 }
 
+static void put(const char *name, const char *value) {
+  char new[512];
+  snprintf(new, sizeof new, "%s", in("new"));
+  FILE *f = fopen(new, "w");
+  if (!f || fputs(value, f) < 0 || fclose(f) != 0 || rename(new, in(name)) != 0) abort();
+}
+
+/* The return value says nothing about whether it worked. `stuck`: it does not. */
 int sceLncUtilSetAppFocus(int app, int flag) {
   char id[16];
   snprintf(id, sizeof id, "%d", app);
+  if (access(in("screen"), F_OK) == 0 && access(in("stuck"), F_OK) != 0) {
+    put("shell", "1");
+    put("screen", id);
+  }
   did("focus", id);
   return flag;
 }
@@ -157,5 +190,9 @@ int sceKernelSendNotificationRequest(int device, void *request, size_t size, int
 }
 
 DIR *console_opendir(const char *path) {
-  return opendir(strcmp(path, "/mnt/sandbox") == 0 ? in("sandbox") : path);
+  const char *apps = "/mnt/sandbox";
+  if (strncmp(path, apps, strlen(apps)) != 0) return opendir(path);
+  char ours[64];
+  snprintf(ours, sizeof ours, "sandbox%s", path + strlen(apps));
+  return opendir(in(ours));
 }
