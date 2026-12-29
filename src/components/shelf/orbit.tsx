@@ -1,13 +1,14 @@
 import { Image, Text, View } from '@prosperokit/react'
-import { memo, useLayoutEffect, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Game } from '@/lib/games'
 import { played, type Stats } from '@/lib/stats'
+import { system } from '@/lib/systems'
 import { textWidth, titleLines } from '@/lib/titles'
-import { FlatCase } from './flat-shelf'
+import { CORNER, FlatCase } from './flat-shelf'
 import { Lines } from './lines'
 import { Logo } from './logo'
 import sky from './orbit.png'
-import { orbitPlaces, useOrbitMotion } from './orbit-motion'
+import { FAR, GONE, orbitPlaces, RESTS, useOrbitMotion } from './orbit-motion'
 
 const screen = { position: 'absolute', left: 0, top: 0, width: 1920, height: 1080 } as const
 const colours = ['#9b5458', '#386ca2', '#705032', '#665194', '#358383', '#67457a']
@@ -20,28 +21,119 @@ function colour(id: string) {
 }
 
 const Case = memo(FlatCase)
+const FADE = 400
+
+interface Scene {
+  id?: string
+  hero?: string
+  /** The pictures that this one takes the place of, which may not be gone yet. */
+  before: string[]
+  /** There at once: nothing was there before. */
+  first: boolean
+}
+
+/**
+ * The colour of a game and its picture. They stay while the ring turns, and change once it
+ * rests: with something new behind the cases, each frame of a turn is the whole screen.
+ */
+function Behind({
+  game,
+  tab,
+  pictures,
+  still,
+}: {
+  game?: Game
+  tab: number
+  pictures: boolean
+  still: boolean
+}) {
+  const id = game?.id
+  const hero = pictures ? game?.hero : undefined
+  // The game that the ring has come to rest at, and what is shown behind it.
+  const [rested, setRested] = useState({ tab, id })
+  const [kept, setScene] = useState<Scene>({ id, hero, before: [], first: true })
+  const other = rested.tab !== tab
+  const waits = !still && (other || (rested.id !== undefined && rested.id !== id))
+  let scene = kept
+  // Not in an effect: a panel that opens would move what is behind it a moment later.
+  if (!waits) {
+    if (other || rested.id !== id) setRested({ tab, id })
+    if (scene.id !== id || scene.hero !== hero || (still && !scene.first)) {
+      const before = [...scene.before, scene.hero].filter((p) => p && p !== hero) as string[]
+      const first = still || (scene.first && scene.id === undefined)
+      scene = { id, hero, before: first ? [] : before.slice(-2), first }
+      setScene(scene)
+    }
+  }
+  useEffect(() => {
+    if (!waits) return
+    const rest = () => setRested({ tab, id })
+    const timer = setTimeout(rest, other ? RESTS.slide : RESTS.turn)
+    return () => clearTimeout(timer)
+  }, [waits, other, tab, id])
+  return (
+    <>
+      <View
+        style={{ ...screen, backgroundColor: colour(scene.id ?? '') }}
+        transition={scene.first ? false : { duration: FADE, props: ['backgroundColor'] }}
+      />
+      <View
+        style={{
+          ...screen,
+          backgroundGradient: {
+            angle: 110,
+            stops: [
+              [0, '#b85424bc'],
+              [0.54, '#4e215300'],
+              [1, '#070f30cf'],
+            ],
+          },
+        }}
+      />
+      {[...scene.before, scene.hero].map((source) =>
+        source ? (
+          <Picture key={source} source={source} shown={source === scene.hero} still={scene.first} />
+        ) : null,
+      )}
+    </>
+  )
+}
+
+function Picture({ source, shown, still }: { source: string; shown: boolean; still: boolean }) {
+  // It comes from nothing, so there has to be one frame of that.
+  const [ready, setReady] = useState(still)
+  useEffect(() => setReady(true), [])
+  return (
+    <Image
+      source={source}
+      resizeMode="cover"
+      style={{ ...screen, opacity: shown && ready ? 0.32 : 0 }}
+      transition={still ? false : { duration: FADE, props: ['opacity'] }}
+    />
+  )
+}
 
 function Ring({
   games,
   position,
-  entrance = 1,
-  shift = 0,
+  entrance,
+  shift,
 }: {
   games: Game[]
   position: number
-  entrance?: number
-  shift?: number
+  entrance: number
+  shift: number
 }) {
   return (
     <View
       style={{
         ...screen,
-        opacity: Math.max(0, 1 - Math.abs(shift) / 960),
+        opacity: Math.max(0, 1 - Math.abs(shift) / GONE),
         transform: [{ translateY: shift }],
       }}
     >
       {orbitPlaces(games, position, entrance).map(
-        ({ game, distance, x, y, zoom, width, height, scale, opacity, tilt }) => (
+        ({ game, x, y, zoom, width, height, scale, opacity, dark, tilt }) => (
           <View
             key={game.id}
             style={{
@@ -63,6 +155,7 @@ function Ring({
               height={height}
               scale={scale}
               shut={false}
+              raised={zoom > FAR}
             />
             <View
               style={{
@@ -71,8 +164,10 @@ function Ring({
                 top: 0,
                 width,
                 height,
-                backgroundColor: '#000000',
-                opacity: Math.min(0.3, distance * 0.23),
+                borderRadius: Math.round((system(game.system).case.radius ?? CORNER) * scale),
+                // About what would show through it, were it clear instead.
+                backgroundColor: '#1c2032',
+                opacity: dark,
               }}
             />
           </View>
@@ -102,15 +197,8 @@ export function Orbit({
   /** 1 for Right and -1 for Left. */
   way?: number
 }) {
-  const { position, entrance, shift, previous } = useOrbitMotion(
-    games,
-    index,
-    tab,
-    way,
-    reduced || mini || aside,
-  )
-  const game = games[index]
-  const hero = pictures ? game?.hero : undefined
+  const still = reduced || mini || aside
+  const rings = useOrbitMotion(games, index, tab, way, still)
   return (
     <View
       testID="orbit"
@@ -119,26 +207,7 @@ export function Orbit({
         ...(mini ? { left: -619, top: -338, transform: [{ scale: 0.48 }] } : {}),
       }}
     >
-      <View
-        style={{ ...screen, backgroundColor: colour(game?.id ?? '') }}
-        transition={reduced ? false : { duration: 500, props: ['backgroundColor'] }}
-      />
-      <View
-        style={{
-          ...screen,
-          backgroundGradient: {
-            angle: 110,
-            stops: [
-              [0, '#b85424bc'],
-              [0.54, '#4e215300'],
-              [1, '#070f30cf'],
-            ],
-          },
-        }}
-      />
-      {hero ? (
-        <Image key={hero} source={hero} resizeMode="cover" style={{ ...screen, opacity: 0.32 }} />
-      ) : null}
+      <Behind game={games[index]} tab={tab} pictures={pictures} still={still} />
       <View
         style={{
           ...screen,
@@ -157,12 +226,14 @@ export function Orbit({
       <View
         style={{
           ...screen,
+          // No wider than it shows, as the cases are beside it.
+          width: 998,
           backgroundGradient: {
             angle: 90,
             stops: [
               [0, '#06051180'],
-              [0.26, '#0805134a'],
-              [0.52, '#09051300'],
+              [0.5, '#0805134a'],
+              [1, '#09051300'],
             ],
           },
         }}
@@ -171,15 +242,9 @@ export function Orbit({
         style={aside ? { ...screen, left: -218, top: -2, transform: [{ scale: 0.44 }] } : screen}
       >
         <Image source={sky} resizeMode="stretch" style={screen} />
-        {previous ? (
-          <Ring
-            key={previous.tab}
-            games={previous.games}
-            position={previous.index}
-            shift={shift - Math.sign(tab - previous.tab) * 1000}
-          />
-        ) : null}
-        <Ring key={tab} games={games} position={position} entrance={entrance} shift={shift} />
+        {rings.map(({ slot, ...ring }) => (
+          <Ring key={slot} {...ring} />
+        ))}
       </View>
     </View>
   )

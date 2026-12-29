@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import type { Game } from '@/lib/games'
 import { system } from '@/lib/systems'
 
@@ -76,8 +76,25 @@ function project(offset: number, count: number) {
   const shoulder = Math.cos(near)
   const front = clamp(1 - Math.acos(clamp(depth)) / Math.abs(near))
   const zoom = mix(0.25, 0.53, clamp((depth + 1) / (shoulder + 1))) + 0.47 * front ** 1.45
-  const opacity = mix(0.58, 1, smooth(depth)) * (0.09 + 0.91 * smooth((x - 440) / 315))
-  return { x, base, zoom, opacity, tilt: Math.sin(angle) * 4 }
+  const opacity = 0.09 + 0.91 * smooth((x - 440) / 315)
+  return { x, base, zoom, opacity, light: mix(0.58, 1, smooth(depth)), tilt: Math.sin(angle) * 4 }
+}
+
+/** A case that is smaller than this is at the back, where no shadow shows. The two beside the
+ * chosen one rest at 0.53, and the next ones pass this where they are faint or off the screen. */
+export const FAR = 0.47
+
+/** Where the case of a place comes from as the ring opens, and how far it has come. The first two
+ * are there at once; the others come out of the distance, the nearest ones last. */
+function arrival(offset: number, count: number, entrance: number) {
+  const i = wrap(offset, count)
+  if (i < 2) {
+    const way = settle(entrance / 0.8)
+    return { x: 960 + 565 * i, base: 765 + 7 * i, zoom: 1 - 0.24 * i, opacity: 1, way }
+  }
+  const distance = Math.min(i, count - i)
+  const way = settle((entrance - 0.36 - Math.max(0, 5 - distance) * 0.055) / 0.36)
+  return { x: 1490, base: 365, zoom: 0.22, opacity: way, way }
 }
 
 /** A fractional position rotates every case together. The seam for large libraries
@@ -99,33 +116,142 @@ export function orbitPlaces(games: Game[], position: number, entrance = 1) {
     const width = Math.round(w * scale)
     const height = Math.round(h * scale)
     const point = project(offset, count)
-    const front = offset === 0 || offset === 1
-    const fan = front
-      ? settle(entrance / 0.8)
-      : settle((entrance - 0.36 - Math.max(0, 5 - distance) * 0.055) / 0.36)
-    const x = mix(front ? 960 + 565 * offset : 1490, point.x, fan)
-    const zoom = mix(front ? 1 - 0.24 * offset : 0.22, point.zoom, fan)
+    // Between two places in a ring that turns while it opens, it is between their ways in as well.
+    const before = arrival(Math.floor(offset), count, entrance)
+    const after = arrival(Math.ceil(offset), count, entrance)
+    const from = (what: keyof typeof before) =>
+      mix(before[what], after[what], offset - Math.floor(offset))
+    const x = mix(from('x'), point.x, from('way'))
+    const zoom = mix(from('zoom'), point.zoom, from('way'))
     // The bottom centre rides the guide even on short, landscape boxes.
-    const base = mix(front ? 765 + 7 * offset : 365, point.base, fan)
-    const y = base - (height * zoom) / 2
-    const opacity = point.opacity * (front ? 1 : fan)
-    return { game, distance, x, y, zoom, width, height, scale, opacity, tilt: point.tilt }
+    const y = mix(from('base'), point.base, from('way')) - (height * zoom) / 2
+    const opacity = point.opacity * from('opacity')
+    // Darker at the back, not seen through: that would take a layer of its own for each case.
+    const dark = 1 - (1 - Math.min(0.3, distance * 0.23)) * point.light
+    return { game, distance, x, y, zoom, width, height, scale, opacity, dark, tilt: point.tilt }
   }).sort((a, b) => a.zoom - b.zoom)
 }
 
+/** From one value to another. `start` may still be to come. */
+interface Move {
+  from: number
+  to: number
+  start: number
+}
+/** Milliseconds. The film holds still for a moment, as a wheel does before it gives. */
+const LAST = { turn: 560, open: 840, slide: 650, hold: 40 } as const
+/** After this long a ring rests again: in the same tab, and in another one. */
+export const RESTS = { turn: LAST.turn, slide: LAST.hold + LAST.slide } as const
+
+const moves = (move: Move | undefined, last: number, now: number): move is Move =>
+  move !== undefined && now < move.start + last
+const between = ({ from, to, start }: Move, last: number, now: number) =>
+  mix(from, to, settle((now - start) / last))
+
+/** The ring of one tab. It turns and opens by itself, and has its place on a film of rings. */
 interface Ring {
+  tab: number
+  games: Game[]
+  /** Each cover that is found makes another list, but of the same games. */
+  ids: string
+  index: number
+  /** No other ring has the same. The one of a tab may be there twice, on its way out and in. */
+  slot: number
+  /** `to` counts on past the last game, so that a held button never makes the ring swing back. */
+  turn?: Move
+  /** When it began to open. */
+  opened?: number
+}
+interface Motion {
+  /** The one of the chosen tab is the last. */
+  rings: Ring[]
+  /** Which place on the film is seen. */
+  slide?: Move
+  instant: boolean
+}
+
+/** A ring that is this far from its place is gone. In design pixels, as its shift. */
+export const GONE = 960
+const APART = 1000
+
+const position = ({ index, turn }: Ring, now: number) =>
+  moves(turn, LAST.turn, now) ? between(turn, LAST.turn, now) : index
+const place = ({ rings, slide }: Motion, now: number) =>
+  moves(slide, LAST.slide, now) ? between(slide, LAST.slide, now) : (rings.at(-1)?.slot ?? 0)
+const opens = ({ opened }: Ring, now: number) => opened !== undefined && now < opened + LAST.open
+
+/** The rings that are seen at this moment. The one of the chosen tab is the last. */
+export function orbitRings(motion: Motion, now: number) {
+  const at = place(motion, now)
+  const chosen = motion.rings.at(-1)
+  return motion.rings
+    .map((ring) => ({
+      slot: ring.slot,
+      games: ring.games,
+      position: position(ring, now),
+      entrance: opens(ring, now) ? (now - (ring.opened ?? 0)) / LAST.open : 1,
+      shift: (ring.slot - at) * APART,
+    }))
+    .filter(({ slot, shift }) => slot === chosen?.slot || Math.abs(shift) < GONE)
+}
+
+interface Input {
   games: Game[]
   index: number
   tab: number
-}
-interface Frame {
-  position: number
-  entrance: number
-  shift: number
-  previous?: Ring
+  /** 1 for Right and -1 for Left: with two games the index does not tell. */
+  way: number
+  /** Nothing moves. */
+  instant: boolean
 }
 
-/** Tick only while moving. Each new input starts at the last drawn position. */
+/** What moves from `now` on. It starts from what is seen, whatever was still moving. */
+export function orbitMotion(motion: Motion | undefined, input: Input, now: number): Motion {
+  const { games, index, tab, way, instant } = input
+  const fresh = { tab, games, ids: games.map((game) => game.id).join(' '), index }
+  const last = motion?.rings.at(-1)
+  if (!motion || !last || instant) {
+    const opened = instant || !games.length ? undefined : now
+    return { rings: [{ ...fresh, slot: 0, opened }], instant }
+  }
+  if (last.tab !== tab) {
+    const from = place(motion, now)
+    // One that has not come into view yet is left out, and the next takes its place.
+    const kept = motion.rings.filter((ring) => Math.abs(ring.slot - from) * APART < GONE)
+    const back = kept.find((r) => r.tab === tab && r.ids === fresh.ids && r.index === index)
+    let slot = back?.slot ?? last.slot
+    // From a tab far away it is one place too, but none that another ring has.
+    while (!back && kept.some((ring) => ring.slot === slot)) slot += Math.sign(tab - last.tab)
+    const start = moves(motion.slide, LAST.slide, now) ? now : now + LAST.hold
+    return {
+      rings: [
+        ...kept.filter((ring) => ring !== back),
+        back ? { ...back, games } : { ...fresh, slot },
+      ],
+      slide: { from, to: slot, start },
+      instant,
+    }
+  }
+  const ring: Ring = { ...last, ...fresh }
+  if (!last.games.length && games.length) ring.opened = now
+  const goal = moves(last.turn, LAST.turn, now) ? last.turn.to : last.index
+  const step = turn(last.index, index, games.length)
+  if (last.ids !== ring.ids) {
+    // Others stand around the chosen game now. A turn goes on, to where that one is in the list.
+    // One alone has no place to come from.
+    if (games.length < 2) ring.turn = undefined
+    else if (last.turn) ring.turn = { ...last.turn, from: last.turn.from + index - goal, to: index }
+  } else if (Math.abs(step) === 1) {
+    const to = goal + (games.length === 2 ? way : step)
+    ring.turn = { from: position(last, now), to, start: now }
+  } else if (step) ring.turn = undefined
+  return { ...motion, rings: [...motion.rings.slice(0, -1), ring], instant }
+}
+
+/** A clock that nobody sets, or what has long come to rest would move again. */
+const clock = () => performance.now()
+
+/** The rings to draw. Ticks only while something moves. */
 export function useOrbitMotion(
   games: Game[],
   index: number,
@@ -133,67 +259,38 @@ export function useOrbitMotion(
   way: number,
   instant: boolean,
 ) {
-  const last = useRef<Ring>({ games: [], index, tab })
-  /** Where the ring is turning to. It counts on past the last game, so that a held button never
-   * makes it swing back. */
-  const goal = useRef(index)
-  // A cover or a background that comes in makes another list of the same games.
-  const ids = useMemo(() => games.map((game) => game.id).join(' '), [games])
-  const now = useRef({ games, way })
-  now.current = { games, way }
-  const [frame, setFrame] = useState<Frame>({
-    position: index,
-    entrance: instant ? 1 : 0,
-    shift: 0,
-  })
-  const current = useRef(frame)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a ring that turns goes on when only what is known of its games has changed
-  useLayoutEffect(() => {
-    const { games, way } = now.current
-    const prev = last.current
-    last.current = { games, index, tab }
-    const swap = prev.tab !== tab
-    const entering = !prev.games.length && games.length > 0
-    const delta = turn(prev.index, index, games.length)
-    const rotating =
-      prev.games.length === games.length &&
-      prev.games[index]?.id === games[index]?.id &&
-      Math.abs(delta) === 1
-    const from = current.current.position
-    const end: Frame = { position: index, entrance: 1, shift: 0 }
-    const draw = (next: Frame) => {
-      current.current = next
-      setFrame(next)
-    }
-    if (instant || !games.length || (!swap && !entering && !rotating)) {
-      goal.current = index
-      draw(end)
-      return
-    }
-    goal.current = rotating && !swap ? goal.current + (games.length === 2 ? way : delta) : index
-    const to = goal.current
-    const start = Date.now()
-    const duration = swap ? 690 : entering ? 840 : 560
+  const input = { games, index, tab, way, instant }
+  const [kept, setMotion] = useState(() => orbitMotion(undefined, input, clock()))
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  let motion = kept
+  const last = motion.rings.at(-1)
+  // Not in an effect: the first picture after a press would show where it all ends.
+  if (
+    last?.games !== games ||
+    last.index !== index ||
+    last.tab !== tab ||
+    motion.instant !== instant
+  ) {
+    motion = orbitMotion(motion, input, clock())
+    setMotion(motion)
+  }
+  useEffect(() => {
+    const end = Math.max(
+      (motion.slide?.start ?? 0) + LAST.slide,
+      ...motion.rings.map(({ turn, opened }) =>
+        Math.max((turn?.start ?? 0) + LAST.turn, (opened ?? 0) + LAST.open),
+      ),
+    )
     let timer: ReturnType<typeof setTimeout>
-    const tick = () => {
-      const t = (Date.now() - start) / duration
-      if (t >= 1) {
-        goal.current = index
-        draw(end)
-        return
-      }
-      if (swap) {
-        const shift = Math.sign(tab - prev.tab) * (1 - settle(Math.max(0, t - 0.06) / 0.94)) * 1000
-        draw({ ...end, previous: prev, shift })
-      } else if (entering) draw({ ...end, entrance: t })
-      else draw({ ...end, position: mix(from, to, settle(t)) })
-      timer = setTimeout(tick, 16)
+    const next = () => {
+      if (clock() < end)
+        timer = setTimeout(() => {
+          tick()
+          next()
+        }, 16)
     }
-    tick()
+    next()
     return () => clearTimeout(timer)
-  }, [ids, index, tab, instant])
-  useLayoutEffect(() => {
-    last.current.games = games
-  }, [games])
-  return frame
+  }, [motion])
+  return orbitRings(motion, clock())
 }
