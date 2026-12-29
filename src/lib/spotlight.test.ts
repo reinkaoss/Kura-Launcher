@@ -38,6 +38,11 @@ it('says something true about each', () => {
     done: { playSeconds: 90_000, trophies: cups(40, 40) },
     brief: { playSeconds: 3600 },
     none: { playSeconds: 90_000, trophies: cups(0, 0) },
+    // Played on another console.
+    away: { trophies: cups(40, 40) },
+    near: { trophies: cups(39, 40) },
+    some: { trophies: cups(3, 40) },
+    untouched: { trophies: cups(0, 40) },
   }
   const games = Object.keys(stats).map((id) => game(id))
   const pages = spotlight(games[0] as Game, games, (g) => stats[g.id], NOW)
@@ -50,6 +55,10 @@ it('says something true about each', () => {
     done: 'All trophies earned. 40 of them, in 25 h.',
     brief: 'Only just begun. 1 h so far.',
     none: 'Pick up where you left off. 25 h so far.',
+    away: 'All trophies earned. 40 of them.',
+    near: 'One trophy to go. 39 of 40.',
+    some: 'How about this one?. About some',
+    untouched: 'Not started yet. About untouched',
   })
 })
 

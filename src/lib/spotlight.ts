@@ -28,16 +28,25 @@ function reasonFor(
 ): [Reason, title: string, text?: string] {
   if (!stats) return ['plain', 'How about this one?', about]
   const { playSeconds = 0, lastPlayed: when, trophies } = stats
-  if (!playSeconds)
-    return when === undefined
-      ? ['never', 'Not started yet', about]
-      : ['plain', 'How about this one?', about]
-  const time = playTime(playSeconds)
+  // Trophies may have been earned on another console, which kept the time to itself.
+  const time = playSeconds ? playTime(playSeconds) : undefined
   const last = when === undefined ? '' : ` Last played: ${lastPlayed(when, now)}.`
   if (trophies?.total && trophies.earned === trophies.total)
-    return ['done', 'All trophies earned', `${trophies.total} of them, in ${time}.`]
+    return [
+      'done',
+      'All trophies earned',
+      `${trophies.total} of them${time ? `, in ${time}` : ''}.`,
+    ]
   if (trophies && trophies.total - trophies.earned === 1)
-    return ['one', 'One trophy to go', `${trophies.earned} of ${trophies.total} after ${time}.`]
+    return [
+      'one',
+      'One trophy to go',
+      `${trophies.earned} of ${trophies.total}${time ? ` after ${time}` : ''}.`,
+    ]
+  if (!time)
+    return when === undefined && !trophies?.earned
+      ? ['never', 'Not started yet', about]
+      : ['plain', 'How about this one?', about]
   if (most) return ['most', 'Your most played game', `${time} so far.${last}`]
   if (when !== undefined && now - when > LONG * DAY)
     return ['since', 'It has been a while', `${time} so far.${last}`]

@@ -330,7 +330,9 @@ function ShelfPage() {
   )
 
   // Also while something about that game is open, but no longer once anything is being started.
-  useMusic(game?.installed && !BUSY[mode] ? game.id : undefined)
+  const [watched, setWatched] = useState<string>()
+  const heard = (mode === 'ambient' && games.find((g) => g.id === watched)) || game
+  useMusic(heard?.installed && !BUSY[mode] ? heard.id : undefined)
 
   /** `start`: at its first game, wherever that tab was left. */
   const openTab = (next: TabId, start = false) => {
@@ -358,6 +360,9 @@ function ShelfPage() {
   // The desktop preview has no console to check for installed games.
   const canPlay = (g: Game) => settings.launching && (g.installed || !onConsole)
 
+  /** The tab to find a game on: this one, unless it is not a game of this tab. */
+  const tabOf = (g: Game): TabId => (onTab.some((other) => other.id === g.id) ? shelf : 'all')
+
   const play = async (g: Game) => {
     if (mode === 'launching' || mode === 'closing') return
     // There is nothing to start, but there is something to read.
@@ -378,7 +383,7 @@ function ShelfPage() {
     setMode('launching')
     try {
       // First of all: websrv closes this app before it answers, and the helper waits for it.
-      await readyToLeave(client, () => update({ place: { shelf, game: g.id } }))
+      await readyToLeave(client, () => update({ place: { shelf: tabOf(g), game: g.id } }))
       const { exit } = await native.custom.launcher.launch({ titleId: g.id, ownTitleId: titleId })
       if (exit) {
         // The game starts once this app is gone. Until then nothing else may be started.
@@ -477,7 +482,12 @@ function ShelfPage() {
   const show = (other: Game) => {
     about.current = other.id
     before.current = 'shelf'
-    setPlace({ shelf: onShelf.some((g) => g.id === other.id) ? shelf : 'all', game: other.id })
+    const next = tabOf(other)
+    if (next !== shelf && game) spots[shelf] = game.id
+    // A filter that leaves it out would send Back to another game.
+    if (!filterGames([other], filters[next] ?? {}, preferences).length) filters[next] = {}
+    setFilter(filters[next] ?? {})
+    setPlace({ shelf: next, game: other.id })
   }
   // The list may change behind it. Nothing is ever done to the game that comes instead.
   const gone = ['panel', 'details'].includes(mode) && game?.id !== about.current
@@ -854,6 +864,7 @@ function ShelfPage() {
           anchor={shelfRef}
           close={() => setMode('shelf')}
           canPlay={canPlay}
+          onShow={setWatched}
           play={(other) => {
             show(other)
             setMode('shelf')

@@ -30,8 +30,7 @@ export function useInactivity(seconds: number, enter: () => void) {
 
 /** How long each game is shown, and the buttons after one was pressed. */
 const PAGE_MS = 12_000
-const BUTTONS_MS = 15_000
-const TICK_MS = 250
+const BUTTONS_MS = 10_000
 const ROOM = { width: 480, height: 150 }
 
 /** The picture of a game, which comes in over the one before. */
@@ -54,24 +53,6 @@ function Picture({ game, reduced }: { game: Game; reduced: boolean }) {
   )
 }
 
-/** How long it is until the next game. */
-function Countdown() {
-  const [ticks, setTicks] = useState(0)
-  useEffect(() => {
-    const timer = setInterval(() => setTicks((n) => n + 1), TICK_MS)
-    return () => clearInterval(timer)
-  }, [])
-  const width = 120
-  return (
-    <View className="h-[6px] overflow-hidden rounded-full bg-white/25" style={{ width }}>
-      <View
-        className="h-[6px] rounded-full bg-white"
-        style={{ width: Math.min(width, Math.round((ticks * TICK_MS * width) / PAGE_MS)) }}
-      />
-    </View>
-  )
-}
-
 /** Cinema mode: the pictures of your games on the whole screen, one after the other. */
 export function Idle({
   game: first,
@@ -83,6 +64,7 @@ export function Idle({
   canPlay,
   play,
   details,
+  onShow,
 }: {
   /** The one that it begins with. */
   game: Game
@@ -94,6 +76,8 @@ export function Idle({
   canPlay: (game: Game) => boolean
   play: (game: Game) => void
   details: (game: Game) => void
+  /** Which one is on the screen, and nothing once it closes. */
+  onShow: (id: string | undefined) => void
 }) {
   const focus = useDialogFocus({ returnFocusTo: anchor })
   const now = useClock()
@@ -110,20 +94,31 @@ export function Idle({
       setPlace(({ at }) => ({ at: (at + by + pages.length) % pages.length, before: at })),
     [pages],
   )
+  const shown = presses > 0
+  // While the buttons are there it waits, or Cross could start a game that has only just come.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `at` starts the wait again
   useEffect(() => {
-    if (pages.length < 2) return
+    if (shown || pages.length < 2) return
     const timer = setTimeout(() => go(1), PAGE_MS)
     return () => clearTimeout(timer)
-  }, [at, pages, go])
+  }, [at, pages, go, shown])
   useEffect(() => {
     if (!presses) return
     const timer = setTimeout(() => setPresses(0), BUTTONS_MS)
     return () => clearTimeout(timer)
   }, [presses])
-  const game = page?.game ?? first
+  // As it is now: its picture may have been found since, or the game deleted.
+  const id = page?.game.id
+  const known = games.find((g) => g.id === id)
+  const game = known ?? page?.game ?? first
+  const playable = known !== undefined && canPlay(known)
+  useEffect(() => {
+    onShow(id)
+    return () => onShow(undefined)
+  }, [id, onShow])
+  /** The button that is held: the engine sends it again and again. */
+  const held = useRef<string>(undefined)
   const below = before === undefined ? undefined : pages[before]?.game
-  const shown = presses > 0
   const title = (
     <Lines width={820} size={60} bold className="text-white">
       {game.title}
@@ -136,9 +131,9 @@ export function Idle({
           testID="cinema-page"
           autoFocus
           className="flex-1"
-          // The first press only brings the buttons, or it would start a game nobody asked for.
+          // The first press only brings the buttons, or it would do something nobody asked for.
           onPress={() => {
-            if (shown && canPlay(game)) play(game)
+            if (shown && playable) play(game)
             else setPresses((n) => n + 1)
           }}
           onKey={(e) => {
@@ -146,7 +141,10 @@ export function Idle({
             if (button === 'cross' || button === 'circle') return
             e.preventDefault()
             e.stopPropagation()
-            if (phase !== 'down') return
+            const again = held.current === button
+            held.current = phase === 'down' ? button : undefined
+            if (phase !== 'down' || again) return
+            if (!shown) return setPresses(1)
             if (button === 'square' || button === 'down') return details(game)
             setPresses((n) => n + 1)
             if (pages.length > 1 && (button === 'left' || button === 'right'))
@@ -201,13 +199,15 @@ export function Idle({
               fade(shown, reduced),
             )}
           >
-            {canPlay(game) ? <PlayPill>{isTile(game.system) ? 'Open' : 'Play'}</PlayPill> : null}
+            {playable ? <PlayPill>{isTile(game.system) ? 'Open' : 'Play'}</PlayPill> : null}
             <Hint button="square" label="Details" />
             <Hint button="circle" label="Back" />
             {pages.length > 1 ? (
               <View className="ml-auto flex-row items-center gap-[20px]">
+                <Text className="text-[24px] font-medium text-white/85">
+                  {at + 1} of {pages.length}
+                </Text>
                 <Hint button="right" label="Next" />
-                <Countdown key={game.id} />
               </View>
             ) : null}
           </View>

@@ -2,14 +2,16 @@ import {
   FocusScope,
   Icon,
   Image,
+  type KeyPayload,
   type NativeHandle,
   Pressable,
   Text,
   useAppInfo,
+  usePadButton,
   View,
 } from '@prosperokit/react'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import { type RefObject, useRef, useState } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type Game, isTitled } from '@/lib/games'
 import { cue } from '@/lib/sounds'
@@ -38,7 +40,8 @@ export function Artwork({ game }: { game: Game }) {
           style={{ width: 1920, height: 1080 }}
         />
       ) : (
-        <View className="flex-1 items-center justify-center">
+        // Clear of the text, which begins at the left.
+        <View className="flex-1 items-end justify-center pr-[140px]">
           <Cover game={game} width={544} height={710} />
         </View>
       )}
@@ -55,6 +58,33 @@ const cardWidth = (id: SystemId) => Math.max(NARROW, boxSize(id, 250, ROW.height
 
 /** A button that is seen on any picture, and white only while it has the focus. */
 const SOFT = 'border-transparent bg-white/15 focus:border-transparent focus:bg-ps-selection'
+
+/** The engine repeats a direction after 350 ms, and then every 80 ms. */
+const FIRST_REPEAT_MS = 400
+const NEXT_REPEAT_MS = 200
+
+/** Whether Down may still be held from before this was opened, which it can be opened with. */
+function useHeldDown() {
+  const [held, setHeld] = useState(true)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const releaseIn = (ms: number) => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setHeld(false), ms)
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it opens
+  useEffect(() => {
+    releaseIn(FIRST_REPEAT_MS)
+    return () => clearTimeout(timer.current)
+  }, [])
+  usePadButton(
+    'down',
+    (e) => {
+      if (held) releaseIn((e.nativeEvent as KeyPayload).phase === 'up' ? 0 : NEXT_REPEAT_MS)
+    },
+    { phase: 'both' },
+  )
+  return held
+}
 
 interface Props {
   game: Game
@@ -98,7 +128,8 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
   const button = useRef<NativeHandle>(null)
   const firstCard = useRef<NativeHandle>(null)
   const lastCard = useRef<NativeHandle>(null)
-  const below = others.length ? firstCard : undefined
+  const held = useHeldDown()
+  const below = held ? button : others.length ? firstCard : undefined
   const platform = useAppInfo().platform
   const facts = [
     genre,
@@ -110,8 +141,12 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
     stats?.playSeconds != null && `Play time ${playTime(stats.playSeconds)}`,
     stats?.lastPlayed != null && `Last played ${lastPlayed(stats.lastPlayed, Date.now())}`,
   ].filter(Boolean)
-  /** The trophies stand where the other games are, until one of those has the focus. */
-  const cups = trophies && trophies.total > 0 && !among ? trophies : undefined
+  /**
+   * The trophies stand where the other games are, until one of those has the focus. With no
+   * other game nothing would ever make room for the screenshots.
+   */
+  const covered = among || (!others.length && screenshots.length > 0)
+  const cups = trophies && trophies.total > 0 && !covered ? trophies : undefined
   // A logo in the picture itself would be read through the buttons.
   const [left, middle] = isTitled(game) ? ['fa', 'e6'] : ['f2', '8c']
   const title = (
