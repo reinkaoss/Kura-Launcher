@@ -257,7 +257,11 @@ function ShelfPage() {
   useEffect(() => {
     if (drawing) stage.do('motion', { reduced: settings.reducedMotion })
   }, [drawing, settings.reducedMotion])
-  const arrived = useArrived(game && `${layout} ${game.id}`, settings.reducedMotion || plain)
+  // In a grid or a list there is no case on its way.
+  const arrived = useArrived(
+    game && `${layout} ${game.id}`,
+    settings.reducedMotion || plain || browsing,
+  )
   // A disc comes out of its case over the picture of its game, whatever the others have there.
   const pictures = view === 'Disc' || preferences.backdrop === 'Game picture'
   // Nothing flows where it cannot be seen, and nothing at all once the page is left.
