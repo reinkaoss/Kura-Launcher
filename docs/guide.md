@@ -75,7 +75,7 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   program notices it instead, and about three seconds later it asks the home screen for this app, as its tile there does. The
   app comes back as you left it. A short press only opens the Control Centre and does not count.
 - **After a game** it comes back two seconds after the console has closed that, and ten when anything looks like a game that
-  is just starting. A busy console is asked again each second.
+  is just starting. A busy console is asked again each second, but only once while a game may be starting.
 - **After the jailbreak** it waits five seconds in which nothing else opens, and until a page of the browser is closed: an
   app that is opened then stays behind that page. When that takes more than ten seconds, it says so on the screen.
 - **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the

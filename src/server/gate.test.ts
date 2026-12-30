@@ -284,10 +284,10 @@ describe('the way around the gate', () => {
       'open(FOLDER "/home.new", O_WRONLY | O_CREAT | O_TRUNC, 0644)',
       'rename(FOLDER "/home.new", FOLDER "/home.txt")',
       'open(FOLDER "/home.txt", O_RDONLY)',
+      'rename(FOLDER "/home.log", FOLDER "/home.old.log")',
       'mkdir(FOLDER, 0755)',
       'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
       'open("/dev/null", O_RDWR)',
-      'rename(FOLDER "/home.log", FOLDER "/home.old.log")',
       'open(FOLDER "/launch.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
     ])
     expect(code).not.toMatch(
@@ -338,7 +338,7 @@ describe('the way around the gate', () => {
     expect(plain('home.c').match(asks)).toEqual(['sceLncUtilLaunchApp(shelf, argv, &param)'])
     // And home.c asks for the shelf from one place only.
     expect(plain('home.c').match(/(?<!static int )\bopen_shelf\s*\([^)]*\)/g)).toEqual([
-      'open_shelf(slow ? 0 : first ? 1 : BUSY_ASKS, &before, first)',
+      'open_shelf(enough == CALM ? 0 : first ? 1 : BUSY_ASKS, &before, first, works)',
     ])
     // A game is asked for in front of the shelf in one place only, once, and when it is installed.
     expect(starts.match(/(?<!int )\bask_for\(/g)).toHaveLength(1)

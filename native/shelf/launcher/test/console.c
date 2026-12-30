@@ -62,6 +62,10 @@ int sceUserServiceGetForegroundUser(uint32_t *user) {
   char resting[512];
   snprintf(resting, sizeof resting, "%s", in("resting"));
   rename(resting, in("closing"));
+  /* The second sign of the home screen may go at this very moment. */
+  char last[512];
+  snprintf(last, sizeof last, "%s", in("shell-at-last"));
+  rename(last, in("shell"));
   comes_closer("closing");
   comes_closer("screen");
   if (access(in("nobody"), F_OK) == 0) return (int)0x80960009;

@@ -91,12 +91,12 @@ enum { CTL_KERN = 1, KERN_PROC = 14, KERN_PROC_PROC = 8 };
 #define PORT 9167
 #define MOUNTS_PORT 10101
 #define FOLDER "/data/ps5-theme"
-#define MOST_LINES 500 /* in home.log, which begins anew after that, and with each start */
+#define MOST_LINES 500 /* in home.log, which begins anew after that */
 #endif
 
 /* Raised with every change of this program: the shelf replaces one that says less, or nothing.
  * `home.rs` has the same. */
-#define VERSION "2"
+#define VERSION "3"
 
 /* All in seconds. */
 enum {
@@ -116,8 +116,9 @@ enum {
   HANDS_OVER = 60,   /* from the end of the shelf to the game that it has started: in launch.c up to 16
                         for that to come by itself, 12 for the folder of the shelf, 16 after a refusal
                         and 13 while it is busy */
-  MAKES_WAY = 20,    /* for the shelf to close once it has said that it starts a game. A start that failed
-                        with the shelf still open keeps the return after the PS button away that long */
+  MAKES_WAY = 35,    /* for the shelf to close once it has said that it starts a game: launch.c waits 30
+                        for that. A start that failed with the shelf still open keeps the return after the
+                        PS button away that long */
   GIVES_UP = 60,     /* on a console that does not answer */
   LEFT = 3,          /* on the home screen before the shelf is brought back. Its second sign may come
                         later than the first, and an app that is closed there runs a little longer */
@@ -372,13 +373,20 @@ static int an_app_shows(void) {
 }
 
 /* What it saw and did, for whoever wants to know why the shelf came back, or did not. */
-static int goes_on; /* in the log of the program that this one has replaced */
-
 static void note(const char *format, ...) {
-  static int lines;
-  if (lines >= MOST_LINES) lines = 0;
-  int anew = !lines++ && !goes_on;
-  goes_on = 0;
+  static int lines, begun;
+  int anew = lines >= MOST_LINES;
+  if (anew) lines = 0;
+  lines++;
+  if (!begun) {
+    /* home.old.log is for the time before a restart. One that has taken the place of another goes on
+     * in the same log, unless that is long already. */
+    struct stat log;
+    begun = 1;
+    if (!replaced || stat(FOLDER "/home.log", &log) != 0 || log.st_size >= 60000) {
+      rename(FOLDER "/home.log", FOLDER "/home.old.log");
+    }
+  }
   char text[256];
   long long ms = clock_ms();
   time_t now = (time_t)(ms / 1000);
@@ -620,8 +628,9 @@ static int is_new(const folders *seen, const folders *before) {
 }
 
 /* 0, or why not. 1: not now, as nobody is logged in yet, something else was opened or the console
- * goes to sleep. `before` are the folders that there are, and `first` as in main(). */
-static int open_shelf(int asks, const folders *before, int first) {
+ * goes to sleep. `before` are the folders that there are, and `first` as in main(). `worked`: the
+ * second sign of the home screen was there when main() looked. */
+static int open_shelf(int asks, const folders *before, int first, int worked) {
   launch_param param;
   memset(&param, 0, sizeof param);
   param.size = sizeof param;
@@ -632,7 +641,9 @@ static int open_shelf(int asks, const folders *before, int first) {
   const char *argv[] = {0};
   /* Each question to the console takes time, and so does the start. */
   if (an_app_shows() || power_now() != WORKING) return 1;
+  /* Gone since then, an app was chosen just now. */
   int shell = shell_works();
+  if (worked && !shell) return 1;
   for (;;) {
     long long began = clock_ms();
     int result = sceLncUtilLaunchApp(shelf, argv, &param);
@@ -698,14 +709,7 @@ int main(void) {
   /* Whether to open the shelf, and what has to end before that: the last app that was in front,
    * and the last one of the console's own. `first` until the shelf was open once: then it may take
    * a while before it can be, and what was used for the jailbreak may be open. */
-  if (stays) {
-    /* home.old.log is for the time before a restart. Sent by the shelf to take the place of the one
-     * from a list, this goes on in the same log, unless that is long already. */
-    struct stat log;
-    goes_on = replaced && stat(FOLDER "/home.log", &log) == 0 && log.st_size < 60000;
-    if (!goes_on) rename(FOLDER "/home.log", FOLDER "/home.old.log");
-    note("version " VERSION ", %s", asked ? "sent by the shelf" : "from a list");
-  }
+  if (stays) note("version " VERSION ", %s", asked ? "sent by the shelf" : "from a list");
   int first = !asked, due = first, tries = TRIES_AT_START, alone = 0, slow = 0;
   int browsed = 0; /* for how long the browser has kept it from that, in tenths of a second */
   char left[16] = "", paused[16] = "";
@@ -717,7 +721,7 @@ int main(void) {
    * than usual once that has ended. That is `quick`, and only where nothing below counts seconds by its
    * rounds. */
   int runs = 0, behind = 0, waited, clears = 0, quick = 0;
-  int shell = 0; /* the second sign of the home screen, since nothing new came */
+  int shell = 0; /* the second sign of the home screen at the last look */
   int wanted = 0; /* the shelf was asked for and was not seen: it may have come unseen */
   int told = 0; /* that it waits for the browser */
   /* How long the shelf is open. When it was opened from here: since when it is gone, and how
@@ -740,7 +744,7 @@ int main(void) {
     quick = runs = 0;
     /* The console stopped this program meanwhile, so it has slept. */
     if (tick - last > 10 * SECOND) {
-      awake = calm = ours = 0;
+      awake = calm = ours = wanted = 0;
       stay_there();
     }
     if (called) {
@@ -759,7 +763,7 @@ int main(void) {
     }
     if (now != WORKING) {
       /* A shelf that was open until then has not crashed. */
-      calm = ours = 0;
+      calm = ours = wanted = 0;
       stay_there();
       if (up > 0) crashes = 0;
       continue;
@@ -877,11 +881,12 @@ int main(void) {
       quick = clears > 0 && others != UNKNOWN_APPS;
       continue;
     }
-    /* It goes when an app starts, in most cases once there is the folder of that. */
+    /* It goes when an app starts, in most cases once there is the folder of that, and is back once
+     * that is there. Either is something new. */
     int works = shell_works();
     if (calm == 0) shell = works;
-    calm = shell && !works ? 0 : calm + waited;
-    shell = shell && works;
+    calm = shell != works ? 0 : calm + waited;
+    shell = works;
     int enough = slow || (has_shell && !works) ? CALM : first ? AT_START : ENDED;
     if (calm < 10 * enough) {
       quick = !slow;
@@ -890,8 +895,9 @@ int main(void) {
 
     calm = 0;
     if (stays) note("opens it, after %d%s", enough, browser_is_open() ? ", behind the browser?" : "");
-    /* After the start it may not be mounted yet, which takes longer than being busy does. */
-    int result = open_shelf(slow ? 0 : first ? 1 : BUSY_ASKS, &before, first);
+    /* After the start it may not be mounted yet, which takes longer than being busy does. While an
+     * app may be starting, a busy console is not asked again. */
+    int result = open_shelf(enough == CALM ? 0 : first ? 1 : BUSY_ASKS, &before, first, works);
     if (stays && result == 1) note("not now");
     /* A slow start is no sleep: for that it has looked at the signals itself. */
     tick = clock_ms();
