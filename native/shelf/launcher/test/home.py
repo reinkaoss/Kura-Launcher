@@ -236,6 +236,16 @@ def it_waits_for_a_page_of_the_browser(c: Console):
     assert "sent by the shelf" in before, before
 
 
+def also_for_one_that_is_opened_while_the_console_is_busy(c: Console):
+    c.busy(1)
+    c.begin()
+    c.until(1)
+    c.set("browser", "")
+    c.stays(0.8)
+    (c.root / "browser").unlink()
+    c.opens(1.6)
+
+
 def but_not_after_a_game(c: Console):
     c.started()
     c.set("browser", "")

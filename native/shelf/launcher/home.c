@@ -607,8 +607,8 @@ static int is_new(const folders *seen, const folders *before) {
 }
 
 /* 0, or why not. 1: not now, as nobody is logged in yet, something else was opened or the console
- * goes to sleep. `before` are the folders that there are. */
-static int open_shelf(int asks, const folders *before) {
+ * goes to sleep. `before` are the folders that there are, and `first` as in main(). */
+static int open_shelf(int asks, const folders *before, int first) {
   launch_param param;
   memset(&param, 0, sizeof param);
   param.size = sizeof param;
@@ -645,7 +645,7 @@ static int open_shelf(int asks, const folders *before) {
     int other = sceLncUtilGetAppIdOfRunningBigApp() > 0 || an_app_shows();
     /* What is open now may be the shelf. */
     if (is_up(shelf)) return 0;
-    if (other || (shell && !shell_works())) return 1;
+    if (other || (shell && !shell_works()) || (first && browser_is_open())) return 1;
     /* The folder of the one before may go meanwhile. */
     if (others_open(&seen) != NO_APP || is_new(&seen, before)) return 1;
   }
@@ -863,7 +863,7 @@ int main(void) {
     calm = 0;
     if (stays) note("opens it, after %d%s", enough, browser_is_open() ? ", behind the browser?" : "");
     /* After the start it may not be mounted yet, which takes longer than being busy does. */
-    int result = open_shelf(slow ? 0 : first ? 1 : BUSY_ASKS, &before);
+    int result = open_shelf(slow ? 0 : first ? 1 : BUSY_ASKS, &before, first);
     if (stays && result == 1) note("not now");
     /* A slow start is no sleep: for that it has looked at the signals itself. */
     tick = clock_ms();
