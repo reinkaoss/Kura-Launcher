@@ -618,6 +618,39 @@ def one_that_came_unseen_before_a_sleep_is_left_where_it_is(c: Console):
     assert not any("focus" in line for line in c.log()), c.log()
 
 
+def nor_one_that_came_during_a_sleep_that_it_did_not_see(c: Console):
+    """The console stopped this program for longer than ten seconds."""
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.4)
+    c.set("absent", "")
+    c.quit()
+    c.until(1)
+    # It looks for the shelf for four seconds after it has asked: the stop comes after that.
+    time.sleep(0.8)
+    c.process.send_signal(signal.SIGSTOP)
+    time.sleep(0.2)
+    c.open(SHELF)
+    time.sleep(1.3)
+    c.process.send_signal(signal.SIGCONT)
+    time.sleep(2.5)
+    assert not any("focus" in line for line in c.log()), c.log()
+
+
+def a_long_log_is_not_gone_on_with(c: Console):
+    """One that takes the place of another goes on in its log, but not for ever."""
+    c.told_to_stay()
+    with (c.root / "own" / "home.log").open("a") as log:
+        log.write("x" * 61000 + "\n")
+    c.begin(f"HOME1 stay {SHELF}\n")
+    time.sleep(0.4)
+    assert len(c.kept()) > 61000 and 0 < len(c.kept("home.log")) < 2000, len(c.kept("home.log"))
+
+
 def told_to_stay_later_it_keeps_the_log_before_a_restart_too(c: Console):
     c.told_to_stay()
     c.show(5555)
