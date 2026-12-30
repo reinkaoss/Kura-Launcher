@@ -28,7 +28,7 @@ const adjustments = [
 const switches = [
   ['clock', 'Clock', 'Show the time on the home screen and in Cinema.'],
   [
-    'logo',
+    'logos',
     'Game logo',
     'Show the logo of the game instead of its title, as Disc and Orbit always do.',
   ],

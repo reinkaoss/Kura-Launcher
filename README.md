@@ -16,8 +16,6 @@ console. _Kura_ (蔵) is Japanese for the storehouse in which a family kept what
 > [!WARNING]
 > **This is an early version. Use it at your own risk.** I am not responsible for anything that happens to your console, your
 > games, your saves or your account. See the [disclaimer](#disclaimer).
->
-> **The newest build has a new look that has not run on a console yet.** If it does not open, hold **L2** while it starts.
 
 **Start here:** [1. What you need](#1-what-you-need) · [2. Install it](#2-install-it) · [3. Open it](#3-open-it) ·
 [4. Help test it](#4-help-test-it) · [5. Tell me what happened](#5-tell-me-what-happened)
@@ -70,27 +68,25 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 
 ✅ works on my PS5 (firmware 13.60) · ⚠️ not always · 🧪 not tried on a console yet: **your result helps most here**
 
-The look is new since 29/12/2026. The ✅ are from the version just before it, so it also helps to hear that they still work.
-
-|     | Try this                                    | This should happen                                                                    | So far                                      |
-| --- | ------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 1   | Look through your games                     | They are all there, each under the right console                                      | ✅                                          |
-| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again | 🧪 The question is new. Covers ✅           |
-| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move        | ✅ Music. 🧪 The sounds                     |
-| 4   | Press **✕** on a game                       | The app closes, the console's home screen shows for a moment, the game opens          | ✅                                          |
-| 5   | Close that game and open the app again      | It is still on the same game                                                          | 🧪                                          |
-| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                    | ✅ Showcase, Bookshelf, Disc. 🧪 The others |
-| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen          | 🧪                                          |
-| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back | 🧪                                          |
-| 9   | **Options → Show files**                    | You see the folder of the game. Nothing in it can be changed                          | ✅                                          |
+|     | Try this                                    | This should happen                                                                    | So far                            |
+| --- | ------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------- |
+| 1   | Look through your games                     | They are all there, each under the right console                                      | ✅                                |
+| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again | 🧪 The question is new. Covers ✅ |
+| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move        | ✅ Music. 🧪 The sounds           |
+| 4   | Press **✕** on a game                       | The app closes, the console's home screen shows for a moment, the game opens          | ✅                                |
+| 5   | Close that game and open the app again      | It is still on the same game                                                          | 🧪                                |
+| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                    | ✅                                |
+| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen          | ✅                                |
+| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back | 🧪                                |
+| 9   | **Options → Show files**                    | You see the folder of the game. Nothing in it can be changed                          | ✅                                |
 
 **Only when all of that works,** try it [as your home screen](#use-it-as-your-home-screen):
 
-|     | Try this                                                                   | This should happen                              | So far                            |
-| --- | -------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------- |
-| 10  | Switch on _Use as home screen_ in Settings, start a game and close it      | The app is back two or three seconds later      | ✅                                |
-| 11  | Hold the PS button in the app, then wait                                   | The app is back about five seconds later        | ⚠️ Changed since, not tried again |
-| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later | 🧪                                |
+|     | Try this                                                                   | This should happen                                        | So far |
+| --- | -------------------------------------------------------------------------- | --------------------------------------------------------- | ------ |
+| 10  | Switch on _Use as home screen_ in Settings, start a game and close it      | The app is back two or three seconds later                | ✅     |
+| 11  | Hold the PS button in the app, then wait                                   | The app is back about three seconds later, as you left it | ✅     |
+| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later           | 🧪     |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -143,7 +139,8 @@ Optional, and off until you switch it on. The console's own home screen stays as
   come back.
 - **A paused game is never closed.** While a game or another app is open, nothing happens. That includes the app you used for the
   jailbreak: close it first.
-- **After an update,** switch it off and on once, and replace `home.elf` where you put it.
+- **After an update,** open the app once: it replaces the older helper that still runs. That goes for an older `home.elf` in
+  your autoload list too.
 - **To turn it off,** use the same switch. It stays off after a restart too.
 
 More about [how it works and what can still go wrong](docs/guide.md#how-use-as-home-screen-works).

@@ -68,6 +68,8 @@ int sceLncUtilSetAppFocus(int app_id, int flag, int context);
 int sceLncUtilLaunchApp(const char *title_id, const char *argv[], launch_param *);
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 int sceLncUtilGetAppTitleId(uint32_t app_id, char *title_id);
+int sceKernelLoadStartModule(const char *, size_t, const void *, uint32_t, const void *, int *);
+intptr_t kernel_dynlib_dlsym(pid_t pid, uint32_t library, const char *name);
 int sceKernelOpenEventFlag(intptr_t *flag, const char *name);
 int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t *found);
 
@@ -79,6 +81,10 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 #define FOLDER "/data/ps5-theme"
 #define MOST_LINES 500 /* in home.log, which begins anew after that, and with each start */
 #endif
+
+/* Raised with every change of this program: the shelf replaces one that says less, or nothing.
+ * `home.rs` has the same. */
+#define VERSION "1"
 
 /* All in seconds. */
 enum {
@@ -92,10 +98,10 @@ enum {
   TOO_SHORT = 10,    /* open for less, the shelf may have crashed */
   HANDS_OVER = 20,   /* from the end of the shelf to the game that it has started */
   GIVES_UP = 60,     /* on a console that does not answer */
-  LEFT = 5,          /* on the home screen before the shelf is brought back. An app that is closed
-                        there still runs for up to four of them */
+  LEFT = 3,          /* on the home screen before the shelf is brought back. Its second sign may come
+                        later than the first, and an app that is closed there runs a little longer */
   AGAIN = 6,         /* left again within that, it stays behind */
-  COMES = 3,         /* back to the front, after that was asked for */
+  COMES = 5,         /* back to the front, after that was asked for */
 };
 /* How often to try. After the start the shelf itself may not be mounted yet. While nobody is
  * logged in, one is refused after each CALM: that goes on for five minutes. */
@@ -107,6 +113,8 @@ static char shelf[16] = "PPSA91671";
 /* What it was told to do. "stay": also bring the shelf back after the PS button. */
 static int stays;
 static const char *doing(void) { return stays ? "stay" : "on"; }
+/* For how long the shelf stays away, as it has said that it closes for a game. */
+static int makes_way;
 static int is_mode(const char *word) { return !strcmp(word, "on") || !strcmp(word, "stay"); }
 
 /* These are as in launch.c, which is left as it is. */
@@ -246,6 +254,8 @@ static int answer(int listener) {
   else if (told) word = "no";
   if (off || leave) word = off && keep("off") ? "off" : "bye";
   else if (strcmp(word, "ask") == 0) word = doing();
+  else if (strcmp(word, "version") == 0) word = VERSION;
+  else if (strcmp(word, "game") == 0) makes_way = HANDS_OVER;
   else if (!told) word = 0;
   if (word) snprintf(say, sizeof say, "%s\n", word);
   int said = write(s, say, strlen(say)) >= 0;
@@ -424,11 +434,37 @@ static struct {
   int app;       /* that of the shelf that `user` has opened */
   uint32_t user;
   int away;      /* how long the home screen is there instead */
-  uint32_t games;
+  uint32_t games; /* the folders of others while the shelf was still in front */
   int front;     /* how long the shelf has the screen since it was brought back */
   int asked;     /* since when it was asked to come back */
   int failed;    /* how often in a row it did not */
 } back = {.front = AGAIN};
+
+/* Asks the home screen for the shelf, as its own tile there does: a running app comes back as it
+ * was left. With sceLncUtilSetAppFocus the console only says that it is in front, and the home
+ * screen stays on the TV: seen on firmware 13.60. An app that has ended would be started, and that
+ * closes a paused game, so this is only for one that runs while nothing else is open. The library
+ * is the console's own. It is loaded into this program alone, and only looked up in. */
+static int ask_for_it(void) {
+  static int (*follow)(const char *link, void *who);
+  struct {
+    uint32_t size, user_id;
+  } who = {sizeof who, back.user};
+  if (!follow) {
+    int library =
+        sceKernelLoadStartModule("/system_ex/common_ex/lib/libSceShellUIUtil.sprx", 0, 0, 0, 0, 0);
+    if (library < 0) return library;
+    intptr_t first = kernel_dynlib_dlsym(-1, (uint32_t)library, "sceShellUIUtilInitialize");
+    intptr_t then = kernel_dynlib_dlsym(-1, (uint32_t)library, "sceShellUIUtilLaunchByUri");
+    /* What is not there is 0 or an error. */
+    if (first <= 0 || then <= 0) return -1;
+    ((int (*)(void))first)();
+    follow = (int (*)(const char *, void *))then;
+  }
+  char link[32];
+  snprintf(link, sizeof link, "psgm:play?id=%s", shelf);
+  return follow(link, &who);
+}
 
 static void stay_there(void) { back.left = back.away = back.asked = 0; }
 
@@ -438,12 +474,12 @@ static const char *why_not(int app, uint32_t screen) {
   folders seen;
   if (!is_home(screen)) return "something else is in front";
   if (app != back.left) return "it was closed";
+  if (makes_way) return "it starts a game";
   if (back.front < AGAIN) return "it was left again";
   if (back.failed >= 2) return "that does not work here";
   if (sceUserServiceGetForegroundUser(&user) != 0 || user != back.user) return "someone else plays";
-  if (back.away > 1 && !shell_works()) return "an app starts";
+  if (back.away >= LEFT && !shell_works()) return "an app starts";
   if (others_open(&seen) != NO_APP) return "another app is open";
-  if (back.away == 0) back.games = seen.games;
   if (seen.games != back.games) return "an app came or went";
   int big = sceLncUtilGetAppIdOfRunningBigApp();
   return big > 0 && big != app ? "another app was named" : 0;
@@ -453,6 +489,7 @@ static const char *why_not(int app, uint32_t screen) {
 static void after_the_ps_button(void) {
   int app = sceLncUtilGetAppId(shelf);
   uint32_t screen = on_screen();
+  if (makes_way) makes_way--;
   if (app > 0 && screen == (uint32_t)app) {
     /* Opened by the player, it may be left at once. */
     if (back.left != app) back.front = back.asked ? 0 : AGAIN;
@@ -466,6 +503,9 @@ static void after_the_ps_button(void) {
     if (back.app != app) back.user = user;
     back.app = app;
     if (user == back.user) back.left = app;
+    folders seen;
+    others_open(&seen);
+    back.games = seen.games;
     return;
   }
   if (back.asked && ++back.asked > COMES) {
@@ -475,7 +515,7 @@ static void after_the_ps_button(void) {
   }
   if (!back.left) return;
   const char *why = why_not(app, screen);
-  if (!why && ++back.away < LEFT) return;
+  if (!why && (++back.away < LEFT || (back.away == LEFT && !shell_works()))) return;
   /* Written before it is done: should the console stop there, it is the last thing that is seen. */
   if (!why) note("brings it back");
   /* To ask all of that took time. */
@@ -483,7 +523,8 @@ static void after_the_ps_button(void) {
   if (!why && (on_screen() != screen || !shell_works() || sceLncUtilGetAppId(shelf) != app)) {
     why = "that has changed";
   }
-  if (!why) sceLncUtilSetAppFocus(app, 0, 0);
+  int refused = why ? 0 : ask_for_it();
+  if (refused) note("the console refused that: %x", (unsigned)refused);
   stay_there();
   back.asked = !why;
   if (why) note("not brought back: %s", why);
@@ -628,7 +669,7 @@ int main(void) {
     if (stays && is == SHELF) after_the_ps_button();
     else stay_there();
     /* The next one may have the same number. */
-    if (is == NOTHING || is == OTHER) back.app = 0;
+    if (is == NOTHING || is == OTHER) back.app = makes_way = 0;
     if (is == SHELF) {
       first = due = gone = 0;
       if (up < TOO_SHORT && ++up == TOO_SHORT) ours = crashes = 0;

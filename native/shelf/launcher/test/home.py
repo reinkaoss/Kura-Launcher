@@ -12,6 +12,7 @@ import run
 SHELF, GAME, OTHER = run.SHELF, run.GAME, run.OTHER
 DISC, BROWSER, SYSTEM = "NPXS40140", "NPXS40008", "NPXS40000"  # The console's own.
 OPENED = [f"start {SHELF}", "focus 900"]
+BACK = f"link {SHELF}"
 
 
 # Below those that the system hands out by itself, so that nobody else gets one before it is used.
@@ -147,15 +148,15 @@ class Console(run.Console):
         assert self.begin(f"HOME1 stay {SHELF}\n") == "\nstay\n"
         time.sleep(0.5)
 
-    def comes_back(self, app: int | None = None):
+    def comes_back(self):
         """The running shelf is brought forward once, after a while, and nothing is started."""
         before = len(self.log())
         while len(self.log()) == before and time.monotonic() < self.left + 6:
             time.sleep(0.01)
-        assert self.log()[before:] == [f"focus {app or self.apps}"], self.log()
+        assert self.log()[before:] == [BACK], self.log()
         took = time.monotonic() - self.left
-        assert took > 0.35, "too soon: an app that is closed runs for two more"
-        assert took < 1.3, f"too late: that should be about five, not {took * 10:.0f}"
+        assert took > 0.18, "too soon: the console may not have finished showing its home screen"
+        assert took < 1.1, f"too late: that should be about three, not {took * 10:.0f}"
 
     def __del__(self):
         if self.process:
@@ -803,7 +804,7 @@ def left_again_nine_seconds_later_it_comes_back(c: Console):
 def a_shelf_that_is_closed_does_not_come_back(c: Console):
     c.told_to_stay()
     c.ps()
-    time.sleep(0.2)
+    time.sleep(0.05)
     c.close(SHELF)
     c.stays(3)
 
@@ -811,7 +812,7 @@ def a_shelf_that_is_closed_does_not_come_back(c: Console):
 def nor_does_one_that_was_opened_anew_meanwhile(c: Console):
     c.told_to_stay()
     c.ps()
-    time.sleep(0.2)
+    time.sleep(0.05)
     c.open(SHELF)
     c.stays(3)
 
@@ -890,7 +891,7 @@ def nor_when_another_app_is_named_that_has_no_folder(c: Console):
 
 def nor_when_something_came_to_the_front_at_the_last_moment(c: Console):
     c.told_to_stay()
-    c.set("screen5", 4321)
+    c.set("screen3", 4321)
     c.ps()
     c.stays(3)
     assert (c.root / "screen").read_text() == "4321"
@@ -899,7 +900,7 @@ def nor_when_something_came_to_the_front_at_the_last_moment(c: Console):
 def nor_when_an_app_began_to_start_at_the_last_moment(c: Console):
     c.told_to_stay()
     # It is asked twice in each second of these.
-    c.set("shell10", 1)
+    c.set("shell6", 1)
     c.ps()
     c.stays(3)
     assert (c.root / "shell").read_text() == "1"
@@ -912,7 +913,7 @@ def nor_long_after_a_sleep_that_did_not_come(c: Console):
     c.set("closing", 1)
     for _ in range(3):
         c.ps()
-        time.sleep(0.25)
+        time.sleep(0.05)
         c.set("blink", "")
         c.stays(2.2)
         assert not (c.root / "blink").exists()
@@ -922,7 +923,7 @@ def nor_long_after_a_sleep_that_did_not_come(c: Console):
 
 def nor_when_a_sleep_began_at_the_last_moment(c: Console):
     c.told_to_stay()
-    c.set("closing5", 0x200)
+    c.set("closing3", 0x200)
     c.ps()
     c.stays(3)
     assert (c.root / "closing").exists()
@@ -931,14 +932,22 @@ def nor_when_a_sleep_began_at_the_last_moment(c: Console):
 def nor_when_a_game_was_chosen_on_the_home_screen(c: Console):
     c.told_to_stay()
     c.ps()
-    time.sleep(0.25)
+    time.sleep(0.05)
     # The first that is seen of it: the console works for an app again, and its folder is there.
     c.set("shell", 1)
     c.stays(3)
     c.show()
     time.sleep(0.4)
     c.ps()
-    time.sleep(0.25)
+    time.sleep(0.05)
+    c.folder(OTHER).mkdir()
+    c.stays(3)
+
+
+def nor_when_a_game_was_chosen_without_the_home_screen(c: Console):
+    """In the Control Centre: its folder is there as soon as the home screen shows."""
+    c.told_to_stay()
+    c.ps()
     c.folder(OTHER).mkdir()
     c.stays(3)
 
@@ -946,7 +955,7 @@ def nor_when_a_game_was_chosen_on_the_home_screen(c: Console):
 def nor_into_a_sleep(c: Console):
     c.told_to_stay()
     c.ps()
-    time.sleep(0.25)
+    time.sleep(0.05)
     c.set("closing", 0x200)
     c.stays(1)
     c.set("power", 300)
@@ -964,7 +973,7 @@ def nor_into_a_sleep(c: Console):
 def nor_for_someone_else(c: Console):
     c.told_to_stay()
     c.ps()
-    time.sleep(0.2)
+    time.sleep(0.05)
     c.set("user", 2)
     c.stays(3)
     # Back with the first one, it is as before.
@@ -1011,9 +1020,59 @@ def it_says_so_when_it_does_not_come_back(c: Console):
         c.show()
         time.sleep(0.4)
     # Twice, and never again.
-    focus = f"focus {c.apps}"
-    assert c.log()[:2] == [focus] * 2 and len(c.log()) == 3, c.log()
+    assert c.log()[:2] == [BACK] * 2 and len(c.log()) == 3, c.log()
     assert "does not come back" in c.log()[2] and said == 3
+
+
+def it_says_so_too_on_a_console_that_cannot_do_that(c: Console):
+    c.told_to_stay()
+    for reason, asked in ("no-library", []), ("refused", [BACK]):
+        c.set(reason, "")
+        before = len(c.log())
+        c.ps()
+        time.sleep(2)
+        assert c.log()[before : before + 1] == asked, c.log()
+        (c.root / reason).unlink()
+        c.show()
+        time.sleep(0.4)
+    assert "does not come back" in c.log()[-1] and len(c.log()) == 2, c.log()
+    written = (c.root / "own" / "home.log").read_text()
+    assert "refused that: 80020002" in written and "refused that: 80a30001" in written
+
+
+def it_says_how_new_it_is(c: Console):
+    c.told_to_stay()
+    source = (Path(run.__file__).parent.parent / "home.c").read_text()
+    assert f'#define VERSION "{c.ask("version").strip()}"\n' in source
+    assert c.ask("ask") == "stay\n"
+
+
+def it_keeps_out_of_the_way_of_a_game_that_is_started_from_the_shelf(c: Console):
+    c.told_to_stay()
+    assert c.ask("game") == "game\n"
+    # The shelf still runs for a while, and the home screen shows. Asked for now, it would be
+    # opened again, and the game would not start.
+    c.ps()
+    c.stays(1)
+    c.close(SHELF)
+    c.play()
+    c.show()
+    c.stays(1)
+    # That goes for this one start only, however soon the game is closed.
+    c.quit()
+    c.ps()
+    c.opens()
+    time.sleep(0.4)
+    c.ps()
+    c.comes_back()
+
+
+def a_game_that_did_not_start_is_forgotten(c: Console):
+    c.told_to_stay()
+    assert c.ask("game") == "game\n"
+    c.stays(3)
+    c.ps()
+    c.comes_back()
 
 
 def once_that_it_does_not_come_back_is_forgotten(c: Console):
@@ -1042,7 +1101,7 @@ def it_opens_after_a_game_and_comes_back_too(c: Console):
     c.opens()
     time.sleep(0.4)
     c.ps()
-    c.comes_back(900)
+    c.comes_back()
 
 
 def it_can_be_told_later_and_that_is_kept(c: Console):

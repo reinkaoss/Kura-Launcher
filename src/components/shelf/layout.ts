@@ -62,7 +62,7 @@ export const looks = {
     hints: true,
     stats: true,
     label: true,
-    logo: false,
+    logos: true,
     description: true,
     idle: 60,
   },
@@ -71,7 +71,7 @@ export const looks = {
     hints: false,
     stats: false,
     label: false,
-    logo: false,
+    logos: true,
     description: false,
     idle: 60,
   },
@@ -80,7 +80,7 @@ export const looks = {
     hints: true,
     stats: true,
     label: true,
-    logo: false,
+    logos: true,
     description: true,
     idle: 0,
   },
@@ -89,7 +89,7 @@ export const looks = {
     hints: false,
     stats: false,
     label: true,
-    logo: false,
+    logos: true,
     description: false,
     idle: 30,
   },
@@ -101,8 +101,8 @@ const appearance = z.object({
   stats: z.boolean(),
   /** Not used any more, but the version before this one resets the whole look without it. */
   label: z.boolean().catch(true),
-  /** Newer than the others, so files may be without it. */
-  logo: z.boolean().catch(false),
+  /** Called `logo` before, when it was off for everybody who had not looked for it. */
+  logos: z.boolean().catch(true),
   description: z.boolean(),
   idle: z.number().int().min(0).max(600),
 })

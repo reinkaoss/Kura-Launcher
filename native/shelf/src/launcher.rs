@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 use pk_js::{ModuleRegistry, NativeError};
 use pk_protocol::Value;
 
+use crate::home::{HOME, makes_way};
+
 static HELPER: &[u8] = include_bytes!("../launcher/launch.elf");
 
 pub const LOADER: u16 = 9021;
@@ -27,7 +29,7 @@ pub fn register(reg: &mut ModuleRegistry) {
         Arc::new(|args| {
             let title = args.get_str("titleId").unwrap_or_default();
             let own = args.get_str("ownTitleId").unwrap_or_default();
-            let exit = launch(title, own, LOADER, WEBSRV)?;
+            let exit = launch(title, own, LOADER, WEBSRV, HOME)?;
             Ok(Value::obj([("exit", Value::Bool(exit))]))
         }),
     );
@@ -42,7 +44,13 @@ pub fn is_title_id(s: &str) -> bool {
 }
 
 /// `true` when this app now has to close for the game to start.
-fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, NativeError> {
+fn launch(
+    title: &str,
+    own: &str,
+    loader: u16,
+    websrv: u16,
+    home: u16,
+) -> Result<bool, NativeError> {
     if !is_title_id(title) || !is_title_id(own) {
         return Err(NativeError::invalid(format!("not a title ID: {title:?}")));
     }
@@ -51,6 +59,7 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
             return ask_helper(s, title, own)
                 // Open until this app ends: that is how the helper knows that it has.
                 .map(std::mem::forget)
+                .map(|()| makes_way(home))
                 .map(|()| true)
                 .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
         }
@@ -58,6 +67,8 @@ fn launch(title: &str, own: &str, loader: u16, websrv: u16) -> Result<bool, Nati
     };
     let no_websrv = match connect(websrv) {
         Ok(s) => {
+            // The console closes this app before websrv has answered.
+            makes_way(home);
             return ask_websrv(s, title)
                 .map(|()| false)
                 .map_err(|e| NativeError::new("EWEBSRV", format!("websrv refused: {e}")));
@@ -247,7 +258,7 @@ mod tests {
     fn the_helper_gets_its_program_then_the_request() {
         let line = b"SHELF2 PPSA91671 CUSA12345\n";
         let (port, t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
-        assert!(launch("CUSA12345", OWN, port, closed()).unwrap());
+        assert!(launch("CUSA12345", OWN, port, closed(), closed()).unwrap());
         let got = t.join().unwrap();
         assert!(got.starts_with(HELPER));
         assert_eq!(got[HELPER.len()..], [&line[..], b"go\n"].concat());
@@ -256,8 +267,42 @@ mod tests {
     #[test]
     fn a_helper_that_says_nothing_keeps_the_app_open() {
         let (port, t) = serve(Some(HELPER.len()), b"");
-        assert_eq!(launch("CUSA12345", OWN, port, closed()).unwrap_err().code, "EHELPER");
+        assert_eq!(launch("CUSA12345", OWN, port, closed(), closed()).unwrap_err().code, "EHELPER");
         t.join().unwrap();
+    }
+
+    /// What the program that brings this app back is told.
+    fn home() -> (u16, JoinHandle<Vec<u8>>) {
+        serve(Some(b"HOME1 game\n".len()), b"game\n")
+    }
+
+    #[test]
+    fn the_program_that_brings_this_app_back_makes_way_for_a_game() {
+        let line = b"SHELF2 PPSA91671 CUSA12345\n";
+        let (loader, _t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
+        let (port, told) = home();
+        assert!(launch("CUSA12345", OWN, loader, closed(), port).unwrap());
+        assert_eq!(told.join().unwrap(), b"HOME1 game\n");
+
+        let (websrv, _t) = serve(None, b"HTTP/1.1 200 OK\r\n\r\n");
+        let (port, told) = home();
+        assert!(!launch("CUSA12345", OWN, closed(), websrv, port).unwrap());
+        assert_eq!(told.join().unwrap(), b"HOME1 game\n");
+
+        // An older one hangs up without a word, and the game starts all the same.
+        let (loader, _t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
+        let (port, _told) = serve(Some(11), b"");
+        assert!(launch("CUSA12345", OWN, loader, closed(), port).unwrap());
+    }
+
+    #[test]
+    fn it_is_told_nothing_when_no_game_starts() {
+        let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = nobody.local_addr().unwrap().port();
+        let (loader, _t) = serve(Some(HELPER.len()), b"blind\n");
+        assert!(launch("CUSA12345", OWN, loader, closed(), port).is_err());
+        nobody.set_nonblocking(true).unwrap();
+        assert_eq!(nobody.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
     }
 
     fn hear(mut said: impl Read) -> std::io::Result<&'static str> {
@@ -288,7 +333,7 @@ mod tests {
     #[test]
     fn a_helper_that_cannot_watch_this_app_starts_nothing() {
         let (port, t) = serve(Some(HELPER.len()), b"blind\n");
-        let e = launch("CUSA12345", OWN, port, closed()).unwrap_err();
+        let e = launch("CUSA12345", OWN, port, closed(), closed()).unwrap_err();
         assert!(e.code == "EHELPER" && e.message.contains("cannot tell"), "{e:?}");
         t.join().unwrap();
     }
@@ -296,24 +341,24 @@ mod tests {
     #[test]
     fn websrv_is_the_fallback_and_its_503_is_not_a_failure() {
         let (port, t) = serve(None, b"HTTP/1.1 503 Service Unavailable\r\n\r\n");
-        assert!(!launch("CUSA12345", OWN, closed(), port).unwrap());
+        assert!(!launch("CUSA12345", OWN, closed(), port, closed()).unwrap());
         assert!(t.join().unwrap().starts_with(b"GET /launch?titleId=CUSA12345 "));
         for failed in [&b"HTTP/1.1 404 Not Found\r\n\r\n"[..], b"HTTP/1.1 500 Oops\r\n\r\n", b""] {
             let (port, _t) = serve(None, failed);
-            assert_eq!(launch("CUSA12345", OWN, closed(), port).unwrap_err().code, "EWEBSRV");
+            assert_eq!(launch("CUSA12345", OWN, closed(), port, closed()).unwrap_err().code, "EWEBSRV");
         }
     }
 
     #[test]
     fn refuses_anything_that_is_not_a_title_id() {
         for bad in ["", "cusa12345", "CUSA1234", "CUSA12345\n", "CUSA1234 ", "../../etc"] {
-            assert_eq!(launch(bad, OWN, 1, 1).unwrap_err().code, "EINVAL", "{bad:?}");
+            assert_eq!(launch(bad, OWN, 1, 1, closed()).unwrap_err().code, "EINVAL", "{bad:?}");
         }
     }
 
     #[test]
     fn says_so_when_nothing_can_launch() {
-        let e = launch("CUSA12345", OWN, closed(), closed()).unwrap_err();
+        let e = launch("CUSA12345", OWN, closed(), closed(), closed()).unwrap_err();
         assert_eq!(e.code, "ENOLAUNCHER");
     }
 

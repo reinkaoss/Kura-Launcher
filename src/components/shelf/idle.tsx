@@ -158,8 +158,17 @@ export function Idle({
             stops={[
               [0, '#050810b3'],
               [0.2, '#05081000'],
-              [0.55, '#05081000'],
+              [0.45, '#05081000'],
               [1, '#050810f2'],
+            ]}
+          />
+          {/* Behind the text, which is on the left: some pictures are white there. */}
+          <Shade
+            angle={90}
+            stops={[
+              [0, '#050810cc'],
+              [0.3, '#05081099'],
+              [0.65, '#05081000'],
             ]}
           />
           {clock ? (

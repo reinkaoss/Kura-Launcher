@@ -6,10 +6,11 @@
  * shelf fail to start, `unpicked` has every start refused until someone has picked a profile,
  * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
  * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
- * asked who has logged in, and `closing5` or `screen5` the one without a number at the fifth time.
- * So does `shell10` when it is asked for the tenth time which app is running. `blink` is a sign of a
+ * asked who has logged in, and `closing3` or `screen3` the one without a number at the third time.
+ * So does `shell6` when it is asked for the sixth time which app is running. `blink` is a sign of a
  * sleep that is gone after one look. `screen` holds the app id of what is in front, `shell` is 2
- * while that is the console itself, and `user` who plays. */
+ * while that is the console itself, and `user` who plays. `no-library` has the console without the one
+ * that follows links, and `refused` has it refuse them. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -156,6 +157,42 @@ int sceLncUtilSetAppFocus(int app, int flag) {
   }
   did("focus", id);
   return flag;
+}
+
+static int start(const char *title);
+
+/* The home screen, by its own library: that has to be loaded, and told to begin. */
+static int loaded, begun;
+int sceKernelLoadStartModule(const char *path, size_t size, const void *args, uint32_t flags,
+                             const void *option, int *result) {
+  if (strcmp(path, "/system_ex/common_ex/lib/libSceShellUIUtil.sprx") != 0) abort();
+  if (size || args || flags || option || result) abort();
+  if (access(in("no-library"), F_OK) == 0) return (int)0x80020002;
+  return loaded = 77;
+}
+static int begin(void) { return begun = 1, 0; }
+/* An app that runs comes back as it was, and any other is started. `stuck`: nothing happens. */
+static int follow(const char *link, const uint32_t *who) {
+  const char *play = "psgm:play?id=";
+  int user = app_of("user");
+  if (!begun || who[0] != 8 || who[1] != (user > 0 ? (uint32_t)user : 1)) abort();
+  if (strncmp(link, play, strlen(play)) != 0) abort();
+  const char *title = link + strlen(play);
+  did("link", title);
+  if (access(in("refused"), F_OK) == 0) return (int)0x80a30001;
+  int app = sceLncUtilGetAppId(title);
+  if (app <= 0) return start(title) < 0;
+  char id[16];
+  snprintf(id, sizeof id, "%d", app);
+  if (access(in("stuck"), F_OK) == 0) return 0;
+  put("shell", "1");
+  put("screen", id);
+  return 0;
+}
+intptr_t kernel_dynlib_dlsym(pid_t pid, uint32_t library, const char *name) {
+  if (pid != -1 || !loaded || library != (uint32_t)loaded) abort();
+  if (strcmp(name, "sceShellUIUtilInitialize") == 0) return (intptr_t)begin;
+  return strcmp(name, "sceShellUIUtilLaunchByUri") == 0 ? (intptr_t)follow : 0;
 }
 
 static int start(const char *title) {

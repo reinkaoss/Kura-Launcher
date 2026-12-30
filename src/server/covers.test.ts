@@ -64,6 +64,7 @@ const {
   fetchScan,
   isBlack,
   isLogoOf,
+  isNamedLogoOf,
   resetSources,
   savedCovers,
   savedHeroes,
@@ -278,6 +279,38 @@ describe('covers', () => {
     expect((await fetchHero({ data })).logo).toBeNull()
   })
 
+  it('looks for the page of a game that is called something else there', async () => {
+    const from = 'https://thumb.wikimedia.org/a/500px-Infamous_Second_Son_Logo.png'
+    const about = (title: string, ...images: string[]) => ({
+      title,
+      images: images.map((name) => ({ title: `Fichier:${name}` })),
+    })
+    const pages = {
+      1: about('Infamous (jeu vidéo)', 'Infamous Second Son Logo.png'),
+      2: about('Infamous: Second Son', 'Logo disambig.svg', 'Infamous Second Son Logo.png'),
+    }
+    web.set('generator=search', JSON.stringify({ query: { pages } }))
+    const thumburl = `${from}?utm_source=x`
+    web.set(
+      'titles=File:Infamous',
+      JSON.stringify({ query: { pages: { 7: { imageinfo: [{ url: 'x', thumburl }] } } } }),
+    )
+    web.set(from, pngOf(6))
+    const look = (title: string) => fetchHero({ data: { system: 'ps4', title, key: '' } })
+    expect((await look('inFAMOUS Second Son')).logo).toContain('infamous-second-son-logo')
+    expect(asked.at(-1)).toBe(from)
+    // Another game's page may be found too, and is no help.
+    expect((await look('Infamous 2')).logo).toBeNull()
+  })
+
+  it('writes a title in capitals the way the name of a page is written', async () => {
+    const key = ''
+    await fetchHero({ data: { system: 'ps4', title: 'SHADOW OF THE COLOSSUS', key } })
+    expect(askedOf('de.wikipedia.org')[0]).toContain('Shadow%20of%20the%20Colossus')
+    await fetchHero({ data: { system: 'ps4', title: 'DEVIL MAY CRY: THE END', key } })
+    expect(askedOf('de.wikipedia.org')[1]).toContain('Devil%20May%20Cry%3A%20The%20End')
+  })
+
   it('asks Wikipedia about the next games too, and rests when that was too much', async () => {
     const picture = (name: string) => `https://thumb.wikimedia.org/${name}`
     const page = (title: string, file: string) => ({
@@ -344,6 +377,15 @@ describe('covers', () => {
     expect(isLogoOf('Daxter', 'Daxter', 'Daxter-logo.jpg')).toBe(false)
     const arceus = 'Pokemon_Legends_Arceus_logo_FR.png'
     expect(isLogoOf('Pokémon Legends: Arceus', 'Légendes Pokémon : Arceus', arceus)).toBe(false)
+  })
+
+  it('takes a logo from a page only when it is named after this very game', () => {
+    const colossus = 'SHADOW OF THE COLOSSUS'
+    expect(isNamedLogoOf(colossus, 'Shadow_of_the_Colossus_(2018)_Logo.png')).toBe(true)
+    expect(isNamedLogoOf(colossus, 'Shadow of the Colossus Logo.gif')).toBe(false)
+    expect(isNamedLogoOf(colossus, 'Shadow of the Colossus.png')).toBe(false)
+    expect(isNamedLogoOf('God of War Sons of Sparta', 'God of War Logo.png')).toBe(false)
+    expect(isNamedLogoOf('God of War Sons of Sparta', 'Logo disambig.svg')).toBe(false)
   })
 
   it('can tell whether a PNG may have a clear background', () => {

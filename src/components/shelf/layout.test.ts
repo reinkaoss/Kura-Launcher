@@ -256,12 +256,21 @@ it('reads files of an earlier version', () => {
     views: { all: 'Shelf', ps5: 'Gallery' },
     browseView: 'Shelf',
     dimming: 'Strong',
-    appearance: { preset: 'Classic', stats, clock, hints, description, label: true, idle: 30 },
+    appearance: {
+      preset: 'Classic',
+      stats,
+      clock,
+      hints,
+      description,
+      label: true,
+      logo: false,
+      idle: 30,
+    },
   })
   expect(old.views).toEqual({ all: 'Showcase', ps5: 'Gallery' })
   expect(old.browseView).toBe('Showcase')
   expect(old.backdrop).toBe('Game picture')
-  expect(old.appearance).toMatchObject({ idle: 30, logo: false })
+  expect(old.appearance).toMatchObject({ idle: 30, logos: true })
 })
 
 it('keeps the home default and existing preferences when one tab opts into Orbit', () => {

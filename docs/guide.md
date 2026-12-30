@@ -72,8 +72,8 @@ Optional: `game-details.json` in the app's own folder can give a game a `genre`,
 How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
 - The switch starts a small program that looks about once a second at what is open. Holding the PS button always leads to the
   console's own home screen: to change that, Sony's software would have to be patched, and this app never does that. The
-  program notices it instead, and brings this app back to the front. A short press only opens the Control Centre and does
-  not count.
+  program notices it instead, and about three seconds later it asks the home screen for this app, as its tile there does. The
+  app comes back as you left it. A short press only opens the Control Centre and does not count.
 - **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the
   console's home screen just before this app comes back can still collide with it: this app may be in front of it until the
   game has started.
@@ -97,9 +97,11 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
 - **To start a game:** when you press ✕, a small helper is sent to your payload loader. It waits until this app has closed,
   starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Switch off _Start
   games from this app_ in Settings and it is never sent.
-- **To come back:** only if you switch on _Use as home screen_. It keeps running, also while you play. It asks the console what
+- **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs with
+  its own newer one, a few seconds after it opens. It keeps running, also while you play. It asks the console what
   is open, what is in front and whether it is going to sleep, and it opens this app or brings it back to the front. It never
-  closes anything. In its own folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, and `home.log`.
+  closes anything. To bring the app back it loads one library of the console's home screen, into itself only. In its own
+  folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, and `home.log`.
 
 Like every payload they are started with the loader's kernel access, so they carry the same small risk as any other.
 

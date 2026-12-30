@@ -58,6 +58,7 @@ vi.mock('@/server/profile', () => server)
 vi.mock('@/server/start', () => server)
 
 const launch = vi.fn()
+const renew = vi.fn(async () => ({ renewed: true }))
 const exit = vi.fn()
 const cue = vi.fn()
 const useMusic = vi.fn()
@@ -68,7 +69,7 @@ vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
   pad: { state: async () => ({ buttons: 0, connected: true }), setLightBar: nothing },
   app: { exit },
-  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) } },
+  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) }, home: { renew } },
 }))
 vi.mock('@/lib/collection', () => ({ LISTED: [], findArt: () => undefined }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -124,6 +125,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers()
   launch.mockReset()
+  renew.mockClear()
   exit.mockReset()
   cue.mockReset()
   useMusic.mockReset()
@@ -139,6 +141,30 @@ beforeEach(() => {
 afterEach(() => {
   view.unmount()
   vi.useRealTimers()
+})
+
+it('has an older helper replaced once, a few seconds after the start', async () => {
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  await open('Showcase')
+  await wait(2000)
+  expect(renew, 'the shelf comes first').not.toHaveBeenCalled()
+  await wait(5000)
+  expect(renew.mock.calls).toEqual([[{ ownTitleId: 'X' }]])
+  expect(log).toHaveBeenCalledWith('home: an older program was replaced')
+  await wait(60_000)
+  expect(renew).toHaveBeenCalledTimes(1)
+  expect(toast).not.toHaveBeenCalled()
+})
+
+it('leaves the helper alone while a game starts', async () => {
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(10_000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  expect(renew).not.toHaveBeenCalled()
 })
 
 it('stays on the last row while Down is held', async () => {
