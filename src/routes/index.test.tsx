@@ -14,6 +14,7 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 const nothing = async () => null
 let cases3d = false
 let launching = true
+let quickStart = false
 /** What was said about looking for covers. */
 let art = { artTold: true, onlineArt: false }
 /** The list from last time, and what the console says now. */
@@ -23,7 +24,7 @@ const writeSettings = vi.fn(async (_: { data: { place?: object } }) => {})
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, ...art },
+    settings: { ...defaultSettings, cases3d, launching, quickStart, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -135,6 +136,7 @@ beforeEach(() => {
   writeSettings.mockClear()
   cases3d = false
   launching = true
+  quickStart = false
   art = { artTold: true, onlineArt: false }
   known = answer = installed
 })
@@ -395,6 +397,61 @@ it('works as before after a game that did not start', async () => {
   await send('shelf', 'press')
   await wait(1000)
   expect(launch).toHaveBeenCalledTimes(2)
+})
+
+it('shows the picture of a game while that starts, and the shelf again when it does not', async () => {
+  await open('Showcase')
+  let fail: (e: Error) => void = () => {}
+  launch.mockReturnValueOnce(new Promise((_, no) => (fail = no)))
+  await send('shelf', 'press')
+  await wait(50)
+  expect(at('starting').text).toBe('Game 10Starting…')
+  expect(launch.mock.lastCall).toEqual([
+    { titleId: expect.any(String), ownTitleId: 'X', quick: false },
+  ])
+  fail(new Error('no'))
+  await wait(50)
+  expect(view.find('starting')).toBeNull()
+  quickStart = true
+  await open('Showcase')
+  launch.mockResolvedValueOnce({ exit: true })
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch.mock.lastCall?.[0]).toMatchObject({ quick: true })
+  expect(exit).toHaveBeenCalledTimes(1)
+  expect(view.find('starting'), 'until this app is gone').not.toBeNull()
+  known = answer = installed.map((g) => ({ ...g, system: 'media' as const }))
+  await open('Showcase', { hidden: ['recent', 'all'] })
+  launch.mockResolvedValueOnce({ exit: true })
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch).toHaveBeenCalledTimes(3)
+  expect(launch.mock.lastCall?.[0], 'not for an app').toMatchObject({ quick: false })
+})
+
+it('shows the game that starts, also when a filter leaves that out by then', async () => {
+  const { filters } = await import('@/components/shelf/home')
+  for (const others of [{}, { PPSA00011: 'Playing' }]) {
+    filters.all = { status: 'Playing' }
+    await open('Showcase', { progress: { PPSA00010: 'Playing', ...others } })
+    await pad('square')
+    await wait(50)
+    save.mockImplementationOnce((next) => {
+      preferences = next
+      return true
+    })
+    await send('game-status', 'press')
+    let fail: (e: Error) => void = () => {}
+    launch.mockReturnValueOnce(new Promise((_, no) => (fail = no)))
+    await send('game-play', 'press')
+    await wait(50)
+    expect(launch.mock.lastCall?.[0]).toMatchObject({ titleId: 'PPSA00010' })
+    // On the case that is drawn for it, too.
+    expect(at('starting').text).toMatch(/^(Game 10)+Starting…$/)
+    fail(new Error('no'))
+    await wait(50)
+    expect(view.find('starting')).toBeNull()
+  }
 })
 
 it('starts the 3D shelf, and its guard, with the first game', async () => {

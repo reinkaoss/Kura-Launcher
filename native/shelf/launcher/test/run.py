@@ -46,17 +46,40 @@ class Console:
     def helper_runs(self):
         ours, its = socket.socketpair()
         env = {**os.environ, "CONSOLE": str(self.root)}
-        self.process = subprocess.Popen([self.helper], stdin=its, stdout=its, env=env)
+        self.process = subprocess.Popen([self.helper], stdin=its, stdout=its, env=env, cwd=self.root)
         its.close()
         ours.settimeout(8)
         return ours
 
-    def press(self, game: str = GAME, go: bytes = b"go\n") -> socket.socket:
+    def press(self, game: str = GAME, go: bytes = b"go\n", how: str = "after") -> socket.socket:
         ours = self.helper_runs()
-        ours.sendall(f"SHELF2 {SHELF} {game}\n".encode())
+        ours.sendall(f"SHELF3 {SHELF} {game} {how}\n".encode())
         assert ours.recv(6) == b"ready\n"
         ours.sendall(go)
+        if how == "after" and go == b"go\n":
+            assert ours.recv(6) == b"leave\n"
         return ours
+
+    def install(self, *files: str, drive: str = "user"):
+        """The game is installed, or has other files in its folder."""
+        folder = self.root / "drives" / drive / "app" / GAME
+        folder.mkdir(parents=True)
+        for name in files or ("app.json", "app.pkg", "app.xml"):
+            (folder / name).touch()
+
+    def swaps(self) -> socket.socket:
+        """The console was asked for the game, and the shelf is still open."""
+        (self.root / "replaces").touch()
+        ours = self.press(how="quick")
+        end = time.monotonic() + 5
+        while not (self.root / "log").exists() and time.monotonic() < end:
+            time.sleep(0.01)
+        assert self.log() == [f"start {GAME}"]
+        return ours
+
+    def log(self) -> list[str]:
+        log = self.root / "log"
+        return log.read_text().splitlines() if log.exists() else []
 
     def leave(self, connection: socket.socket):
         """The shelf closes, and the connection with it."""
@@ -65,8 +88,7 @@ class Console:
 
     def did(self) -> list[str]:
         self.process.wait(50)
-        log = self.root / "log"
-        return log.read_text().splitlines() if log.exists() else []
+        return self.log()
 
 
 def the_game_starts_in_front_once_the_shelf_is_gone(c: Console):
@@ -75,6 +97,248 @@ def the_game_starts_in_front_once_the_shelf_is_gone(c: Console):
     assert not (c.root / "log").exists(), "its folder is still there"
     c.tidy()
     assert c.did() == STARTED
+
+
+def an_installed_game_takes_the_place_of_the_shelf(c: Console):
+    for drive in ("user", "mnt/ext1/user"):
+        if drive != "user":
+            (c.root / "log").unlink()
+            (c.root / "drives").rename(c.root / "before")
+            c.close(GAME)
+            c.open(SHELF)
+        c.install(drive=drive)
+        connection = c.swaps()
+        time.sleep(0.5)
+        c.leave(connection)
+        time.sleep(0.7)
+        c.open(GAME)
+        # Its folder is still there: nothing waits for that. Nor is anything asked for again.
+        assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def it_is_not_brought_forward_when_the_console_has_done_that(c: Console):
+    c.install()
+    c.leave(c.swaps())
+    c.open(GAME)
+    (c.root / "screen").write_text(str(c.apps))
+    assert c.did() == [f"start {GAME}"]
+
+
+def but_not_one_that_is_mounted_or_cannot_be_found(c: Console):
+    def waits(why: str):
+        connection = c.press(how="quick")
+        assert connection.recv(6) == b"leave\n", why
+        assert not c.log(), f"{why}: the shelf is still open"
+        connection.close()
+        c.process.kill()
+        c.process.wait()
+
+    waits("nothing there")
+    for files in (["app.pkg", "mount.lnk"], ["app.pkg", "mount_img.lnk"], ["app.json"]):
+        c.install(*files)
+        waits(files[-1])
+        (c.root / "drives").rename(c.root / f"without {files[-1]}")
+    c.install()
+    package = c.root / "drives" / "user" / "app" / GAME / "app.pkg"
+    package.rename(c.root / "elsewhere.pkg")
+    package.symlink_to(c.root / "elsewhere.pkg")
+    waits("only a link to one")
+    package.unlink()
+    package.touch()
+    (c.root / "locked").touch()
+    waits("cannot be seen")
+
+
+def that_one_starts_by_the_other_function(c: Console):
+    c.tidy()
+    c.leave(c.press())
+    assert c.did() == STARTED and not (c.root / "service").exists()
+    c.close(GAME) if (c.root / f"run-{GAME}").exists() else None
+    (c.root / "log").unlink()
+    c.open(SHELF)
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n"
+    c.leave(connection)
+    time.sleep(1)
+    c.open(GAME)
+    assert c.did() == [STARTED[0], f"focus {c.apps}"] and (c.root / "service").exists()
+
+
+def nor_over_something_else(c: Console):
+    c.install()
+    c.open(OTHER)
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n" and not c.log()
+
+
+def a_shelf_that_stays_open_is_told_to_close(c: Console):
+    c.install()
+    c.tidy()
+    connection = c.swaps()
+    connection.settimeout(12)
+    began = time.monotonic()
+    assert connection.recv(6) == b"leave\n"
+    assert 4 < time.monotonic() - began < 9
+    time.sleep(0.5)
+    assert c.log() == [f"start {GAME}"], "it asks once"
+    c.leave(connection)
+    # The console may still be on its way.
+    time.sleep(5)
+    assert c.log() == [f"start {GAME}"], "it asks once"
+    assert c.did()[:2] == [f"start {GAME}"] * 2
+
+
+def a_game_that_does_not_come_is_started_as_ever(c: Console):
+    c.install()
+    c.tidy()
+    c.leave(c.swaps())
+    began = time.monotonic()
+    while len(c.log()) < 2 and time.monotonic() < began + 15:
+        time.sleep(0.02)
+    assert 7 < time.monotonic() - began < 15
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}"] * 2 + [f"focus {c.apps}"]
+
+
+def one_that_is_slow_to_come_is_not_asked_for_again(c: Console):
+    c.install()
+    c.tidy()
+    c.leave(c.swaps())
+    time.sleep(4)
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def nor_one_whose_folder_is_there_already(c: Console):
+    c.install()
+    c.tidy()
+    c.leave(c.swaps())
+    time.sleep(5)
+    (c.root / "sandbox" / f"{GAME}_000").mkdir()
+    time.sleep(6)
+    assert c.log() == [f"start {GAME}"]
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def a_console_that_closes_something_for_it_gets_more_time(c: Console):
+    c.tidy()
+    (c.root / "replaces").touch()
+    c.leave(c.press())
+    time.sleep(6)
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def but_not_over_what_came_instead(c: Console):
+    c.install()
+    c.tidy()
+    c.leave(c.swaps())
+    time.sleep(0.5)
+    c.open(OTHER)
+    assert c.did() == [f"start {GAME}"] + GIVEN_UP
+
+
+def another_answer_than_that_and_the_shelf_closes_first(c: Console):
+    c.install()
+    c.tidy()
+    c.busy(1)
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n"
+    assert c.log() == [f"start {GAME}"]
+    c.leave(connection)
+    assert c.did()[:2] == [f"start {GAME}"] * 2
+
+
+def after_a_refusal_it_may_still_come_by_itself(c: Console):
+    c.install()
+    c.tidy()
+    (c.root / "refuse").touch()
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n"
+    c.leave(connection)
+    time.sleep(2)
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def and_is_not_asked_for_again_too_soon(c: Console):
+    c.install()
+    c.tidy()
+    for sign, least in ("busy1", 0.9), ("refuse", 3.8):
+        (c.root / sign).touch()
+        connection = c.press(how="quick")
+        assert connection.recv(6) == b"leave\n"
+        began = time.monotonic()
+        c.leave(connection)
+        while len(c.log()) < 2 and time.monotonic() < began + 9:
+            time.sleep(0.02)
+        assert least < time.monotonic() - began < least + 3, sign
+        c.process.kill()
+        c.process.wait()
+        (c.root / "log").unlink()
+        c.open(SHELF)
+
+
+def it_is_not_asked_for_over_what_was_opened_just_before(c: Console):
+    c.install()
+    c.tidy()
+    connection = c.helper_runs()
+    connection.sendall(f"SHELF3 {SHELF} {GAME} quick\n".encode())
+    assert connection.recv(6) == b"ready\n"
+    c.close(SHELF)
+    c.open(OTHER)
+    connection.sendall(b"go\n")
+    assert connection.recv(6) == b"leave\n"
+    connection.close()
+    assert c.did() == GIVEN_UP
+
+
+def a_game_that_ends_at_once_leads_back_to_the_shelf(c: Console):
+    c.install()
+    c.leave(c.swaps())
+    c.open(GAME)
+    time.sleep(0.5)
+    c.close(GAME)
+    time.sleep(2)
+    assert c.log() == [f"start {GAME}"], "the folder of the shelf is still there"
+    c.tidy()
+    ended = [f"start {GAME}", f"notify {GAME} did not stay open.", f"start {SHELF}"]
+    assert c.did()[:3] == ended
+
+
+def one_that_does_not_get_its_name_is_shown_and_left_alone(c: Console):
+    c.tidy()
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n"
+    c.leave(connection)
+    assert c.did() == STARTED
+
+
+def one_that_is_mounted_may_get_its_name_later(c: Console):
+    c.tidy()
+    connection = c.press(how="quick")
+    assert connection.recv(6) == b"leave\n"
+    c.leave(connection)
+    time.sleep(3)
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def it_writes_down_what_it_saw_where_there_is_a_folder_for_it(c: Console):
+    c.tidy()
+    c.leave(c.press())
+    c.did()
+    assert not (c.root / "own").exists()
+    (c.root / "own").mkdir()
+    (c.root / "own" / "launch.log").write_text("old\n" * 20000)
+    c.close(GAME) if (c.root / f"run-{GAME}").exists() else None
+    c.open(SHELF)
+    c.leave(c.press())
+    c.did()
+    said = (c.root / "own" / "launch.log").read_text()
+    assert f"{GAME}: after, mounted, the shelf is in front" in said and "it is open" in said
+    assert "old" not in said
 
 
 def a_folder_that_stays_delays_it_by_twelve_seconds(c: Console):
@@ -264,12 +528,12 @@ def a_shelf_that_cannot_be_seen_is_said_so(c: Console):
     c.close(SHELF)
     c.tidy()
     connection = c.helper_runs()
-    connection.sendall(f"SHELF2 {SHELF} {GAME}\n".encode())
+    connection.sendall(f"SHELF3 {SHELF} {GAME} after\n".encode())
     assert connection.recv(6) == b"blind\n" and c.did() == []
 
 
 def only_title_ids_are_taken(c: Console):
-    for line in (f"SHELF2 {SHELF} ../../x\n", f"SHELF1 {SHELF} {GAME}\n", "\n", "x" * 80):
+    for line in (f"SHELF3 {SHELF} ../../x after\n", f"SHELF2 {SHELF} {GAME}\n", "\n", "x" * 80):
         connection = c.helper_runs()
         connection.sendall(line.encode())
         assert c.process.wait(8) == 1 and c.did() == [], line
@@ -283,7 +547,8 @@ def check(source: str, flags: list[str], names: dict, console=Console) -> int:
         helper = Path(folder) / "helper"
         subprocess.run(
             [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror", *flags]
-            + ["-Dopendir=console_opendir", "-c", HERE.parent / source, "-o", f"{helper}.o"],
+            + ["-include", "sys/stat.h", "-Dlstat=console_lstat", "-Dopendir=console_opendir"]
+            + ["-c", HERE.parent / source, "-o", f"{helper}.o"],
             check=True,
         )
         subprocess.run(
@@ -314,5 +579,5 @@ if __name__ == "__main__":
     import home
 
     # Both, or the one that is named.
-    both = {"launch": lambda: check("launch.c", [], globals()), "home": home.main}
+    both = {"launch": lambda: check("launch.c", ['-DFOLDER="own"'], globals()), "home": home.main}
     sys.exit(max([both[name]() for name in sys.argv[1:] or both]))

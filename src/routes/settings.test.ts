@@ -67,6 +67,19 @@ describe('Settings', () => {
     expect(update.mock.calls).toEqual([[next]])
   })
 
+  it.each([
+    [{}, 'On', { launching: true, quickStart: true }],
+    [{ quickStart: true }, 'Quick (test)', { launching: false, quickStart: false }],
+    [{ launching: false }, 'Off', { launching: true, quickStart: false }],
+    [{ launching: false, quickStart: true }, 'Off', { launching: true, quickStart: false }],
+  ])('says how games start, and goes on to the next: %s', async (saved, name, next) => {
+    settings = { ...defaultSettings, ...saved }
+    const { row, fireEvent } = await open('ps5')
+    expect(row('launching').text.endsWith(name)).toBe(true)
+    await act(async () => fireEvent(row('launching'), 'press'))
+    expect(update.mock.calls).toEqual([[next]])
+  })
+
   it('says that the key is saved only when it is', async () => {
     const { row, fireEvent } = await open('ps5')
     update.mockResolvedValue(false)

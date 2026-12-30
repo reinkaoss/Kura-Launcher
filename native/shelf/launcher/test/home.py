@@ -141,6 +141,21 @@ class Console(run.Console):
             time.sleep(0.02)
         assert len(self.log()) >= lines, self.log()
 
+    def closed_there(self, sign: int = 2, after: float = 0.3) -> float:
+        """A game is closed on the home screen. How long after its last sign does the shelf come?"""
+        self.close(SHELF)
+        self.play()
+        self.show()
+        time.sleep(0.3)
+        self.set("screen", 0x2007)
+        self.set("shell", sign)
+        time.sleep(after)
+        self.close(GAME)
+        self.empty()
+        gone = time.monotonic()
+        self.opens(2.5)
+        return time.monotonic() - gone
+
     def told_to_stay(self):
         """By the shelf, which is in front."""
         self.open(SHELF)
@@ -171,11 +186,63 @@ def it_opens_the_shelf_once_after_the_jailbreak(c: Console):
     c.stays()
 
 
+def that_takes_four_seconds(c: Console):
+    c.begin()
+    began = time.monotonic()
+    c.opens(1.2)
+    assert time.monotonic() - began > 0.29
+
+
+def but_ten_more_when_a_game_may_be_starting(c: Console):
+    """Chosen by the player just then: its folder is there some seconds before the game is seen."""
+    c.folder().mkdir()
+    c.begin()
+    c.stays(0.9)
+    c.opens()
+
+
+def also_when_its_folder_comes_a_little_later(c: Console):
+    c.begin()
+    time.sleep(0.25)
+    c.folder().mkdir()
+    c.stays(0.9)
+    c.opens()
+
+
 def it_waits_for_the_app_that_was_used_for_the_jailbreak(c: Console):
     c.play(OTHER)
     c.begin()
     c.stays()
     c.quit(OTHER)
+    c.opens()
+
+
+def it_waits_for_a_page_of_the_browser(c: Console):
+    """Seen on a real console: an app that is opened then stays behind it."""
+    c.set("browser", "")
+    c.begin(f"HOME1 stay {SHELF}\n")
+    c.ask("leave")
+    c.process.wait(3)
+    c.begin()
+    c.stays(0.6)
+    time.sleep(2.4)
+    told = ["notify Kura Launcher opens once the browser is closed."]
+    assert c.log() == told, c.log()
+    (c.root / "browser").unlink()
+    c.until(len(told) + 1, 1.2)
+    said = (c.root / "own" / "home.log").read_text()
+    assert "from a list" in said and said.count("waits for the browser") == 1, said
+    before = (c.root / "own" / "home.old.log").read_text()
+    assert "sent by the shelf" in before, before
+
+
+def but_not_after_a_game(c: Console):
+    c.started()
+    c.set("browser", "")
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.quit()
     c.opens()
 
 
@@ -245,15 +312,16 @@ def it_gives_up_with_a_reason(c: Console):
     c.play()
     time.sleep(0.5)
     c.quit()
-    c.until(6)
+    c.until(11)
     tried = c.log()[2:]
-    assert tried[:3] == [OPENED[0]] * 3 and "ShadowMountPlus" in tried[3] and len(tried) == 4, tried
+    # At first it may only be busy: that is asked again each second, five times.
+    assert tried[:8] == [OPENED[0]] * 8 and "ShadowMountPlus" in tried[8] and len(tried) == 9, tried
     c.stays()
 
 
 def a_slow_start_is_not_taken_for_a_sleep(c: Console):
     c.started()
-    c.set("unmounted", "")
+    c.set("absent", "")
     c.set("slow", 1100)
     c.close(SHELF)
     c.play()
@@ -262,9 +330,81 @@ def a_slow_start_is_not_taken_for_a_sleep(c: Console):
     c.until(4)
     assert c.log()[2:] == [OPENED[0]] * 2, c.log()
     # Before the second one is through.
-    (c.root / "unmounted").unlink()
+    (c.root / "absent").unlink()
     c.until(5)
     assert c.log()[-2:] == OPENED, c.log()
+
+
+def when_it_comes_after_the_last_ask_it_is_still_shown(c: Console):
+    """An error can come back although it is starting."""
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.busy(6)
+    c.quit()
+    c.until(2 + 6)
+    time.sleep(0.2)
+    c.open(SHELF)
+    time.sleep(0.6)
+    assert c.log()[-1] == f"focus {c.apps}", c.log()
+
+
+def the_folder_of_the_game_before_may_go_meanwhile(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.busy(2)
+    c.close(GAME)
+    c.empty()
+    c.until(3)
+    began = time.monotonic()
+    c.folder().rmdir()
+    c.until(6)
+    assert time.monotonic() - began < 0.9 and c.log()[2:] == [OPENED[0]] * 2 + OPENED, c.log()
+
+
+def it_does_not_ask_again_when_the_home_screen_says_that_an_app_starts(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.3)
+    c.ps()
+    time.sleep(0.3)
+    c.busy(9)
+    c.close(GAME)
+    c.empty()
+    c.until(3)
+    c.set("shell", 1)
+    c.stays(0.7)
+
+
+def a_film_after_a_game_counts_as_something_new(c: Console):
+    c.started()
+    c.folder(DISC).mkdir()
+    for wait in (0.3, 0.33, 0.36):
+        c.close(SHELF)
+        c.play()
+        c.show()
+        time.sleep(0.3)
+        c.ps()
+        time.sleep(0.3)
+        c.close(GAME)
+        c.empty()
+        time.sleep(0.05)
+        c.open(DISC)
+        (c.folder(DISC) / "app0").mkdir()
+        c.show()
+        c.stays(0.5)
+        c.ps()
+        time.sleep(wait)
+        c.close(DISC)
+        c.empty(DISC)
+        c.stays(0.12)
+        c.opens(1)
+        time.sleep(1.5)
 
 
 def it_comes_back_after_a_game(c: Console):
@@ -415,6 +555,81 @@ def it_opens_soon_after_a_game(c: Console):
         assert time.monotonic() - began > 0.19
         time.sleep(1.5)
         c.close(SHELF)
+
+
+def and_sooner_still_after_one_that_was_closed_on_the_home_screen(c: Console):
+    c.started()
+    # The console takes one to six seconds to close it. One that waited there for long goes too.
+    took = [c.closed_there(after=after) for after in (0.2, 0.6, 2) if not time.sleep(1.5)]
+    assert min(took) > 0.18, took
+    # A busy computer may be late once.
+    assert sorted(took)[1] < 0.45, took
+
+
+def not_that_soon_while_an_app_starts(c: Console):
+    c.started()
+    assert c.closed_there(sign=1) > 0.19
+
+
+def nor_when_one_begins_to_start_a_little_later(c: Console):
+    """The second sign of the home screen goes, and there is nothing else to see of it yet."""
+    c.started()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.3)
+    c.ps()
+    time.sleep(0.3)
+    c.close(GAME)
+    c.empty()
+    time.sleep(0.04)
+    c.set("shell", 1)
+    began = time.monotonic()
+    c.opens(2.5)
+    assert time.monotonic() - began > 0.19
+
+
+def a_game_that_starts_itself_again_is_left_alone(c: Console):
+    """It is gone for a moment, and keeps the screen."""
+    c.started()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.5)
+    c.quit()
+    c.stays(0.6)
+    c.play()
+    c.show()
+    c.stays(1)
+
+
+def a_busy_console_is_asked_again_each_second(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.busy(3)
+    c.quit()
+    began = time.monotonic()
+    c.until(6)
+    assert c.log()[2:] == OPENED[:1] * 3 + OPENED, c.log()
+    assert 0.4 < time.monotonic() - began < 1.5
+
+
+def but_not_over_what_was_opened_meanwhile(c: Console):
+    c.started()
+    c.close(SHELF)
+    c.play()
+    time.sleep(0.5)
+    c.busy(5)
+    c.quit()
+    c.until(3)
+    # Its folder is there first, and empty.
+    c.folder(OTHER).mkdir()
+    c.stays(0.8)
+    c.play(OTHER)
+    c.stays()
+    assert c.log()[2:] == OPENED[:1], c.log()
 
 
 def but_not_before_one_whose_folder_came_as_the_other_went(c: Console):
@@ -612,7 +827,7 @@ def a_shelf_that_starts_into_a_sleep_is_not_brought_forward(c: Console):
 
 def a_sleep_during_the_last_try_is_no_failure(c: Console):
     c.started()
-    c.set("unmounted", "")
+    c.set("absent", "")
     c.close(SHELF)
     c.play()
     time.sleep(0.5)
@@ -692,13 +907,13 @@ def a_shelf_that_crashes_twice_is_left_alone(c: Console):
     c.begin()
     c.opens()
     c.close(SHELF)
-    time.sleep(3)
+    time.sleep(6)
     c.play()
     time.sleep(0.5)
     c.quit()
     c.opens()
     c.close(SHELF)
-    time.sleep(3)
+    time.sleep(6)
     assert "twice" in c.log()[-1], c.log()
     c.play()
     time.sleep(0.5)
@@ -727,7 +942,7 @@ def opened_by_hand_it_comes_back_again(c: Console):
     for _ in range(2):
         c.opens()
         c.close(SHELF)
-        time.sleep(3)
+        time.sleep(6)
         c.play()
         time.sleep(0.5)
         c.quit()
@@ -1070,7 +1285,7 @@ def it_keeps_out_of_the_way_of_a_game_that_is_started_from_the_shelf(c: Console)
 def a_game_that_did_not_start_is_forgotten(c: Console):
     c.told_to_stay()
     assert c.ask("game") == "game\n"
-    c.stays(3)
+    c.stays(6)
     c.ps()
     c.comes_back()
 
@@ -1254,5 +1469,5 @@ def other_questions_change_nothing(c: Console):
 def main() -> int:
     flags = ["-include", "stdlib.h", "-DSECOND=100", "-DMOST_LINES=40", '-DFOLDER="own"']
     flags += ["-DPORT=({ int console_port(void); console_port(); })"]
-    flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))']
+    flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))', "-Dsysctl=console_sysctl"]
     return run.check("home.c", flags, globals(), Console)

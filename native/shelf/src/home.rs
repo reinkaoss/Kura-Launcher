@@ -16,7 +16,7 @@ use crate::launcher::{LOADER, answer, is_title_id, reach};
 static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 
 /// The `VERSION` of `home.c`.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Where the program listens, on this console only.
 pub const HOME: u16 = 9167;
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn an_older_one_is_replaced_without_being_asked_for() {
         for (mode, line) in [("stay\n", "\nstay\n"), ("on\n", "\non\n")] {
-            for version in ["", "0\n"] {
+            for version in ["", "1\n"] {
                 let (home, asked) = serve(vec![(10, mode), (14, version)]);
                 let request = format!("HOME1 {} {OWN}\n", mode.trim_end());
                 let (loader, t) = serve(vec![(PROGRAM.len() + request.len(), line)]);
@@ -274,7 +274,7 @@ mod tests {
         let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
         let loader = nobody.local_addr().unwrap().port();
         assert!(!renew(OWN, loader, closed()).unwrap());
-        for version in ["1\n", "2\n"] {
+        for version in ["2\n", "3\n"] {
             let (home, _t) = serve(vec![(10, "stay\n"), (14, version)]);
             assert!(!renew(OWN, loader, home).unwrap());
         }

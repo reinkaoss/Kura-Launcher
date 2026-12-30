@@ -74,14 +74,22 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   console's own home screen: to change that, Sony's software would have to be patched, and this app never does that. The
   program notices it instead, and about three seconds later it asks the home screen for this app, as its tile there does. The
   app comes back as you left it. A short press only opens the Control Centre and does not count.
+- **After a game** it comes back two seconds after the console has closed that, and ten when anything looks like a game that
+  is just starting. A busy console is asked again each second.
+- **After the jailbreak** it waits five seconds in which nothing else opens, and until a page of the browser is closed: an
+  app that is opened then stays behind that page. When that takes more than ten seconds, it says so on the screen.
 - **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the
   console's home screen just before this app comes back can still collide with it: this app may be in front of it until the
   game has started.
+- **Starting a game from the console's own home screen while this app is open?** Close this app first if the game is mounted
+  from an image (`.exfat`, `.ffpkg`). The console then changes from one mounted app to another by itself, and
+  [that has frozen consoles](https://github.com/drakmor/ShadowMountPlus/issues/184).
 - It does not come back once a game or another app is in front, when someone else has taken over, or when the console goes to
   rest mode. When anything is unclear, you stay where you are. The console's own settings count as the home screen here.
 - If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
 - While it is on, it writes down what it saw in `/data/ps5-theme/home.log`: times, the title IDs of open games, and why it
-  did or did not come back. After 500 lines it begins anew. It stays on your console.
+  did or did not come back. After 500 lines it begins anew, and with each start the one before it is kept as `home.old.log`.
+  Both stay on your console.
 - If it still opens while the switch shows off, switch it on and off again once, or take `home.elf` out of your autoload list.
 
 ## What guards against a crash
@@ -95,18 +103,26 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
 ## The two small payloads
 
 - **To start a game:** when you press ✕, a small helper is sent to your payload loader. It waits until this app has closed,
-  starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Switch off _Start
-  games from this app_ in Settings and it is never sent.
-- **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs with
-  its own newer one, a few seconds after it opens. It keeps running, also while you play. It asks the console what
-  is open, what is in front and whether it is going to sleep, and it opens this app or brings it back to the front. It never
-  closes anything. To bring the app back it loads one library of the console's home screen, into itself only. In its own
-  folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, and `home.log`.
+  starts the game, brings it to the front and ends. It does not touch the jailbreak. If you use the app as your home screen,
+  it writes down what the console answered in `/data/ps5-theme/launch.log`, otherwise nothing. Set _Start games from this
+  app_ to _Off_ in Settings and it is never sent.
+- **Quick (test)** in the same setting has the console change from this app to the game directly. That is only done with
+  games that are installed on the console or on an external drive. With games that ShadowMountPlus mounts from an image,
+  [the same has frozen consoles](https://github.com/drakmor/ShadowMountPlus/issues/184), so those still wait until this app
+  has closed. If the game has not come after some seconds, it is started the usual way.
+- **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs
+  with its own newer one, a few seconds after it opens. It keeps running, also while you play. It asks the console what is
+  open, what is in front and whether it is going to sleep, looks through the names of the running programs for the browser
+  before it opens this app, and it opens this app or brings it back to the front. It never closes anything. To bring the app back it loads one library of the
+  console's home screen, into itself only. In its own folder `/data/ps5-theme` it writes `home.txt`, which holds your
+  choice, `home.log` and `home.old.log`.
 
 Like every payload they are started with the loader's kernel access, so they carry the same small risk as any other.
 
 ## The old name and icon
 
 The app was called _My Console Ui_ before. Your console goes on showing the old name and icon, because ShadowMountPlus adds
-an app only once. To see the new ones, [remove it](../README.md#turn-it-off-or-remove-it), but leave out the last step, and
-install it again. The console may delete your settings and covers along with the tile all the same.
+an app only once. To see the new ones, [remove it](../README.md#turn-it-off-or-remove-it) and install it again. **Deleting the
+tile also deletes your settings, your changes and your covers.** They are in `/user/download/PPSA91671`. You can copy that
+folder to your computer by FTP first, but nobody has tried yet whether putting it back works. It holds your SteamGridDB key in
+plain text, so keep the copy to yourself.

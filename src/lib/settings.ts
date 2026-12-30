@@ -5,6 +5,8 @@ export const settingsSchema = z.object({
   cases3d: z.boolean().catch(true),
   /** Off: the shelf only shows games, and nothing is sent to the payload loader. */
   launching: z.boolean().catch(true),
+  /** Asks for a game before this app has closed. Off until that was seen to work on a real console. */
+  quickStart: z.boolean().catch(false),
   /**
    * Off: neither the console nor the preview looks up artwork. Cached artwork stays.
    */

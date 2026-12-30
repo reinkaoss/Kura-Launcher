@@ -30,7 +30,7 @@ import {
   useHistory,
   useLocalLibrary,
 } from '@/components/shelf/home'
-import { Idle, useInactivity } from '@/components/shelf/idle'
+import { Idle, Starting, useInactivity } from '@/components/shelf/idle'
 import {
   dimensions,
   emptyText,
@@ -166,7 +166,8 @@ function ShelfPage() {
   const [filter, setFilter] = useState<Filter>(filters[shelf] ?? {})
   /** The game that is open: it does not go away when it no longer fits the filter. */
   const about = useRef<string>(undefined)
-  const kept = mode === 'panel' || mode === 'details' ? about.current : undefined
+  const kept =
+    mode === 'panel' || mode === 'details' || mode === 'launching' ? about.current : undefined
   const onShelf = useMemo(
     () => filterGames(onTab, filter, preferences, kept),
     [onTab, filter, preferences, kept],
@@ -271,7 +272,11 @@ function ShelfPage() {
   const pictures = view === 'Disc' || preferences.backdrop === 'Game picture'
   // Nothing flows where it cannot be seen, and nothing at all once the page is left.
   const flow =
-    !pictures && preferences.backdrop === 'Moving light' && mode !== 'details' && mode !== 'ambient'
+    !pictures &&
+    preferences.backdrop === 'Moving light' &&
+    mode !== 'details' &&
+    mode !== 'ambient' &&
+    mode !== 'launching'
   useEffect(() => {
     if (!drawing) return
     stage.do('behind', { pictures, flow })
@@ -372,6 +377,7 @@ function ShelfPage() {
   /** The tab to find a game on: this one, unless it is not a game of this tab. */
   const tabOf = (g: Game): TabId => (onTab.some((other) => other.id === g.id) ? shelf : 'all')
 
+  const [starts, setStarts] = useState<{ game: Game; atOnce: boolean }>()
   const play = async (g: Game) => {
     if (mode === 'launching' || mode === 'closing') return
     // There is nothing to start, but there is something to read.
@@ -389,11 +395,18 @@ function ShelfPage() {
       )
       return
     }
+    about.current = g.id
+    setStarts({ game: g, atOnce: reduced || mode === 'ambient' || mode === 'details' })
     setMode('launching')
     try {
       // First of all: websrv closes this app before it answers, and the helper waits for it.
       await readyToLeave(client, () => update({ place: { shelf: tabOf(g), game: g.id } }))
-      const { exit } = await native.custom.launcher.launch({ titleId: g.id, ownTitleId: titleId })
+      const { exit } = await native.custom.launcher.launch({
+        titleId: g.id,
+        ownTitleId: titleId,
+        // An app may stay open beside this one, which then waits for its own end in vain.
+        quick: settings.quickStart && !isTile(g.system),
+      })
       if (exit) {
         // The game starts once this app is gone. Until then nothing else may be started.
         await leave()
@@ -860,6 +873,7 @@ function ShelfPage() {
           }}
         />
       ) : null}
+      {mode === 'launching' && starts ? <Starting {...starts} /> : null}
       {mode === 'ambient' && game ? (
         <Idle
           reduced={settings.reducedMotion}

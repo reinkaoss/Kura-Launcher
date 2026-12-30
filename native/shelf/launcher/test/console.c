@@ -3,20 +3,24 @@
  * start and `log` lists what the helper did. For home.c an app that starts is open from then on,
  * `behind-<title id>` is an app that only waits behind the home screen, `ending-<title id>` one
  * that is in front but no longer found by its name, `unmounted` makes the
- * shelf fail to start, `unpicked` has every start refused until someone has picked a profile,
+ * shelf fail to start as on a busy console, `absent` as one that is not there, `unpicked` has every start refused until someone has picked a profile,
  * `slow` holds the milliseconds that a start takes, `nobody` is there before anyone has logged in,
- * and `power` and `closing` hold the console's two signals. `resting` becomes `closing` when it is
+ * and `power` and `closing` hold the console's two signals. `replaces` has it answer one
+ * start as it does while another app is open, and `service` is there once the other of the two
+ * functions was used for one. `resting` becomes `closing` when it is
  * asked who has logged in, and `closing3` or `screen3` the one without a number at the third time.
  * So does `shell6` when it is asked for the sixth time which app is running. `blink` is a sign of a
  * sleep that is gone after one look. `screen` holds the app id of what is in front, `shell` is 2
- * while that is the console itself, and `user` who plays. `no-library` has the console without the one
+ * while that is the console itself, and `user` who plays. `browser` is there while a page is open. `no-library` has the console without the one
  * that follows links, and `refused` has it refuse them. */
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static const char *in(const char *name) {
@@ -203,8 +207,11 @@ static int start(const char *title) {
   for (char file[] = "busy1"; file[4] <= '9'; file[4]++) {
     if (unlink(in(file)) == 0) return (int)0x80940033;
   }
+  /* It closes what is open, and starts this then: the test does both. Seen on firmware 13.60. */
+  if (unlink(in("replaces")) == 0) return (int)0x80940010;
   if (access(in("refuse"), F_OK) == 0 && strncmp(title, "CUSA", 4) == 0) return (int)0x80a40009;
   if (access(in("unmounted"), F_OK) == 0) return (int)0x80940033;
+  if (access(in("absent"), F_OK) == 0) return (int)0x80940031;
   if (access(in("unpicked"), F_OK) == 0) return (int)0x8094000a;
   if (access(in("power"), F_OK) == 0) {
     char file[32];
@@ -218,6 +225,7 @@ int sceLncUtilLaunchApp(const char *title, const char *argv[], void *param) {
   return argv[0] || !param ? -1 : start(title);
 }
 int sceSystemServiceLaunchApp(const char *title, char **argv, void *param) {
+  close(open(in("service"), O_WRONLY | O_CREAT, 0644));
   return argv[0] || !param ? -1 : start(title);
 }
 
@@ -226,10 +234,36 @@ int sceKernelSendNotificationRequest(int device, void *request, size_t size, int
   return device + blocking + (size != 3120);
 }
 
+/* The programs that run, as the system lists them: each entry begins with its size. */
+int console_sysctl(const int *what, unsigned n, void *into, size_t *size, const void *new,
+                   size_t new_size) {
+  enum { ONE = 1088, NAME_AT = 447 };
+  if (n != 4 || what[0] != 1 || what[1] != 14 || what[2] != 8 || new || new_size) abort();
+  char *list = into;
+  const char *names[] = {"SceShellCore", "SceShellUI", "SceNKWebProcess"};
+  size_t whole = ONE * (access(in("browser"), F_OK) == 0 ? 3 : 2);
+  if (list && *size < whole) return -1;
+  *size = whole;
+  if (list) memset(list, 0, whole);
+  for (size_t at = 0; list && at < whole; at += ONE) {
+    memcpy(list + at, &(int){ONE}, sizeof(int));
+    strcpy(list + at + NAME_AT, names[at / ONE]);
+  }
+  return 0;
+}
+
 DIR *console_opendir(const char *path) {
   const char *apps = "/mnt/sandbox";
   if (strncmp(path, apps, strlen(apps)) != 0) return opendir(path);
   char ours[64];
   snprintf(ours, sizeof ours, "sandbox%s", path + strlen(apps));
   return opendir(in(ours));
+}
+
+/* `drives/` holds the folders of what is installed, and `locked` has nobody look into them. */
+int console_lstat(const char *path, struct stat *file) {
+  if (access(in("locked"), F_OK) == 0) return errno = EACCES, -1;
+  char ours[128];
+  snprintf(ours, sizeof ours, "drives%s", path);
+  return lstat(in(ours), file);
 }

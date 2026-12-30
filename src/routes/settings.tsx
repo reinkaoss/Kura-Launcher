@@ -52,12 +52,6 @@ const TOGGLES: ToggleRow[] = [
     description: 'On the 3D shelf, the light bar takes the colour of the selected game.',
   },
   {
-    key: 'launching',
-    title: 'Start games from this app',
-    description:
-      'This app closes and the game opens, with the help of your payload loader or websrv.',
-  },
-  {
     key: 'showCollection',
     title: 'Show games that are not installed',
     description: 'Also shows the games you own that are not on this console.',
@@ -68,6 +62,30 @@ const TOGGLES: ToggleRow[] = [
     description: 'To put one back for good, press Options on it.',
   },
 ]
+
+/** How games start, in the order in which it is stepped through. */
+const STARTS = [
+  {
+    launching: true,
+    quickStart: false,
+    name: 'On',
+    description:
+      'This app closes and the game opens, with the help of your payload loader or websrv.',
+  },
+  {
+    launching: true,
+    quickStart: true,
+    name: 'Quick (test)',
+    description:
+      'Shows less of the home screen. Still being tested: if a game does not start, choose On.',
+  },
+  {
+    launching: false,
+    quickStart: false,
+    name: 'Off',
+    description: 'This app only shows your games. Start them from the home screen.',
+  },
+] as const
 
 /** What of the console may be heard, in the order in which it is stepped through. */
 const SOUNDS = [
@@ -133,6 +151,12 @@ function SettingsPage() {
   const nextSounds = () => {
     const { effects, music } = SOUNDS[(heard + 1) % SOUNDS.length] ?? SOUNDS[0]
     void update({ effects, music })
+  }
+
+  const starts = !settings.launching ? 2 : settings.quickStart ? 1 : 0
+  const nextStart = () => {
+    const { launching, quickStart } = STARTS[(starts + 1) % STARTS.length] ?? STARTS[0]
+    void update({ launching, quickStart })
   }
 
   const showText =
@@ -210,6 +234,13 @@ function SettingsPage() {
             // Only the 3D shelf sets the light.
             toggle({ ...row, disabled: row.key === 'lightBar' && !settings.cases3d }),
           ),
+          {
+            key: 'launching',
+            title: 'Start games from this app',
+            description: STARTS[starts].description,
+            onPress: nextStart,
+            trailing: showText(STARTS[starts].name),
+          },
           {
             key: 'home',
             title: 'Use as home screen',

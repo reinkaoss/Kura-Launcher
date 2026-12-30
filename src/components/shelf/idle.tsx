@@ -1,7 +1,7 @@
 import { FocusScope, type NativeHandle, Pressable, Text, View } from '@prosperokit/react'
 import { formatClock, useClock } from '@prosperokit/ui'
 import { Overlay, useDialogFocus } from '@prosperokit/ui/primitives'
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import type { Game } from '@/lib/games'
 import { spotlight } from '@/lib/spotlight'
 import { isTile } from '@/lib/systems'
@@ -33,8 +33,16 @@ const PAGE_MS = 12_000
 const BUTTONS_MS = 10_000
 const ROOM = { width: 480, height: 150 }
 
-/** The picture of a game, which comes in over the one before. */
-function Picture({ game, reduced }: { game: Game; reduced: boolean }) {
+/** Comes in over what was there before. */
+function Fade({
+  reduced,
+  quick,
+  children,
+}: {
+  reduced: boolean
+  quick?: boolean
+  children: ReactNode
+}) {
   const [visible, setVisible] = useState(reduced)
   useEffect(() => {
     const timer = setTimeout(() => setVisible(true), 30)
@@ -44,11 +52,61 @@ function Picture({ game, reduced }: { game: Game; reduced: boolean }) {
     <View
       className={cn(
         'absolute bottom-0 left-0 right-0 top-0',
-        !reduced && 'transition-opacity duration-700',
+        !reduced && (quick ? 'transition-opacity duration-300' : 'transition-opacity duration-700'),
         visible ? 'opacity-100' : 'opacity-0',
       )}
     >
+      {children}
+    </View>
+  )
+}
+
+/** The picture of a game, which comes in over the one before. */
+function Picture({ game, reduced }: { game: Game; reduced: boolean }) {
+  return (
+    <Fade reduced={reduced}>
       <Artwork game={game} />
+    </Fade>
+  )
+}
+
+/** Over everything while a game starts, until this app is gone. */
+export function Starting({
+  game,
+  atOnce,
+}: {
+  game: Game
+  /** Not over the shelf, but in place of a page that had the same picture. */
+  atOnce: boolean
+}) {
+  const title = (
+    <Lines width={820} size={60} bold className="text-white">
+      {game.title}
+    </Lines>
+  )
+  return (
+    <View testID="starting" className="absolute bottom-0 left-0 right-0 top-0">
+      <Fade reduced={atOnce} quick>
+        <Artwork game={game} />
+        <Shade
+          angle={180}
+          stops={[
+            [0, '#05081000'],
+            [0.45, '#05081000'],
+            [1, '#050810f2'],
+          ]}
+        />
+        <View className="absolute bottom-[72px] left-[96px] right-[96px]">
+          {game.logo ? (
+            <Logo key={game.logo} source={game.logo} room={ROOM}>
+              {title}
+            </Logo>
+          ) : (
+            title
+          )}
+          <Text className="mt-[26px] text-[27px] font-medium text-white/85">Starting…</Text>
+        </View>
+      </Fade>
     </View>
   )
 }

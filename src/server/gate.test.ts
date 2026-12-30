@@ -268,10 +268,16 @@ describe('the way around the gate', () => {
       '"/dev/null"',
       '"/home.log"',
       '"/home.new"',
+      '"/home.old.log"',
       '"/home.txt"',
+      '"/launch.log"',
+      '"/mnt/ext0/user"',
+      '"/mnt/ext1/user"',
       '"/mnt/sandbox"',
       '"/mnt/sandbox/%s"',
       '"/system_ex/common_ex/lib/libSceShellUIUtil.sprx"',
+      '"/user"',
+      '"/user/app/%s/%s"',
     ])
     expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
       'mkdir(FOLDER, 0755)',
@@ -281,9 +287,11 @@ describe('the way around the gate', () => {
       'mkdir(FOLDER, 0755)',
       'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC)',
       'open("/dev/null", O_RDWR)',
+      'rename(FOLDER "/home.log", FOLDER "/home.old.log")',
+      'open(FOLDER "/launch.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
     ])
     expect(code).not.toMatch(
-      /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
+      /\b(unlink|remove|rmdir|f(re)?open|openat|creat|f?truncate|(sym)?link|mkfifo|mknod|f?chmod|f?chown|n?mount|unmount|kill(pg)?|ptrace|syscall|ioctl|exec\w*|\w*spawn\w*|[rv]?fork|system|popen|dlopen|dlsym|mmap|mprotect|sysctlbyname|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
     )
     // Where the two functions of that library are is all that the kernel is asked. The payload SDK
     // finds every other function of the list above in the same way.
@@ -294,6 +302,42 @@ describe('the way around the gate', () => {
     expect(code.match(/\bsceKernelLoadStartModule\((?!const)/g)).toHaveLength(1)
     expect(code.match(/"\w+:[^"]*"/g), 'the one link').toEqual(['"psgm:play?id=%s"'])
     expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
+    // Of the programs that run they only ask for the list, and of an installed game only whether
+    // its files are there.
+    expect(code.match(/\bsysctl\((?!const)[^)]*\)/g)).toEqual([
+      'sysctl(all, 4, 0, &size, 0, 0)',
+      'sysctl(all, 4, list, &size, 0, 0)',
+    ])
+    expect(code.match(/\bl?stat\([^)]*\)/g)).toEqual([
+      'stat(FOLDER "/launch.log", &log)',
+      'lstat(path, &file)',
+      'lstat(path, &file)',
+    ])
+    // Every way in which an app is started, each once.
+    const plain = (name: string) =>
+      (c.get(`native/shelf/launcher/${name}`) ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+    const starts = plain('launch.c')
+    const asks = /\bsce\w*Launch(?!ByUri)\w*\((?!const)[^)]*\)/g
+    expect(starts.match(asks)).toEqual([
+      'sceSystemServiceLaunchApp(title, (char **)',
+      'sceLncUtilLaunchApp(title, argv, param)',
+      'sceSystemServiceLaunchApp(title, (char **)',
+      'sceLncUtilLaunchApp(game, argv, param)',
+    ])
+    expect(starts.match(/(?<!static outcome )\bstart\([^)]*\)/g)).toEqual([
+      'start(game, shelf, &param, said, quick)',
+      'start(shelf, shelf, &param, back, 0)',
+    ])
+    expect(plain('home.c').match(asks)).toEqual(['sceLncUtilLaunchApp(shelf, argv, &param)'])
+    // A game is asked for in front of the shelf in one place only, once, and when it is installed.
+    expect(starts.match(/(?<!int )\bask_for\(/g)).toHaveLength(1)
+    expect(starts).toMatch(
+      /int asked = quick && installed && front && !is_running\(game\) &&\s+ask_for\(game, shelf, &param\);/,
+    )
+    // Whether it still is in front is looked at right before that.
+    expect(starts).toMatch(
+      /if \(hung_up\(\) \|\| sceLncUtilGetAppId\(shelf\) != shelf_app \|\|\s+sceLncUtilGetAppIdOfRunningBigApp\(\) != shelf_app\) \{[^{}]*return 0;\s+\}\s+int said = sceLncUtilLaunchApp\(game, argv, param\);/,
+    )
     // Starting an app closes a paused game. So the return after the PS button only asks for the shelf
     // while that runs and nothing else is open, and has no other way.
     const home = c.get('native/shelf/launcher/home.c') ?? ''
