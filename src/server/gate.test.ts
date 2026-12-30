@@ -279,19 +279,19 @@ describe('the way around the gate', () => {
       '"/user"',
       '"/user/app/%s/%s"',
     ])
-    expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
+    expect(code.match(/\b(mkdir|open|rename)\s*\([^)]*\)/g)).toEqual([
       'mkdir(FOLDER, 0755)',
       'open(FOLDER "/home.new", O_WRONLY | O_CREAT | O_TRUNC, 0644)',
       'rename(FOLDER "/home.new", FOLDER "/home.txt")',
       'open(FOLDER "/home.txt", O_RDONLY)',
       'mkdir(FOLDER, 0755)',
-      'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC)',
+      'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
       'open("/dev/null", O_RDWR)',
       'rename(FOLDER "/home.log", FOLDER "/home.old.log")',
       'open(FOLDER "/launch.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
     ])
     expect(code).not.toMatch(
-      /\b(unlink|remove|rmdir|f(re)?open|openat|creat|f?truncate|(sym)?link|mkfifo|mknod|f?chmod|f?chown|n?mount|unmount|kill(pg)?|ptrace|syscall|ioctl|exec\w*|\w*spawn\w*|[rv]?fork|system|popen|dlopen|dlsym|mmap|mprotect|sysctlbyname|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
+      /\b(unlink|remove|rmdir|f(re)?open|(open|rename|unlink|mkdir|(sym)?link|mknod|mkfifo|f?chmod|f?chown)at|mkd?s?temp\w*|creat|f?truncate|(sym)?link|mkfifo|mknod|f?chmod|f?chown|n?mount|unmount|kill(pg)?|ptrace|syscall|ioctl|exec\w*|\w*spawn\w*|[rv]?fork|system|popen|dlopen|dlsym|mmap|mprotect|sysctlbyname|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
     )
     // Where the two functions of that library are is all that the kernel is asked. The payload SDK
     // finds every other function of the list above in the same way.
@@ -309,6 +309,7 @@ describe('the way around the gate', () => {
       'sysctl(all, 4, list, &size, 0, 0)',
     ])
     expect(code.match(/\bl?stat\([^)]*\)/g)).toEqual([
+      'stat(FOLDER "/home.log", &log)',
       'stat(FOLDER "/launch.log", &log)',
       'lstat(path, &file)',
       'lstat(path, &file)',
@@ -317,18 +318,28 @@ describe('the way around the gate', () => {
     const plain = (name: string) =>
       (c.get(`native/shelf/launcher/${name}`) ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
     const starts = plain('launch.c')
-    const asks = /\bsce\w*Launch(?!ByUri)\w*\((?!const)[^)]*\)/g
+    const asks = /\bsce\w*Launch(?!ByUri)\w*\s*\((?!const)[^)]*\)/g
     expect(starts.match(asks)).toEqual([
       'sceSystemServiceLaunchApp(title, (char **)',
       'sceLncUtilLaunchApp(title, argv, param)',
       'sceSystemServiceLaunchApp(title, (char **)',
       'sceLncUtilLaunchApp(game, argv, param)',
     ])
-    expect(starts.match(/(?<!static outcome )\bstart\([^)]*\)/g)).toEqual([
-      'start(game, shelf, &param, said, quick)',
-      'start(shelf, shelf, &param, back, 0)',
+    expect(starts.match(/(?<!static outcome )\bstart\s*\((?:[^()]|\([^()]*\))*\)/g)).toEqual([
+      'start(game, shelf, &param, said, quick, had)',
+      'start(shelf, shelf, &param, back, 0, has_sandbox(shelf) == 1)',
     ])
+    // A game that came and has ended is only said so: the shelf is started after a refusal alone,
+    // as home.c brings it back after a game, and two that ask would ask twice.
+    expect(starts).toMatch(/if \(end == ENDED\) return ended\(game, shelf\);/)
+    expect(starts.match(/static int ended\([^{]*\{[\s\S]*?\n\}/)?.[0]).not.toMatch(
+      /start\s*\(|Launch/,
+    )
     expect(plain('home.c').match(asks)).toEqual(['sceLncUtilLaunchApp(shelf, argv, &param)'])
+    // And home.c asks for the shelf from one place only.
+    expect(plain('home.c').match(/(?<!static int )\bopen_shelf\s*\([^)]*\)/g)).toEqual([
+      'open_shelf(slow ? 0 : first ? 1 : BUSY_ASKS, &before, first)',
+    ])
     // A game is asked for in front of the shelf in one place only, once, and when it is installed.
     expect(starts.match(/(?<!int )\bask_for\(/g)).toHaveLength(1)
     expect(starts).toMatch(

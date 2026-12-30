@@ -16,7 +16,7 @@ BACK = f"link {SHELF}"
 
 
 # Below those that the system hands out by itself, so that nobody else gets one before it is used.
-PORTS = itertools.count(20000 + os.getpid() % 100 * 100)
+PORTS = itertools.count(20000 + os.getpid() % 40 * 250)
 
 
 def free_port() -> int:
@@ -52,6 +52,7 @@ class Console(run.Console):
         env["MOUNTS"] = str(mounts or self.mounts.getsockname()[1])
         ours, its = socket.socketpair()
         self.process = subprocess.Popen([self.helper], stdin=its, stdout=its, env=env, cwd=self.root)
+        self.every = [*getattr(self, "every", []), self.process]
         its.close()
         ours.sendall(ask.encode())
         if not ask:
@@ -415,6 +416,104 @@ def a_film_after_a_game_counts_as_something_new(c: Console):
         c.stays(0.12)
         c.opens(1)
         time.sleep(1.5)
+
+
+def a_shelf_that_comes_after_a_busy_answer_is_brought_forward(c: Console):
+    """Its own start takes the second sign of the home screen away."""
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.4)
+    c.busy(9)
+    c.quit()
+    c.until(1)
+    c.set("shell", 1)
+    time.sleep(0.2)
+    c.open(SHELF)
+    time.sleep(3)
+    assert c.log()[-1] == f"focus {c.apps}", c.log()
+
+
+def and_so_is_one_that_comes_long_after_an_error(c: Console):
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.4)
+    c.set("absent", "")
+    c.quit()
+    c.until(1)
+    time.sleep(0.55)
+    c.open(SHELF)
+    time.sleep(3)
+    assert c.log()[-1] == f"focus {c.apps}", c.log()
+
+
+def sent_by_the_shelf_it_knows_the_sign_before_the_first_game_ends(c: Console):
+    """The next game is chosen while the first waits: the sign goes, and its folder tells nothing new."""
+    c.told_to_stay()
+    c.close(SHELF)
+    c.play()
+    c.show()
+    time.sleep(0.4)
+    c.ps()
+    time.sleep(0.6)
+    c.set("shell", 1)
+    c.folder(OTHER).mkdir()
+    time.sleep(0.25)
+    c.quit(GAME)
+    c.stays(0.6)
+
+
+def the_notice_about_the_browser_takes_ten_seconds_after_an_app_too(c: Console):
+    """Then it looks five times a second."""
+    c.play(OTHER)
+    c.begin()
+    time.sleep(0.5)
+    c.set("browser", "")
+    c.quit(OTHER)
+    began = time.monotonic()
+    c.until(1, 5)
+    assert time.monotonic() - began > 0.9, c.log()
+
+
+def the_log_before_a_restart_is_kept_when_the_shelf_sends_a_newer_one(c: Console):
+    c.told_to_stay()
+    c.show(5555)
+    time.sleep(0.3)
+    c.process.kill()
+    c.process.wait()
+    own = c.root / "own"
+    assert "screen 15b3" in (own / "home.log").read_text()
+    c.close(SHELF)
+    c.set("screen", 0x2007)
+    c.set("shell", 2)
+    c.begin()
+    c.opens()
+    time.sleep(0.3)
+    assert "screen 15b3" in (own / "home.old.log").read_text()
+    c.begin(f"HOME1 stay {SHELF}\n")
+    time.sleep(0.3)
+    assert "screen 15b3" in (own / "home.old.log").read_text()
+    said = (own / "home.log").read_text()
+    assert "from a list" in said and "sent by the shelf" in said, said
+
+
+def a_start_that_failed_keeps_the_ps_button_away_for_twenty_seconds_only(c: Console):
+    c.told_to_stay()
+    assert c.ask("game") == "game\n"
+    time.sleep(1)
+    c.ps()
+    c.stays(0.8)
+    c.show()
+    time.sleep(1.2)
+    c.ps()
+    c.comes_back()
 
 
 def it_comes_back_after_a_game(c: Console):
@@ -917,13 +1016,13 @@ def a_shelf_that_crashes_twice_is_left_alone(c: Console):
     c.begin()
     c.opens()
     c.close(SHELF)
-    time.sleep(6)
+    time.sleep(7)
     c.play()
     time.sleep(0.5)
     c.quit()
     c.opens()
     c.close(SHELF)
-    time.sleep(6)
+    time.sleep(7)
     assert "twice" in c.log()[-1], c.log()
     c.play()
     time.sleep(0.5)
@@ -952,7 +1051,7 @@ def opened_by_hand_it_comes_back_again(c: Console):
     for _ in range(2):
         c.opens()
         c.close(SHELF)
-        time.sleep(6)
+        time.sleep(7)
         c.play()
         time.sleep(0.5)
         c.quit()
@@ -1295,7 +1394,7 @@ def it_keeps_out_of_the_way_of_a_game_that_is_started_from_the_shelf(c: Console)
 def a_game_that_did_not_start_is_forgotten(c: Console):
     c.told_to_stay()
     assert c.ask("game") == "game\n"
-    c.stays(6)
+    c.stays(2.5)
     c.ps()
     c.comes_back()
 
@@ -1476,8 +1575,11 @@ def other_questions_change_nothing(c: Console):
     assert c.ask("ask") == "on\n" and not (c.root / "own").exists()
 
 
+FLAGS = ["-include", "stdlib.h", '-DFOLDER="own"', "-Dsysctl=console_sysctl"]
+FLAGS += ["-DPORT=({ int console_port(void); console_port(); })"]
+FLAGS += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))']
+
+
 def main() -> int:
-    flags = ["-include", "stdlib.h", "-DSECOND=100", "-DMOST_LINES=40", '-DFOLDER="own"']
-    flags += ["-DPORT=({ int console_port(void); console_port(); })"]
-    flags += ['-DMOUNTS_PORT=atoi(getenv("MOUNTS"))', "-Dsysctl=console_sysctl"]
-    return run.check("home.c", flags, globals(), Console)
+    # Its seconds are ten times shorter here.
+    return run.check("home.c", [*FLAGS, "-DSECOND=100", "-DMOST_LINES=40"], globals(), Console)

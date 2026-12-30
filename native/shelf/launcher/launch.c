@@ -14,7 +14,10 @@
  * was seen to put a game in front by itself.
  * It never asks twice while a start may be under way, which has crashed consoles: only when the game
  * has not come some seconds after the shelf was gone, or after the console has refused it, all goes
- * on as with "after".
+ * on as with "after". A game that has its folder since then is on its way, and gets more time. Nothing
+ * is started once another app has a new folder: that one is starting.
+ * A game that came and has ended is only said so. To bring the shelf back then is for home.c, which
+ * has seen the same: two of us would ask for it twice.
  *
  * What it saw goes to FOLDER/launch.log, where home.c has made that folder.
  *
@@ -116,10 +119,47 @@ static int shelf_app, front_app;
 
 static int is_other(int app) { return app > 0 && app != shelf_app && app != front_app; }
 
-/* Whether something else is open, the shelf itself included. That may have been so all along:
- * a game started now would close it without asking. */
+/* The folders in /mnt/sandbox of other apps than the two that this is about. An app that starts has
+ * its folder first, seconds before it is open. The console's own come and go all the time. */
+typedef struct {
+  uint32_t names;
+  int count;
+} folders;
+
+static const char *ours[2];
+static folders at_first;
+static int counted;
+
+static int others(folders *seen) {
+  DIR *dir = opendir("/mnt/sandbox");
+  if (!dir) return 0;
+  *seen = (folders){0};
+  for (struct dirent *e; (e = readdir(dir));) {
+    char title[10] = "";
+    if (strlen(e->d_name) > 9 && e->d_name[9] == '_') memcpy(title, e->d_name, 9);
+    if (!is_title_id(title) || strncmp(title, "NPXS", 4) == 0) continue;
+    if (strcmp(title, ours[0]) == 0 || strcmp(title, ours[1]) == 0) continue;
+    uint32_t hash = 2166136261u;
+    for (const char *c = e->d_name; *c; c++) hash = (hash ^ (unsigned char)*c) * 16777619u;
+    seen->names += hash;
+    seen->count++;
+  }
+  closedir(dir);
+  return 1;
+}
+
+/* One that was there before may be a game that waits behind the home screen, or what is left of
+ * one: an empty folder stays. */
+static int another_starts(void) {
+  folders seen;
+  return counted && others(&seen) && seen.names != at_first.names && seen.count >= at_first.count;
+}
+
+/* Whether something else is open or about to be, the shelf itself included. That may have been so
+ * all along: a game started now would close it without asking. */
 static int moved_on(const char *shelf) {
-  return is_other(sceLncUtilGetAppIdOfRunningBigApp()) || is_other(sceLncUtilGetAppId(shelf));
+  return is_other(sceLncUtilGetAppIdOfRunningBigApp()) || is_other(sceLncUtilGetAppId(shelf)) ||
+         another_starts();
 }
 
 /* Started from the home screen, an app stays behind it until it is brought forward. */
@@ -238,10 +278,27 @@ static const char *reason(int code) {
 
 typedef enum { STARTED, REFUSED, LEFT_ALONE, ENDED } outcome;
 
+/* A game that was open and is not any more may start itself again. Otherwise that is said, and what
+ * main() returns. The shelf is not started here: home.c does that when it is switched on. */
+static int ended(const char *game, const char *shelf) {
+  char text[64];
+  note("it has ended");
+  for (int i = 0; i < 30; i++, usleep(100000)) {
+    /* What is open now may be this very game: that is for the second look to say. */
+    int other = moved_on(shelf);
+    if (open_as(game, 0) && show(game, 0)) return 0;
+    if (other) break;
+  }
+  snprintf(text, sizeof text, "%s did not stay open.", game);
+  notify(text);
+  return 1;
+}
+
 /* Starts an app and shows it, unless something else is opened meanwhile. `said` is what the
- * console first and last answered. `quick`: by the other function from the first. */
+ * console first and last answered. `quick`: by the other function from the first. `had`: whether
+ * its folder was there before anything was asked for. A new one says that it is on its way. */
 static outcome start(const char *title, const char *shelf, launch_param *param, int said[2],
-                     int quick) {
+                     int quick, int had) {
   const char *argv[] = {0};
   said[0] = said[1] = quick ? sceSystemServiceLaunchApp(title, (char **)argv, param)
                             : sceLncUtilLaunchApp(title, argv, param);
@@ -251,8 +308,9 @@ static outcome start(const char *title, const char *shelf, launch_param *param, 
     int again = said[1] == BUSY ? busy++ < BUSY_ASKS : others++ < 1;
     /* An error can come back although the app is starting; asking twice would send it to the
      * background. */
-    for (int i = said[1] == REPLACES ? COMES : again && said[1] == BUSY ? 10 : 40; i > 0;
-         i--, usleep(100000)) {
+    int least = said[1] == REPLACES ? COMES : again && said[1] == BUSY ? 10 : 40;
+    for (int i = 0; i < least || (i < COMES_AT_MOST && !had && has_sandbox(title) == 1);
+         i++, usleep(100000)) {
       if (is_up(title)) return STARTED;
     }
     /* What is open now may be this very app: that is for the second look to say. */
@@ -286,11 +344,11 @@ static int ask_for(const char *game, const char *shelf, launch_param *param) {
 }
 
 /* Waits for the game that was asked for. Only looks: bringing it forward now is not for us. -1 when
- * it came and has ended. */
-static int comes(const char *game, const char *shelf) {
+ * it came and has ended. `had` as in start(). */
+static int comes(const char *game, const char *shelf, int had) {
   note("the shelf is closed");
   for (int i = 0, others = 0; others < 10; i++, usleep(100000)) {
-    if (i >= COMES && (i >= COMES_AT_MOST || has_sandbox(game) != 1)) break;
+    if (i >= COMES && (i >= COMES_AT_MOST || had || has_sandbox(game) != 1)) break;
     if (open_as(game, 0)) return show(game, 0) ? 1 : -1;
     others = moved_on(shelf) ? others + 1 : 0;
   }
@@ -336,12 +394,15 @@ int main(void) {
   sceUserServiceGetForegroundUser(&param.user_id);
 
   int quick = strcmp(how, "quick") == 0;
+  ours[0] = shelf;
+  ours[1] = game;
+  counted = others(&at_first);
+  int had = has_sandbox(game) == 1;
   int installed = is_installed(game), front = shelf_app > 0 && front_app == shelf_app;
   note("%s: %s, %s, the shelf is %s", game, how, installed ? "installed" : "mounted",
        front ? "in front" : "not in front");
   int asked = quick && installed && front && !is_running(game) &&
               ask_for(game, shelf, &param);
-  outcome end = REFUSED;
 
   /* Starting a mounted game while the shelf is still open can wedge the mount service, so
    * nothing is started until the shelf is gone: 30 seconds for the app, then 12 for its
@@ -355,13 +416,15 @@ int main(void) {
     }
     closed = closed || hung_up();
     if (asked && closed && !is_running(shelf)) {
-      int came = comes(game, shelf);
+      int came = comes(game, shelf, had);
       if (came > 0) return 0;
-      if (came < 0) end = ENDED;
+      if (came < 0) return ended(game, shelf);
       asked = 0;
     }
-    /* An app that plays music may have been open all along. */
-    if (closed && !is_running(shelf) && is_up(game)) return 0;
+    /* An app that plays music may have been open all along. It may not be found by its name yet. */
+    if (closed && !is_running(shelf) && open_as(game, 0)) {
+      return show(game, 0) ? 0 : ended(game, shelf);
+    }
     if (closed && moved_on(shelf)) {
       snprintf(text, sizeof text, "Something else is open, so %s was not started.", game);
       notify(text);
@@ -376,29 +439,28 @@ int main(void) {
   }
   /* That is for the end of its mounts, which an installed game has nothing to do with. */
   usleep(installed ? 100000 : 500000);
-  for (; clock_ms() < may_come; usleep(100000)) {
-    if (is_up(game)) return 0;
+  for (long long least = may_come, most = may_come ? may_come + 12000 : 0;
+       clock_ms() < least || (clock_ms() < most && !had && has_sandbox(game) == 1); usleep(100000)) {
+    if (open_as(game, 0)) return show(game, 0) ? 0 : ended(game, shelf);
   }
 
   if (moved_on(shelf)) return 1;
   int said[2] = {0}, back[2];
-  if (end != ENDED) {
-    static const char *const ENDS[] = {"it is open", "refused", "something else was opened",
-                                       "it is not open"};
-    note("starts %s%s", game, quick ? " by the other function" : "");
-    end = start(game, shelf, &param, said, quick);
-    note("the console said %x, then %x: %s", (unsigned)said[0], (unsigned)said[1], ENDS[end]);
-  }
+  static const char *const ENDS[] = {"it is open", "refused", "something else was opened",
+                                     "it is not open"};
+  note("starts %s%s", game, quick ? " by the other function" : "");
+  outcome end = start(game, shelf, &param, said, quick, had);
+  note("the console said %x, then %x: %s", (unsigned)said[0], (unsigned)said[1], ENDS[end]);
   if (end == STARTED || end == LEFT_ALONE) return end == LEFT_ALONE;
+  if (end == ENDED) return ended(game, shelf);
 
   char last[24] = "";
   if (said[1] != said[0]) snprintf(last, sizeof last, ", then 0x%08x", (unsigned)said[1]);
   /* When it was busy at first, the reason is what the console said after that. */
   snprintf(text, sizeof text, "%s did not start: %s (0x%08x%s)", game,
            reason(said[said[0] == BUSY]), (unsigned)said[0], last);
-  if (end == ENDED) snprintf(text, sizeof text, "%s did not stay open.", game);
   notify(text);
-  /* Back to the shelf rather than an empty home screen. */
-  if (!moved_on(shelf)) start(shelf, shelf, &param, back, 0);
+  /* Back to the shelf rather than an empty home screen. home.c has not seen a game, so it does not. */
+  if (!moved_on(shelf)) start(shelf, shelf, &param, back, 0, has_sandbox(shelf) == 1);
   return 1;
 }

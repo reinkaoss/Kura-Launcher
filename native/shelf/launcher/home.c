@@ -113,9 +113,11 @@ enum {
   TOO_SHORT = 10,    /* open for less, the shelf may have crashed */
   CLEARS = 10,       /* what a game leaves behind when it has ended: looked for more often until then */
   WAITS = 30,        /* behind the home screen: from then on it is asked less often whether it still runs */
-  HANDS_OVER = 50,   /* from the end of the shelf to the game that it has started: in launch.c up to 16
-                        for that to come by itself, 12 for the folder of the shelf, 4 after a refusal
+  HANDS_OVER = 60,   /* from the end of the shelf to the game that it has started: in launch.c up to 16
+                        for that to come by itself, 12 for the folder of the shelf, 16 after a refusal
                         and 13 while it is busy */
+  MAKES_WAY = 20,    /* for the shelf to close once it has said that it starts a game. A start that failed
+                        with the shelf still open keeps the return after the PS button away that long */
   GIVES_UP = 60,     /* on a console that does not answer */
   LEFT = 3,          /* on the home screen before the shelf is brought back. Its second sign may come
                         later than the first, and an app that is closed there runs a little longer */
@@ -253,12 +255,15 @@ static int listen_here(void) {
 }
 
 /* One that is running already leaves, as this may be a newer one. */
+static int replaced;
+
 static int take_over(void) {
   for (int i = 0; i < 50; i++, usleep(100000)) {
     int s = listen_here();
     if (s >= 0) return s;
     int old = reach(PORT);
     if (old < 0) continue;
+    replaced = 1;
     char bye[8];
     if (write(old, "HOME1 leave\n", 12) == 12) read_line(old, bye, sizeof bye, 1000);
     close(old);
@@ -279,7 +284,7 @@ static int answer(int listener) {
   if (off || leave) word = off && keep("off") ? "off" : "bye";
   else if (strcmp(word, "ask") == 0) word = doing();
   else if (strcmp(word, "version") == 0) word = VERSION;
-  else if (strcmp(word, "game") == 0) makes_way = HANDS_OVER;
+  else if (strcmp(word, "game") == 0) makes_way = MAKES_WAY;
   else if (!told) word = 0;
   if (word) snprintf(say, sizeof say, "%s\n", word);
   int said = write(s, say, strlen(say)) >= 0;
@@ -349,11 +354,15 @@ static uint32_t on_screen(void) {
 static int is_home(uint32_t app) { return (app & 0x1fff) == 7; }
 
 /* A second sign of that, up to two seconds later. It goes as soon as an app is started. */
+static int has_shell; /* whether this console has it at all */
+
 static int shell_works(void) {
   static intptr_t status;
   static int has_status;
   uint64_t bits = 0;
-  return flag("SceLncUtilSystemStatus", &status, &has_status, &bits) && bits & 2;
+  int works = flag("SceLncUtilSystemStatus", &status, &has_status, &bits) && bits & 2;
+  has_shell = has_shell || works;
+  return works;
 }
 
 /* Where the console does not say, that is left to the folders. */
@@ -363,9 +372,13 @@ static int an_app_shows(void) {
 }
 
 /* What it saw and did, for whoever wants to know why the shelf came back, or did not. */
+static int goes_on; /* in the log of the program that this one has replaced */
+
 static void note(const char *format, ...) {
   static int lines;
   if (lines >= MOST_LINES) lines = 0;
+  int anew = !lines++ && !goes_on;
+  goes_on = 0;
   char text[256];
   long long ms = clock_ms();
   time_t now = (time_t)(ms / 1000);
@@ -380,7 +393,7 @@ static void note(const char *format, ...) {
   n += (size_t)more < sizeof text - n - 1 ? (size_t)more : sizeof text - n - 2;
   text[n++] = '\n';
   mkdir(FOLDER, 0755);
-  int fd = open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC), 0644);
+  int fd = open(FOLDER "/home.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND), 0644);
   if (fd < 0) return;
   if (write(fd, text, n) != (ssize_t)n) lines = MOST_LINES;
   close(fd);
@@ -686,11 +699,15 @@ int main(void) {
    * and the last one of the console's own. `first` until the shelf was open once: then it may take
    * a while before it can be, and what was used for the jailbreak may be open. */
   if (stays) {
-    rename(FOLDER "/home.log", FOLDER "/home.old.log");
+    /* home.old.log is for the time before a restart. Sent by the shelf to take the place of the one
+     * from a list, this goes on in the same log, unless that is long already. */
+    struct stat log;
+    goes_on = replaced && stat(FOLDER "/home.log", &log) == 0 && log.st_size < 60000;
+    if (!goes_on) rename(FOLDER "/home.log", FOLDER "/home.old.log");
     note("version " VERSION ", %s", asked ? "sent by the shelf" : "from a list");
   }
   int first = !asked, due = first, tries = TRIES_AT_START, alone = 0, slow = 0;
-  int browsed = 0; /* for how long the browser has kept it from that */
+  int browsed = 0; /* for how long the browser has kept it from that, in tenths of a second */
   char left[16] = "", paused[16] = "";
   int calm = 0 /* in tenths of a second */, unknown = 0, blind = 0, mounts = 0;
   uint32_t apps = 0;
@@ -701,7 +718,8 @@ int main(void) {
    * rounds. */
   int runs = 0, behind = 0, waited, clears = 0, quick = 0;
   int shell = 0; /* the second sign of the home screen, since nothing new came */
-  int has_shell = 0; /* whether this console has it at all */
+  int wanted = 0; /* the shelf was asked for and was not seen: it may have come unseen */
+  int told = 0; /* that it waits for the browser */
   /* How long the shelf is open. When it was opened from here: since when it is gone, and how
    * often in a row it went too soon. */
   int up = 0, ours = 0, gone = 0, crashes = 0;
@@ -713,6 +731,8 @@ int main(void) {
       power_now();
       if (!runs) continue;
       behind = is_home(on_screen()) ? behind + 1 : 0;
+      /* So that the sign is known before this game ends. */
+      if (behind) shell_works();
       if (behind == 0 || (behind > 10 * WAITS && waited % 5)) continue;
       if (!is_running(left)) wait = 0;
     }
@@ -771,6 +791,10 @@ int main(void) {
     /* The next one may have the same number. */
     if (is == NOTHING || is == OTHER) back.app = makes_way = 0;
     if (is == SHELF) {
+      /* The console may have refused it and started it all the same: then it is behind the home
+       * screen, and nobody else brings it forward. */
+      if (wanted && is_home(on_screen())) is_up(shelf);
+      wanted = 0;
       first = due = gone = 0;
       if (up < TOO_SHORT && ++up == TOO_SHORT) ours = crashes = 0;
       continue;
@@ -780,6 +804,7 @@ int main(void) {
       /* The shelf was only open for a moment because a game was started from it. */
       if (ours) ours = crashes = 0;
       strcpy(left, front);
+      wanted = 0;
       due = crashes < 2;
       tries = first ? TRIES_AT_START : TRIES;
       slow = 0;
@@ -839,8 +864,12 @@ int main(void) {
     if (stays && browses != (browsed > 0)) {
       note(browses ? "waits for the browser" : "the browser is closed");
     }
-    browsed = browses ? browsed + 1 : 0;
-    if (browsed == BROWSES) notify("Kura Launcher opens once the browser is closed.");
+    browsed = browses ? browsed + (waited ? waited : 1) : 0;
+    told = told && browses;
+    if (browsed >= 10 * BROWSES && !told) {
+      told = 1;
+      notify("Kura Launcher opens once the browser is closed.");
+    }
     if (others != NO_APP || seen.all != apps || an_app_shows() || browses) {
       apps = seen.all;
       calm = 0;
@@ -850,7 +879,6 @@ int main(void) {
     }
     /* It goes when an app starts, in most cases once there is the folder of that. */
     int works = shell_works();
-    has_shell = has_shell || works;
     if (calm == 0) shell = works;
     calm = shell && !works ? 0 : calm + waited;
     shell = shell && works;
@@ -867,7 +895,7 @@ int main(void) {
     if (stays && result == 1) note("not now");
     /* A slow start is no sleep: for that it has looked at the signals itself. */
     tick = clock_ms();
-    slow = result != 0;
+    slow = wanted = result != 0;
     if (result == 1) continue;
     if (result == 0) {
       first = due = gone = 0;

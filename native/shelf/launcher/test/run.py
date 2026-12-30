@@ -47,6 +47,7 @@ class Console:
         ours, its = socket.socketpair()
         env = {**os.environ, "CONSOLE": str(self.root)}
         self.process = subprocess.Popen([self.helper], stdin=its, stdout=its, env=env, cwd=self.root)
+        self.every = [*getattr(self, "every", []), self.process]
         its.close()
         ours.settimeout(8)
         return ours
@@ -294,17 +295,75 @@ def it_is_not_asked_for_over_what_was_opened_just_before(c: Console):
     assert c.did() == GIVEN_UP
 
 
-def a_game_that_ends_at_once_leads_back_to_the_shelf(c: Console):
+def a_game_that_ends_at_once_is_said_and_the_shelf_is_left_to_the_other_helper(c: Console):
+    """home.c has seen the same game end. Two that ask for the shelf would ask twice."""
     c.install()
+    c.tidy()
     c.leave(c.swaps())
     c.open(GAME)
     time.sleep(0.5)
     c.close(GAME)
-    time.sleep(2)
-    assert c.log() == [f"start {GAME}"], "the folder of the shelf is still there"
+    assert c.did() == [f"start {GAME}", f"notify {GAME} did not stay open."]
+    assert c.process.returncode == 1
+
+
+def one_that_starts_itself_again_is_no_failure(c: Console):
+    c.install()
     c.tidy()
-    ended = [f"start {GAME}", f"notify {GAME} did not stay open.", f"start {SHELF}"]
-    assert c.did()[:3] == ended
+    c.leave(c.swaps())
+    c.open(GAME)
+    time.sleep(0.5)
+    c.close(GAME)
+    time.sleep(1.5)
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"] and c.process.returncode == 0
+
+
+def another_game_that_is_only_starting_is_left_alone(c: Console):
+    """Its folder is there seconds before it is open."""
+    c.leave(c.press())
+    time.sleep(1)
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    assert c.did() == GIVEN_UP
+
+
+def nor_is_the_shelf_started_over_one(c: Console):
+    c.tidy()
+    (c.root / "refuse").touch()
+    c.leave(c.press())
+    time.sleep(6)
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    assert [line.split()[0] for line in c.did()] == ["start", "start", "notify"]
+
+
+def a_folder_that_was_there_before_is_no_game_that_starts(c: Console):
+    """What is left of a game that was played, or one that waits behind the home screen."""
+    (c.root / "sandbox" / f"{OTHER}_000").mkdir()
+    c.tidy()
+    c.leave(c.press())
+    assert c.did() == STARTED
+
+
+def a_refused_game_that_has_its_folder_since_then_is_on_its_way(c: Console):
+    c.tidy()
+    (c.root / "refuse").touch()
+    c.leave(c.press())
+    time.sleep(3)
+    (c.root / "sandbox" / f"{GAME}_000").mkdir()
+    time.sleep(4)
+    assert c.log() == [f"start {GAME}"]
+    c.open(GAME)
+    assert c.did() == [f"start {GAME}", f"focus {c.apps}"]
+
+
+def but_an_old_folder_of_it_does_not_make_the_player_wait(c: Console):
+    (c.root / "sandbox" / f"{GAME}_000").mkdir()
+    c.tidy()
+    (c.root / "refuse").touch()
+    began = time.monotonic()
+    c.leave(c.press())
+    assert [line.split()[0] for line in c.did()][:3] == ["start", "start", "notify"]
+    assert time.monotonic() - began < 14
 
 
 def one_that_does_not_get_its_name_is_shown_and_left_alone(c: Console):
@@ -540,33 +599,35 @@ def only_title_ids_are_taken(c: Console):
         connection.close()
 
 
-def check(source: str, flags: list[str], names: dict, console=Console) -> int:
-    cases = [f for name, f in names.items() if callable(f) and name[0] == name[0].lower()]
-    cases = [f for f in cases if hasattr(f, "__code__") and f.__code__.co_varnames[:1] == ("c",)]
-    with tempfile.TemporaryDirectory() as folder:
-        helper = Path(folder) / "helper"
-        subprocess.run(
-            [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror", *flags]
-            + ["-include", "sys/stat.h", "-Dlstat=console_lstat", "-Dopendir=console_opendir"]
-            + ["-c", HERE.parent / source, "-o", f"{helper}.o"],
-            check=True,
-        )
-        subprocess.run(
-            [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror"]
-            + ["-o", helper, HERE / "console.c", f"{helper}.o"],
-            check=True,
-        )
+def build(helper: Path, source: str, flags: list[str]) -> Path:
+    cc = [os.environ.get("CC", "cc"), "-std=gnu11", "-Wall", "-Wextra", "-Werror"]
+    subprocess.run(
+        [*cc, *flags, "-include", "sys/stat.h", "-Dlstat=console_lstat", "-Dopendir=console_opendir"]
+        + ["-c", HERE.parent / source, "-o", f"{helper}.o"],
+        check=True,
+    )
+    subprocess.run([*cc, "-o", helper, HERE / "console.c", f"{helper}.o"], check=True)
+    return helper
 
-        def attempt(case) -> str | None:
-            try:
-                case(console(helper, Path(folder) / case.__name__))
-            except Exception as e:  # noqa: BLE001: every case is reported
-                log = Path(folder) / case.__name__ / "log"
-                return f"{e!r}\n{log.read_text() if log.exists() else '(it did nothing)'}"
-            return None
 
-        with ThreadPoolExecutor(len(cases)) as pool:
-            results = list(pool.map(attempt, cases))
+def attempt(case, console, folder: Path) -> str | None:
+    """What went wrong, if anything. Whatever it has started ends with it."""
+    made = None
+    try:
+        made = console(folder / case.__name__)
+        case(made)
+    except Exception as e:  # noqa: BLE001: every case is reported
+        log = folder / case.__name__ / "log"
+        return f"{e!r}\n{log.read_text() if log.exists() else '(it did nothing)'}"
+    finally:
+        for process in getattr(made, "every", []):
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    return None
+
+
+def report(cases: list, results: list) -> int:
     for case, wrong in zip(cases, results):
         print("FAILED" if wrong else "ok    ", case.__name__.replace("_", " "))
         if wrong:
@@ -575,9 +636,25 @@ def check(source: str, flags: list[str], names: dict, console=Console) -> int:
     return int(any(results))
 
 
+def check(source: str, flags: list[str], names: dict, console=Console) -> int:
+    cases = [f for name, f in names.items() if callable(f) and name[0] == name[0].lower()]
+    cases = [f for f in cases if hasattr(f, "__code__") and f.__code__.co_varnames[:1] == ("c",)]
+    with tempfile.TemporaryDirectory() as folder:
+        helper = build(Path(folder) / "helper", source, flags)
+        with ThreadPoolExecutor(len(cases)) as pool:
+            made = lambda root: console(helper, root)  # noqa: E731
+            results = list(pool.map(lambda case: attempt(case, made, Path(folder)), cases))
+    return report(cases, results)
+
+
 if __name__ == "__main__":
     import home
+    import together
 
-    # Both, or the one that is named.
-    both = {"launch": lambda: check("launch.c", ['-DFOLDER="own"'], globals()), "home": home.main}
-    sys.exit(max([both[name]() for name in sys.argv[1:] or both]))
+    # All of them, or those that are named.
+    all_of_them = {
+        "launch": lambda: check("launch.c", ['-DFOLDER="own"'], globals()),
+        "home": home.main,
+        "together": together.main,
+    }
+    sys.exit(max([all_of_them[name]() for name in sys.argv[1:] or all_of_them]))

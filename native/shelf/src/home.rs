@@ -296,7 +296,7 @@ mod tests {
             .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
         assert_eq!(
             (VERSION, hash),
-            (1, 0x40d0_ef07_1893_0dae),
+            (2, 0x8f4f_fc26_1e07_6186),
             "home.elf has changed: raise VERSION in home.c and here, build it, then enter {hash:#x}"
         );
     }

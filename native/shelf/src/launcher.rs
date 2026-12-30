@@ -63,9 +63,7 @@ fn launch(
                 // Open until this app ends: that is how the helper knows that it has.
                 .map(std::mem::forget)
                 .map(|()| true)
-                .map_err(|e| {
-                    NativeError::new("EHELPER", format!("the launch helper failed: {e}"))
-                });
+                .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
         }
         Err(e) => e,
     };
@@ -177,6 +175,9 @@ fn ask_helper(
     }
 }
 
+const GONE: [ErrorKind; 3] =
+    [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted, ErrorKind::BrokenPipe];
+
 /// The most that is read, and waited, for the helper's word.
 const MOST_SAID: usize = 4096;
 const LONGEST: Duration = Duration::from_secs(8);
@@ -197,29 +198,14 @@ pub fn answer<'a>(
             break (ErrorKind::InvalidData, "no answer from it".to_owned());
         }
         match s.read(&mut byte) {
-            Ok(0) => {
-                break (
-                    ErrorKind::UnexpectedEof,
-                    "it ended without an answer".to_owned(),
-                );
-            }
+            Ok(0) => break (ErrorKind::UnexpectedEof, "it ended without an answer".to_owned()),
             Ok(_) => said.push(byte[0]),
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::ConnectionReset
-                        | ErrorKind::ConnectionAborted
-                        | ErrorKind::BrokenPipe
-                ) =>
-            {
-                break (ErrorKind::UnexpectedEof, e.to_string());
-            }
+            // A helper that has died may leave the connection like this: that is an end too.
+            Err(e) if GONE.contains(&e.kind()) => break (ErrorKind::UnexpectedEof, e.to_string()),
             Err(e) => break (ErrorKind::InvalidData, e.to_string()),
         }
-        let line = said
-            .strip_suffix(b"\n")
-            .and_then(|l| l.rsplit(|b| *b == b'\n').next());
+        let line = said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next());
         if let Some(word) = words.iter().find(|w| line == Some(w.as_bytes())) {
             return Ok(word);
         }
@@ -287,11 +273,7 @@ mod tests {
 
     /// A port nothing listens on.
     fn closed() -> u16 {
-        TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
     }
 
     #[test]
@@ -345,12 +327,7 @@ mod tests {
     #[test]
     fn a_helper_that_says_nothing_keeps_the_app_open() {
         let (port, t) = serve(Some(HELPER.len()), b"");
-        assert_eq!(
-            launch("CUSA12345", OWN, false, port, closed(), closed())
-                .unwrap_err()
-                .code,
-            "EHELPER"
-        );
+        assert_eq!(launch("CUSA12345", OWN, false, port, closed(), closed()).unwrap_err().code, "EHELPER");
         t.join().unwrap();
     }
 
@@ -405,14 +382,9 @@ mod tests {
     fn a_helper_that_did_not_start_says_what_was_written() {
         for said in ["", "ready", "not ready\n", "already\n"] {
             let e = hear(said.as_bytes()).unwrap_err().to_string();
-            assert!(
-                e.contains("ended without") && e.contains(said.trim()),
-                "{e}"
-            );
+            assert!(e.contains("ended without") && e.contains(said.trim()), "{e}");
         }
-        let e = hear(&b"no such\n\x1b symbol\n"[..])
-            .unwrap_err()
-            .to_string();
+        let e = hear(&b"no such\n\x1b symbol\n"[..]).unwrap_err().to_string();
         assert!(e.ends_with("it said \"no such  symbol\""), "{e}");
         let e = hear(std::io::repeat(b'x')).unwrap_err().to_string();
         assert!(e.contains("no answer") && e.len() < 400, "{e}");
@@ -422,10 +394,7 @@ mod tests {
     fn a_helper_that_cannot_watch_this_app_starts_nothing() {
         let (port, t) = serve(Some(HELPER.len()), b"blind\n");
         let e = launch("CUSA12345", OWN, false, port, closed(), closed()).unwrap_err();
-        assert!(
-            e.code == "EHELPER" && e.message.contains("cannot tell"),
-            "{e:?}"
-        );
+        assert!(e.code == "EHELPER" && e.message.contains("cannot tell"), "{e:?}");
         t.join().unwrap();
     }
 
@@ -433,41 +402,17 @@ mod tests {
     fn websrv_is_the_fallback_and_its_503_is_not_a_failure() {
         let (port, t) = serve(None, b"HTTP/1.1 503 Service Unavailable\r\n\r\n");
         assert!(!launch("CUSA12345", OWN, false, closed(), port, closed()).unwrap());
-        assert!(
-            t.join()
-                .unwrap()
-                .starts_with(b"GET /launch?titleId=CUSA12345 ")
-        );
-        for failed in [
-            &b"HTTP/1.1 404 Not Found\r\n\r\n"[..],
-            b"HTTP/1.1 500 Oops\r\n\r\n",
-            b"",
-        ] {
+        assert!(t.join().unwrap().starts_with(b"GET /launch?titleId=CUSA12345 "));
+        for failed in [&b"HTTP/1.1 404 Not Found\r\n\r\n"[..], b"HTTP/1.1 500 Oops\r\n\r\n", b""] {
             let (port, _t) = serve(None, failed);
-            assert_eq!(
-                launch("CUSA12345", OWN, false, closed(), port, closed())
-                    .unwrap_err()
-                    .code,
-                "EWEBSRV"
-            );
+            assert_eq!(launch("CUSA12345", OWN, false, closed(), port, closed()).unwrap_err().code, "EWEBSRV");
         }
     }
 
     #[test]
     fn refuses_anything_that_is_not_a_title_id() {
-        for bad in [
-            "",
-            "cusa12345",
-            "CUSA1234",
-            "CUSA12345\n",
-            "CUSA1234 ",
-            "../../etc",
-        ] {
-            assert_eq!(
-                launch(bad, OWN, false, 1, 1, closed()).unwrap_err().code,
-                "EINVAL",
-                "{bad:?}"
-            );
+        for bad in ["", "cusa12345", "CUSA1234", "CUSA12345\n", "CUSA1234 ", "../../etc"] {
+            assert_eq!(launch(bad, OWN, false, 1, 1, closed()).unwrap_err().code, "EINVAL", "{bad:?}");
         }
     }
 
@@ -483,10 +428,7 @@ mod tests {
         let forbidden = Error::other("not for this app");
         for (loader, websrv) in [(&forbidden, &refused), (&refused, &forbidden)] {
             let e = no_connection(loader, websrv);
-            assert!(
-                e.code == "ENOCONNECT" && e.message.contains("not for this app"),
-                "{e:?}"
-            );
+            assert!(e.code == "ENOCONNECT" && e.message.contains("not for this app"), "{e:?}");
         }
     }
 
