@@ -366,6 +366,29 @@ def but_an_old_folder_of_it_does_not_make_the_player_wait(c: Console):
     assert time.monotonic() - began < 14
 
 
+def a_folder_that_was_waited_for_in_vain_is_not_waited_for_again(c: Console):
+    """The console refuses, the folder of the game comes all the same, and the game does not."""
+    c.tidy()
+    (c.root / "refuse").touch()
+    began = time.monotonic()
+    c.leave(c.press())
+    time.sleep(1)
+    (c.root / "sandbox" / f"{GAME}_000").mkdir()
+    assert [line.split()[0] for line in c.did()][:3] == ["start", "start", "notify"]
+    assert time.monotonic() - began < 27
+
+
+def a_game_that_was_played_before_and_takes_nine_seconds_is_asked_for_once(c: Console):
+    """The console has taken the request. Its folder from the last time says nothing against that."""
+    c.install()
+    (c.root / "sandbox" / f"{GAME}_000").mkdir()
+    c.tidy()
+    c.leave(c.swaps())
+    time.sleep(9)
+    c.open(GAME)
+    assert [line.split()[0] for line in c.did()].count("start") == 1, c.log()
+
+
 def one_that_does_not_get_its_name_is_shown_and_left_alone(c: Console):
     c.tidy()
     connection = c.press(how="quick")

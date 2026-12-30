@@ -25,7 +25,7 @@ class Console(home.Console):
         (root / "sandbox" / f"{SHELF}_000").mkdir()
         time.sleep(2)
 
-    def quick(self):
+    def quick(self, after: float = 3):
         """The shelf asks for the game the quick way. The console closes the shelf and opens the game."""
         self.install()
         (self.root / "replaces").touch()
@@ -37,7 +37,7 @@ class Console(home.Console):
         self.leave(connection)
         self.tidy()
         self.ps()
-        time.sleep(3)
+        time.sleep(after)
         self.play()
         self.show()
 
@@ -86,9 +86,37 @@ def a_game_that_starts_itself_again_is_left_alone_by_both(c: Console):
     assert c.asked() == 0 and c.starter.wait(5) == 0, c.log()
 
 
+def gone_within_the_second(after: float):
+    """home.c looks once a second, and has to see such a game whenever in that second it comes."""
+
+    def case(c: Console):
+        c.quick(after)
+        time.sleep(0.4)
+        c.quit()
+        c.ps()
+        end = time.monotonic() + 12
+        while not c.asked() and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(3)
+        assert c.asked() == 1, c.log()
+        assert c.starter.wait(5) == 1 and f"notify {GAME} did not stay open." in c.log(), c.log()
+
+    return case
+
+
+a_game_that_is_gone_within_the_second_is_seen_too = gone_within_the_second(3)
+whenever_in_that_second_it_comes = gone_within_the_second(3.25)
+be_it_half_a_second_later = gone_within_the_second(3.5)
+or_three_quarters = gone_within_the_second(3.75)
+
+
 def main() -> int:
-    cases = [f for name, f in globals().items() if getattr(f, "__code__", None) and name != "main"]
-    cases = [f for f in cases if f.__code__.co_varnames[:1] == ("c",)]
+    cases = []
+    for name, case in globals().items():
+        if getattr(case, "__code__", None) and case.__code__.co_varnames[:1] == ("c",):
+            # Those that were made by a function have its name for theirs.
+            case.__name__ = name
+            cases.append(case)
     with tempfile.TemporaryDirectory() as folder:
         seconds = ["-DSECOND=1000", "-DMOST_LINES=400"]
         programs = (

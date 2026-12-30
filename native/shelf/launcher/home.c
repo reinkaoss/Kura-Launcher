@@ -96,7 +96,7 @@ enum { CTL_KERN = 1, KERN_PROC = 14, KERN_PROC_PROC = 8 };
 
 /* Raised with every change of this program: the shelf replaces one that says less, or nothing.
  * `home.rs` has the same. */
-#define VERSION "3"
+#define VERSION "4"
 
 /* All in seconds. */
 enum {
@@ -724,6 +724,9 @@ int main(void) {
   int shell = 0; /* the second sign of the home screen at the last look */
   int wanted = 0; /* the shelf was asked for and was not seen: it may have come unseen */
   int told = 0; /* that it waits for the browser */
+  /* For how long, in tenths of a second, the game may still come that the shelf has closed for. One
+   * that ends within a second is left to this program by launch.c, so it may not come and go unseen. */
+  int handed = 0;
   /* How long the shelf is open. When it was opened from here: since when it is gone, and how
    * often in a row it went too soon. */
   int up = 0, ours = 0, gone = 0, crashes = 0;
@@ -733,6 +736,7 @@ int main(void) {
     int called = 0, wait = quick ? 2 : 10;
     for (waited = 0; waited < wait && !(called = heard(listener, SECOND / 10)); waited++) {
       power_now();
+      if (handed && sceLncUtilGetAppIdOfRunningBigApp() > 0) wait = 0;
       if (!runs) continue;
       behind = is_home(on_screen()) ? behind + 1 : 0;
       /* So that the sign is known before this game ends. */
@@ -744,7 +748,7 @@ int main(void) {
     quick = runs = 0;
     /* The console stopped this program meanwhile, so it has slept. */
     if (tick - last > 10 * SECOND) {
-      awake = calm = ours = wanted = 0;
+      awake = calm = ours = wanted = handed = 0;
       stay_there();
     }
     if (called) {
@@ -763,7 +767,7 @@ int main(void) {
     }
     if (now != WORKING) {
       /* A shelf that was open until then has not crashed. */
-      calm = ours = wanted = 0;
+      calm = ours = wanted = handed = 0;
       stay_there();
       if (up > 0) crashes = 0;
       continue;
@@ -782,7 +786,7 @@ int main(void) {
       /* What the sleep itself has ended was not closed by anyone. */
       if (++awake == AWAKE && !first && !is_running(left)) due = 0;
       /* Nor is anything finished that was begun before it. */
-      calm = 0;
+      calm = wanted = handed = 0;
       stay_there();
       continue;
     }
@@ -792,6 +796,8 @@ int main(void) {
     if (stays) watch(left);
     if (stays && is == SHELF) after_the_ps_button();
     else stay_there();
+    /* The shelf has said that it starts a game, and is gone. */
+    handed = is != NOTHING ? 0 : makes_way ? 10 * HANDS_OVER : handed > waited ? handed - waited : 0;
     /* The next one may have the same number. */
     if (is == NOTHING || is == OTHER) back.app = makes_way = 0;
     if (is == SHELF) {

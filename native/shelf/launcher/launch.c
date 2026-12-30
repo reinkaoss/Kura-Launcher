@@ -308,11 +308,12 @@ static outcome start(const char *title, const char *shelf, launch_param *param, 
     int again = said[1] == BUSY ? busy++ < BUSY_ASKS : others++ < 1;
     /* An error can come back although the app is starting; asking twice would send it to the
      * background. */
-    int least = said[1] == REPLACES ? COMES : again && said[1] == BUSY ? 10 : 40;
-    for (int i = 0; i < least || (i < COMES_AT_MOST && !had && has_sandbox(title) == 1);
-         i++, usleep(100000)) {
+    int least = said[1] == REPLACES ? COMES : again && said[1] == BUSY ? 10 : 40, i = 0;
+    for (; i < least || (i < COMES_AT_MOST && !had && has_sandbox(title) == 1); i++, usleep(100000)) {
       if (is_up(title)) return STARTED;
     }
+    /* Waited for in vain all that time, its folder is no sign of a start any more. */
+    had = had || i >= COMES_AT_MOST;
     /* What is open now may be this very app: that is for the second look to say. */
     int other = moved_on(shelf);
     if (is_up(title)) return STARTED;
@@ -344,11 +345,12 @@ static int ask_for(const char *game, const char *shelf, launch_param *param) {
 }
 
 /* Waits for the game that was asked for. Only looks: bringing it forward now is not for us. -1 when
- * it came and has ended. `had` as in start(). */
-static int comes(const char *game, const char *shelf, int had) {
+ * it came and has ended. The console has taken that request, so any folder of the game gives it the
+ * longer time: asked for again too soon, it would be started twice. */
+static int comes(const char *game, const char *shelf) {
   note("the shelf is closed");
   for (int i = 0, others = 0; others < 10; i++, usleep(100000)) {
-    if (i >= COMES && (i >= COMES_AT_MOST || had || has_sandbox(game) != 1)) break;
+    if (i >= COMES && (i >= COMES_AT_MOST || has_sandbox(game) != 1)) break;
     if (open_as(game, 0)) return show(game, 0) ? 1 : -1;
     others = moved_on(shelf) ? others + 1 : 0;
   }
@@ -416,7 +418,7 @@ int main(void) {
     }
     closed = closed || hung_up();
     if (asked && closed && !is_running(shelf)) {
-      int came = comes(game, shelf, had);
+      int came = comes(game, shelf);
       if (came > 0) return 0;
       if (came < 0) return ended(game, shelf);
       asked = 0;
