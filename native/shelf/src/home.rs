@@ -16,7 +16,7 @@ use crate::launcher::{LOADER, answer, is_title_id, reach};
 static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 
 /// Where the program listens, on this console only.
-const HOME: u16 = 9167;
+pub const HOME: u16 = 9167;
 
 pub fn register(reg: &mut ModuleRegistry) {
     let state = |mode: Mode| Ok(Value::obj([("mode", Value::Str(mode.name().into()))]));
@@ -116,6 +116,15 @@ fn set(mode: Mode, own: &str, loader: u16, home: u16) -> Result<Mode, NativeErro
         .and_then(|()| answer(&mut s, &[word], longest))
         .map_err(failed)?;
     Ok(mode)
+}
+
+/// This app closes now, as a game starts. The program would take it for left behind, and in the
+/// middle of that start bring it back. An older one does not know the word, and nor does it matter
+/// when none is running.
+pub fn makes_way(home: u16) {
+    if let Ok(s) = reach(Ipv4Addr::LOCALHOST, home, Duration::from_secs(2)) {
+        let _ = ask(s, "game");
+    }
 }
 
 fn ask(mut s: TcpStream, what: &str) -> std::io::Result<String> {

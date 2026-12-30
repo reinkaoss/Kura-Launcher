@@ -238,8 +238,9 @@ describe('the way around the gate', () => {
     )
     const code = [...c.values()].join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
     // Of the console they ask what is open, what is in front and whether it stays on. They start an
-    // app, or bring one forward.
+    // app, or bring one forward: for that one library of the home screen is loaded into home.c.
     expect([...new Set(code.match(/\bsce\w+/g))].sort()).toEqual([
+      'sceKernelLoadStartModule',
       'sceKernelOpenEventFlag',
       'sceKernelPollEventFlag',
       'sceKernelSendNotificationRequest',
@@ -249,6 +250,8 @@ describe('the way around the gate', () => {
       'sceLncUtilInitialize',
       'sceLncUtilLaunchApp',
       'sceLncUtilSetAppFocus',
+      'sceShellUIUtilInitialize',
+      'sceShellUIUtilLaunchByUri',
       'sceSystemServiceLaunchApp',
       'sceUserServiceGetForegroundUser',
       'sceUserServiceInitialize',
@@ -261,6 +264,7 @@ describe('the way around the gate', () => {
       '"/home.txt"',
       '"/mnt/sandbox"',
       '"/mnt/sandbox/%s"',
+      '"/system_ex/common_ex/lib/libSceShellUIUtil.sprx"',
     ])
     expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
       'mkdir(FOLDER, 0755)',
@@ -272,22 +276,34 @@ describe('the way around the gate', () => {
       'open("/dev/null", O_RDWR)',
     ])
     expect(code).not.toMatch(
-      /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_\w+)\s*\(/,
+      /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
     )
+    // Where the two functions of that library are is all that the kernel is asked. The payload SDK
+    // finds every other function of the list above in the same way.
+    expect(code.match(/\bkernel_\w+\((?!pid_t)[^)]*\)[^;]*/g)).toEqual([
+      'kernel_dynlib_dlsym(-1, (uint32_t)library, "sceShellUIUtilInitialize")',
+      'kernel_dynlib_dlsym(-1, (uint32_t)library, "sceShellUIUtilLaunchByUri")',
+    ])
+    expect(code.match(/\bsceKernelLoadStartModule\((?!const)/g)).toHaveLength(1)
+    expect(code.match(/"\w+:[^"]*"/g), 'the one link').toEqual(['"psgm:play?id=%s"'])
     expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
-    // Starting an app closes a paused game. So the return after the PS button never does that.
+    // Starting an app closes a paused game. So the return after the PS button only asks for the shelf
+    // while that runs and nothing else is open, and has no other way.
     const home = c.get('native/shelf/launcher/home.c') ?? ''
     const body = (name: string) =>
       home.match(
         new RegExp(`^static [^\\n;]*\\b${name}\\([^\\n;]*\\) \\{(?:[^\\n]*\\}|.*?\\n\\})$`, 'ms'),
       )?.[0]
-    const back = ['after_the_ps_button', 'why_not', 'stay_there', 'note', 'watch'].map((name) => {
+    const parts = ['after_the_ps_button', 'why_not', 'ask_for_it', 'stay_there', 'note', 'watch']
+    const back = parts.map((name) => {
       expect(body(name), name).toBeDefined()
       return body(name)
     })
     expect(
       back.join('\n').match(/\b(sce(?!\w*Get)\w+|\w*[lL]aunch\w*|open_shelf|in_front|is_up)\(/g),
-    ).toEqual(['sceLncUtilSetAppFocus('])
+    ).toEqual(['sceKernelLoadStartModule('])
+    expect(home.match(/(?<!int )\bask_for_it\(/g)).toHaveLength(1)
+    expect(home).toContain('int refused = why ? 0 : ask_for_it();')
   })
 
   it('is taken for sounds too, which only reads two kinds of file', () => {
