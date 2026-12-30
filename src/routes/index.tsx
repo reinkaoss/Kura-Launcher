@@ -768,7 +768,7 @@ function ShelfPage() {
               }
               aside={aside}
               reduced={reduced}
-              logo={look.logo}
+              logo={look.logos}
               showStats={look.stats}
               description={look.description}
               notes={notes}

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** Raised when a source is added, so that old misses are asked again. */
-export const ART_SOURCES = 7
+export const ART_SOURCES = 8
 
 /** Wide pictures and logos looked for online, by artwork name. */
 export const heroesSchema = z.record(

@@ -301,12 +301,18 @@ export function isGamePage(page: string, about: string | undefined, title: strin
   return sameGame(page.replace(/ \([^)]*\)$/, ''), title) && /\bvideo game$/i.test(about ?? '')
 }
 
+/** Words that a title has in small letters, unless it begins with them. */
+const SMALL = /(?<=[^:] )(?:A|An|And|At|By|For|From|In|Of|On|Or|The|To|With)(?= )/g
+
 /** The names a page about this game may have, for a question to Wikipedia or Wikidata. */
 function pageNames(title: string, kind: string): string[] {
   // A console lists some games all in capitals, and there a page is not found by those.
   const proper = /[a-z]/.test(title)
     ? title
-    : title.toLowerCase().replace(/(?<![\p{L}\p{N}'’])\p{L}/gu, (c) => c.toUpperCase())
+    : title
+        .toLowerCase()
+        .replace(/(?<![\p{L}\p{N}'’])\p{L}/gu, (c) => c.toUpperCase())
+        .replace(SMALL, (word) => word.toLowerCase())
   return [...new Set([`${proper} ${kind}`, title, proper])]
 }
 const joined = (names: string[]) => names.map(encodeURIComponent).join('%7C')
@@ -393,6 +399,58 @@ async function fromLogoPage(
     await readLogoPages(language, [title, ...new Set(others)].slice(0, MOST_GAMES))
   }
   const url = logoPages.get(`${language}:${title}`)
+  const logo = url ? await firstPicture([url]) : null
+  return logo && isClear(logo.body) ? logo : null
+}
+
+const searched = z.object({
+  query: z
+    .object({
+      pages: z.record(
+        z.string(),
+        z.object({
+          title: z.string(),
+          pageimage: z.string().optional(),
+          images: z.array(z.object({ title: z.string() })).optional(),
+        }),
+      ),
+    })
+    .optional(),
+})
+
+/** Whether a file is named after this very game and is its logo. A page has those of others too. */
+export function isNamedLogoOf(title: string, file: string): boolean {
+  const name = file.replace(/\.(svg|png)$/i, '').replace(/_/g, ' ')
+  if (name.length === file.length || !/\blogo\b|\bwordmark\b/i.test(name)) return false
+  // `"Shadow of the Colossus (2018) Logo"`: which edition does not matter.
+  return gameKey(name.replace(/\([^)]*\)|\blogo\b|\bwordmark\b/gi, ' ')) === gameKey(title)
+}
+
+/**
+ * A game's logo from the French Wikipedia, which has one of most games, where the page is not
+ * called what the console calls the game: `"inFAMOUS Second Son"` has no colon there.
+ */
+async function fromLogoSearch(title: string): Promise<Found | null> {
+  const api = 'https://fr.wikipedia.org/w/api.php?action=query&format=json'
+  const found = await answer(
+    `${api}&generator=search&gsrlimit=5&prop=pageimages%7Cimages&piprop=name&pilicense=any&imlimit=500&gsrsearch=${encodeURIComponent(`${title} jeu vidéo`)}`,
+  )
+  const pages = Object.values((found ? searched.parse(found).query : null)?.pages ?? {})
+  const name = pages
+    .filter((page) => sameGame(page.title.replace(/ \([^)]*\)$/, ''), title))
+    .flatMap(({ pageimage = '', images = [] }) => [
+      pageimage,
+      // With the word for a file in front, in French.
+      ...images.map((image) => image.title.replace(/^[^:]+:/, '')),
+    ])
+    .find((file) => isNamedLogoOf(title, file))
+  if (!name) return null
+  const about = await answer(
+    `${api}&prop=imageinfo&iiprop=url&iiurlwidth=500&titles=${encodeURIComponent(`File:${name}`)}`,
+  )
+  const [file] = Object.values(about === null ? {} : commonsFile.parse(about).query.pages)
+  const picture = file?.imageinfo?.[0]
+  const url = (picture?.thumburl ?? picture?.url)?.split('?')[0]
   const logo = url ? await firstPicture([url]) : null
   return logo && isClear(logo.body) ? logo : null
 }
@@ -772,8 +830,9 @@ function logoLooks(id: SystemId, title: string, ahead: string[]): Look<Found>[] 
   }
   looks.push(['logos', () => fromLogoPage('fr', title, ahead)])
   looks.push(['logos', () => fromLogoPage('de', title, ahead)])
-  // Last, as it takes several questions a game.
+  // Last, as they take several questions a game.
   looks.push(['commons', () => fromCommons(title)])
+  looks.push(['logos', () => fromLogoSearch(title)])
   return looks
 }
 
