@@ -88,7 +88,8 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   rest mode. When anything is unclear, you stay where you are. The console's own settings count as the home screen here.
 - If this app closes within ten seconds, twice in a row, it is not opened again until you open it yourself.
 - While it is on, it writes down what it saw in `/data/ps5-theme/home.log`: times, the title IDs of open games, and why it
-  did or did not come back. After 500 lines it begins anew, and with each start the one before it is kept as `home.old.log`.
+  did or did not come back. After 500 lines it begins anew, and after a restart of the console the one before it is kept as
+  `home.old.log`.
   Both stay on your console.
 - If it still opens while the switch shows off, switch it on and off again once, or take `home.elf` out of your autoload list.
 

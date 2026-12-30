@@ -173,7 +173,8 @@ More about [how it works and what can still go wrong](docs/guide.md#how-use-as-h
 | "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer. The app goes on asking for some minutes, and shows the games from last time until it has an answer. |
 | No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
 | A game does not start                    | Give it half a minute. In Settings, set _Start games from this app_ to _On_. Then check your payload loader and ShadowMountPlus.        |
-| "Something else is open"                 | Another game or app is still open. Close it and try again: this app never closes it for you.                                            |
+| "Something else is open"                 | Another game or app is open or starting. Close it and try again: this app never closes it for you.                                      |
+| "did not stay open"                      | The game closed itself right after it started. With _Use as home screen_ on, this app comes back by itself.                             |
 | No covers                                | Switch on _Look for artwork online_ in Settings. A game that is not found can get one through Options → Cover.                          |
 | No background on some games              | Start websrv, then open the app again.                                                                                                  |
 | No sounds                                | Start websrv, then open the app again. Not every game has music.                                                                        |
