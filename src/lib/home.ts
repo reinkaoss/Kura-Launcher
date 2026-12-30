@@ -2,6 +2,7 @@ import * as native from '@prosperokit/native/client'
 import { useAppInfo } from '@prosperokit/react'
 import { useEffect, useState } from 'react'
 import { toast } from '@/components/ui/toast'
+import { useStarting } from './safe-start'
 
 /** `on` is what an older version of this app may have started: it does not mind the PS button. */
 type Mode = 'off' | 'on' | 'stay'
@@ -29,6 +30,34 @@ const now = () =>
     // Something is there, but does not say what. Off is then what to ask for.
     () => 'stay' as const,
   )
+
+/** The shelf comes first. */
+const RENEW_AFTER_MS = 4000
+
+// Looked at once each time the app is started.
+let looked = false
+
+/**
+ * After an update the program from before still runs, and an autoload list may hold an older one.
+ * It makes way for the one of this app. Where none runs, as nobody switched it on, none is sent.
+ */
+export function useNewestHome(ready: boolean) {
+  const { platform, titleId } = useAppInfo()
+  const starting = useStarting()
+  useEffect(() => {
+    if (platform !== 'ps5' || !ready || starting || looked) return
+    const timer = setTimeout(async () => {
+      looked = true
+      try {
+        const { renewed } = await native.custom.home.renew({ ownTitleId: titleId })
+        if (renewed) console.info('home: an older program was replaced')
+      } catch (e) {
+        console.warn('home: an older program may still run', e)
+      }
+    }, RENEW_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [platform, titleId, ready, starting])
+}
 
 /**
  * The program that opens this app after the jailbreak and after a game, and brings it back after

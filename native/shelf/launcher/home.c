@@ -82,6 +82,10 @@ int sceKernelPollEventFlag(intptr_t flag, uint64_t bits, unsigned mode, uint64_t
 #define MOST_LINES 500 /* in home.log, which begins anew after that, and with each start */
 #endif
 
+/* Raised with every change of this program: the shelf replaces one that says less, or nothing.
+ * `home.rs` has the same. */
+#define VERSION "1"
+
 /* All in seconds. */
 enum {
   SOON = 2,          /* without anything new before the shelf is opened after a game. The folder of the
@@ -250,6 +254,7 @@ static int answer(int listener) {
   else if (told) word = "no";
   if (off || leave) word = off && keep("off") ? "off" : "bye";
   else if (strcmp(word, "ask") == 0) word = doing();
+  else if (strcmp(word, "version") == 0) word = VERSION;
   else if (strcmp(word, "game") == 0) makes_way = HANDS_OVER;
   else if (!told) word = 0;
   if (word) snprintf(say, sizeof say, "%s\n", word);

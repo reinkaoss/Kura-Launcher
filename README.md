@@ -82,11 +82,11 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 
 **Only when all of that works,** try it [as your home screen](#use-it-as-your-home-screen):
 
-|     | Try this                                                                   | This should happen                                    | So far                     |
-| --- | -------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------- |
-| 10  | Switch on _Use as home screen_ in Settings, start a game and close it      | The app is back two or three seconds later            | ✅                         |
-| 11  | Hold the PS button in the app, then wait                                   | The app is back in about four seconds, as you left it | 🧪 Now done in another way |
-| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later       | 🧪                         |
+|     | Try this                                                                   | This should happen                                        | So far |
+| --- | -------------------------------------------------------------------------- | --------------------------------------------------------- | ------ |
+| 10  | Switch on _Use as home screen_ in Settings, start a game and close it      | The app is back two or three seconds later                | ✅     |
+| 11  | Hold the PS button in the app, then wait                                   | The app is back about three seconds later, as you left it | ✅     |
+| 12  | Add `home.elf` to your autoload list, restart the console and jailbreak it | The app opens by itself about ten seconds later           | 🧪     |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -139,7 +139,8 @@ Optional, and off until you switch it on. The console's own home screen stays as
   come back.
 - **A paused game is never closed.** While a game or another app is open, nothing happens. That includes the app you used for the
   jailbreak: close it first.
-- **After an update,** switch it off and on once, and replace `home.elf` where you put it.
+- **After an update,** open the app once: it replaces the older helper that still runs. That goes for an older `home.elf` in
+  your autoload list too.
 - **To turn it off,** use the same switch. It stays off after a restart too.
 
 More about [how it works and what can still go wrong](docs/guide.md#how-use-as-home-screen-works).

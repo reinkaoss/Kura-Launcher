@@ -101,6 +101,8 @@ declare module '@prosperokit/native' {
         mode: 'off' | 'on' | 'stay'
         ownTitleId: string
       }): Promise<{ mode: 'off' | 'on' | 'stay' }>
+      /** Replaces one that runs and is older than the one in this app. Never sends it where none runs. */
+      renew(args: { ownTitleId: string }): Promise<{ renewed: boolean }>
     }
     launcher: {
       /** Asks the console to start a title. `exit`: it starts once this app has closed. */

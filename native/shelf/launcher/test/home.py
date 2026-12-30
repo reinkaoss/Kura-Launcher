@@ -1040,6 +1040,13 @@ def it_says_so_too_on_a_console_that_cannot_do_that(c: Console):
     assert "refused that: 80020002" in written and "refused that: 80a30001" in written
 
 
+def it_says_how_new_it_is(c: Console):
+    c.told_to_stay()
+    source = (Path(run.__file__).parent.parent / "home.c").read_text()
+    assert f'#define VERSION "{c.ask("version").strip()}"\n' in source
+    assert c.ask("ask") == "stay\n"
+
+
 def it_keeps_out_of_the_way_of_a_game_that_is_started_from_the_shelf(c: Console):
     c.told_to_stay()
     assert c.ask("game") == "game\n"

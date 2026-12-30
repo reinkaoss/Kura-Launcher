@@ -220,15 +220,22 @@ describe('the way around the gate', () => {
     expect(having(rust, /launch\.elf/)).toEqual(['native/shelf/src/launcher.rs'])
   })
 
-  it('is taken by the switch for opening by itself, and only when it is pressed', () => {
+  it('is taken by the switch for opening by itself, and to replace what that has started', () => {
     const home = 'native/shelf/src/home.rs'
     expect(having(rust, /home\.elf/)).toEqual([home])
     expect(having(rust, /9021|\bLOADER\b/)).toEqual([home, 'native/shelf/src/launcher.rs'])
     expect(having(app, /custom\.home/)).toEqual(['src/lib/home.ts'])
     expect(app.get('src/lib/home.ts')?.match(/custom\.home\.\w+/g)).toEqual([
       'custom.home.state',
+      'custom.home.renew',
       'custom.home.set',
     ])
+    // It is only sent when the switch is pressed, or when an older one answers.
+    const renew = rust.get(home)?.match(/^fn renew\([\s\S]*?\n\}$/m)?.[0]
+    expect(renew).toMatch(
+      /mode == Mode::Off \{\s*return Ok\(false\)[\s\S]*runs >= VERSION \{\s*return Ok\(false\)/,
+    )
+    expect(rust.get(home)?.match(/write_all\(PROGRAM\)/g)).toHaveLength(1)
   })
 
   it('is not taken further by the two programs that run outside the app', () => {

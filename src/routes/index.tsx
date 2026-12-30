@@ -63,6 +63,7 @@ import { shelfName, TopBar } from '@/components/shelf/top-bar'
 import { ViewPanel } from '@/components/shelf/view-panel'
 import { dismissToast, toast, useMessages, useToastsBesidePanel } from '@/components/ui/toast'
 import type { Edit, Game } from '@/lib/games'
+import { useNewestHome } from '@/lib/home'
 import { leave, readyToLeave, stay } from '@/lib/leave'
 import { useHeroes, useLogos, useOnline, useScenes, useSettings } from '@/lib/library'
 import { useSafeStart } from '@/lib/safe-start'
@@ -141,6 +142,8 @@ function ShelfPage() {
   const dockRef = useRef<NativeHandle | null>(null)
   const bellRef = useRef<NativeHandle | null>(null)
 
+  // Not while a game starts: that is sent to the same loader.
+  useNewestHome(ready && !BUSY[mode])
   const { preferences, save, ready: layoutReady } = useLayout()
   const online = useOnline()
   const logos = useLogos()

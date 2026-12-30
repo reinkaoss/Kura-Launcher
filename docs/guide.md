@@ -97,7 +97,8 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
 - **To start a game:** when you press ✕, a small helper is sent to your payload loader. It waits until this app has closed,
   starts the game, brings it to the front and ends. It writes no files and does not touch the jailbreak. Switch off _Start
   games from this app_ in Settings and it is never sent.
-- **To come back:** only if you switch on _Use as home screen_. It keeps running, also while you play. It asks the console what
+- **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs with
+  its own newer one, a few seconds after it opens. It keeps running, also while you play. It asks the console what
   is open, what is in front and whether it is going to sleep, and it opens this app or brings it back to the front. It never
   closes anything. To bring the app back it loads one library of the console's home screen, into itself only. In its own
   folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, and `home.log`.

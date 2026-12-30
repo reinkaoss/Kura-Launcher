@@ -15,6 +15,9 @@ use crate::launcher::{LOADER, answer, is_title_id, reach};
 
 static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 
+/// The `VERSION` of `home.c`.
+const VERSION: u32 = 1;
+
 /// Where the program listens, on this console only.
 pub const HOME: u16 = 9167;
 
@@ -30,6 +33,15 @@ pub fn register(reg: &mut ModuleRegistry) {
             let mode = Mode::named(mode)
                 .ok_or_else(|| NativeError::invalid(format!("not a mode: {mode:?}")))?;
             state(set(mode, own, LOADER, HOME)?)
+        }),
+    );
+    reg.add_async(
+        "home",
+        "renew",
+        Arc::new(|args| {
+            let own = args.get_str("ownTitleId").unwrap_or_default();
+            let renewed = renew(own, LOADER, HOME)?;
+            Ok(Value::obj([("renewed", Value::Bool(renewed))]))
         }),
     );
 }
@@ -106,6 +118,32 @@ fn set(mode: Mode, own: &str, loader: u16, home: u16) -> Result<Mode, NativeErro
             said => return Err(unexpected(said)),
         }
     }
+    send(mode, own, loader)
+}
+
+/// An older program may still run after an update of this app, or come from an autoload list. It
+/// makes way for the one of this app, which goes on in the same way. Where none runs, none is sent.
+fn renew(own: &str, loader: u16, home: u16) -> Result<bool, NativeError> {
+    if !is_title_id(own) {
+        return Err(NativeError::invalid(format!("not a title ID: {own:?}")));
+    }
+    let mode = now(home)?;
+    if mode == Mode::Off {
+        return Ok(false);
+    }
+    let s = reach(Ipv4Addr::LOCALHOST, home, Duration::from_secs(3)).map_err(failed)?;
+    let runs = match ask(s, "version").map_err(failed)?.trim_end() {
+        // From before there were any.
+        "" => 0,
+        said => said.parse().map_err(|_| unexpected(said))?,
+    };
+    if runs >= VERSION {
+        return Ok(false);
+    }
+    send(mode, own, loader).map(|_| true)
+}
+
+fn send(mode: Mode, own: &str, loader: u16) -> Result<Mode, NativeError> {
     // It may have to wait for an older one to end.
     let longest = Duration::from_secs(12);
     let mut s = reach(Ipv4Addr::LOCALHOST, loader, longest)
@@ -214,6 +252,53 @@ mod tests {
         let (loader, t) = serve(vec![(PROGRAM.len() + 21, "\nstay\n")]);
         assert_eq!(set(Mode::Stay, OWN, loader, home).unwrap(), Mode::Stay);
         assert!(t.join().unwrap()[0].ends_with(b"HOME1 stay PPSA91671\n"));
+    }
+
+    #[test]
+    fn an_older_one_is_replaced_without_being_asked_for() {
+        for (mode, line) in [("stay\n", "\nstay\n"), ("on\n", "\non\n")] {
+            for version in ["", "0\n"] {
+                let (home, asked) = serve(vec![(10, mode), (14, version)]);
+                let request = format!("HOME1 {} {OWN}\n", mode.trim_end());
+                let (loader, t) = serve(vec![(PROGRAM.len() + request.len(), line)]);
+                assert!(renew(OWN, loader, home).unwrap());
+                assert_eq!(asked.join().unwrap()[1], b"HOME1 version\n");
+                let got = t.join().unwrap().remove(0);
+                assert!(got.starts_with(PROGRAM) && got.ends_with(request.as_bytes()));
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_where_none_runs_or_where_it_is_as_new() {
+        let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
+        let loader = nobody.local_addr().unwrap().port();
+        assert!(!renew(OWN, loader, closed()).unwrap());
+        for version in ["1\n", "2\n"] {
+            let (home, _t) = serve(vec![(10, "stay\n"), (14, version)]);
+            assert!(!renew(OWN, loader, home).unwrap());
+        }
+        // Whoever says that, it is not this program.
+        let (home, _t) = serve(vec![(10, "stay\n"), (14, "HTTP/1.1")]);
+        assert_eq!(renew(OWN, loader, home).unwrap_err().code, "EHOME");
+        assert_eq!(renew("x", loader, closed()).unwrap_err().code, "EINVAL");
+        nobody.set_nonblocking(true).unwrap();
+        assert!(nobody.accept().is_err());
+    }
+
+    /// Otherwise the one from before an update would go on running, with its old faults.
+    #[test]
+    fn every_change_of_the_program_has_a_version_of_its_own() {
+        let source = include_str!("../launcher/home.c");
+        assert!(source.contains(&format!("#define VERSION \"{VERSION}\"\n")));
+        let hash = PROGRAM
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+        assert_eq!(
+            (VERSION, hash),
+            (1, 0x40d0_ef07_1893_0dae),
+            "home.elf has changed: raise VERSION in home.c and here, build it, then enter {hash:#x}"
+        );
     }
 
     #[test]
