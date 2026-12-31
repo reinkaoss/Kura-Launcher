@@ -513,3 +513,119 @@ describe('the switch that was left on, after a restart of the console', () => {
     })
   })
 })
+
+describe('a press on the switch that does not go through', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    for (const asked of Object.values(home)) asked.mockReset()
+    runs = 'off'
+    settings = defaultSettings
+    readable = true
+    starting = false
+    held = false
+    ready = true
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    close()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** Opens the page with the settings in an app that is started anew. */
+  async function openPage() {
+    vi.resetModules()
+    hooks = await import('./home')
+    showPage()
+    await wait(0)
+    await wait(0)
+  }
+  const late = () => Object.assign(new Error('late'), { code: 'EHOME' })
+
+  it('leaves a saved off as it is when one that an autoload list started cannot be turned off', async () => {
+    runs = 'stay'
+    settings = { ...defaultSettings, homeMode: 'off' }
+    await openPage()
+    expect(page.on).toBe(true)
+    home.set.mockRejectedValueOnce(late())
+    await act(() => page.flip())
+    // Off is saved once more before the program is told, and nothing is written over it.
+    expect(saved()).toEqual([{ homeMode: 'off' }])
+    expect(settings.homeMode).toBe('off')
+    expect(page.on, 'it still runs').toBe(true)
+    close()
+    // Taken off the list, and the console restarted.
+    home.set.mockClear()
+    runs = 'off'
+    await open()
+    await wait()
+    expect(sent()).toEqual([])
+  })
+
+  it('does not take one that says on for the switch when it cannot be turned off', async () => {
+    runs = 'on'
+    await openPage()
+    expect(page.on).toBe(true)
+    home.set.mockRejectedValueOnce(late())
+    await act(() => page.flip())
+    // Saved as it was before the press: not at all.
+    expect(saved()).toEqual([{ homeMode: 'off' }, { homeMode: undefined }])
+    expect(settings.homeMode).toBeUndefined()
+    close()
+    home.set.mockClear()
+    runs = 'off'
+    await open()
+    await wait()
+    expect(sent()).toEqual([])
+  })
+
+  it('saves the switch left on as on again when it cannot be turned off', async () => {
+    runs = 'stay'
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    await openPage()
+    home.set.mockRejectedValueOnce(late())
+    await act(() => page.flip())
+    expect(saved()).toEqual([{ homeMode: 'off' }, { homeMode: 'stay' }])
+    expect(page.on).toBe(true)
+  })
+
+  it('is not joined by a second one when the page is left while it is under way', async () => {
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    starting = true
+    home.set.mockReturnValueOnce(new Promise(() => {}))
+    await openPage()
+    expect([page.on, page.busy]).toEqual([false, false])
+    await act(async () => {
+      void page.flip()
+    })
+    await wait(0)
+    expect(sent()).toHaveLength(1)
+    // Back to the shelf while the loader is still at it, and the marker goes.
+    close()
+    starting = false
+    show()
+    await wait(60_000)
+    expect(sent(), 'none beside it').toHaveLength(1)
+  })
+
+  it.each([
+    [true, 'open it once'],
+    [false, undefined],
+  ])(
+    'promises to be on again after a restart only where it will be (games started here: %s)',
+    async (launching, promise) => {
+      settings = { ...defaultSettings, launching }
+      await openPage()
+      home.set.mockImplementationOnce(async ({ mode }) => {
+        runs = mode
+        return { mode }
+      })
+      await act(() => page.flip())
+      const { description } = toast.mock.lastCall?.[0] ?? {}
+      expect(description).toContain('It comes back after a game and after the PS button.')
+      expect(description.includes('open it once')).toBe(promise !== undefined)
+    },
+  )
+})

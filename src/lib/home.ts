@@ -9,12 +9,14 @@ import type { Settings } from './settings'
 /** `on` is what an older version of this app may have started: it does not mind the PS button. */
 type Mode = 'off' | 'on' | 'stay'
 
-const ON = {
+/** `again` is whether the app turns it on again by itself after a restart: see `asLeft`. */
+const ON = (again: boolean) => ({
   title: 'This app is your home screen now',
-  description:
-    'It comes back after a game and after the PS button. After a restart of the console, open it once and it is on again.',
+  description: `It comes back after a game and after the PS button.${
+    again ? ' After a restart of the console, open it once and it is on again.' : ''
+  }`,
   duration: 8000,
-}
+})
 
 /** What went wrong, by the codes of `native/shelf/src/home.rs`. */
 const WHY: Record<string, { title?: string; description: string }> = {
@@ -236,25 +238,33 @@ export function useHome() {
     // A press settles it for this start of the app: nothing is sent by itself beside it.
     settled = true
     const wanted = mode === 'off' ? 'stay' : 'off'
-    let kept = settings.homeMode
-    /** How a press has left it is saved: what the console has said itself. */
-    const keep = (is: Mode) => {
-      if (kept === left(is)) return
-      kept = left(is)
-      void update({ homeMode: kept })
+    /** What was saved before this press. */
+    const before = settings.homeMode
+    let kept = before
+    /** How a press has left it is saved. */
+    const keep = (as: Settings['homeMode']) => {
+      if (kept === as) return
+      kept = as
+      void update({ homeMode: as })
     }
-    // Off is saved first. Saved only afterwards, and not saved then, the app would start the
-    // program again the next time it is opened. Not saved now, nothing is switched: that has
-    // been said on screen, and the switch stays on.
-    if (wanted === 'off' && kept !== 'off') {
-      if (!(await update({ homeMode: 'off' }))) return setBusy(false)
+    // Off is saved first, every time: also where the page holds it as saved already, which it
+    // may not be. Saved only afterwards, and not saved then, the app would start the program
+    // again the next time it is opened. Not saved now, nothing is switched: that has been said
+    // on screen, and the switch stays on.
+    if (wanted === 'off') {
+      if (!(await update({ homeMode: 'off' }))) {
+        // Taken back out of what the app holds, or the next save of anything would write it
+        // while the program still runs.
+        if (before !== 'off') void update({ homeMode: before })
+        return setBusy(false)
+      }
       kept = 'off'
     }
     try {
       const is = (await native.custom.home.set({ mode: wanted, ownTitleId: titleId })).mode
       setMode(is)
-      toast(is === 'off' ? 'This app no longer comes back by itself.' : ON)
-      keep(is)
+      toast(is === 'off' ? 'This app no longer comes back by itself.' : ON(settings.launching))
+      keep(left(is))
     } catch (e) {
       console.error('home:', e)
       toast({
@@ -263,12 +273,14 @@ export function useHome() {
         ...WHY[(e as { code?: string }).code ?? ''],
         variant: 'destructive',
       })
-      // It may have been switched all the same: one that still runs is saved as on again. And
-      // one that could not be turned on is left off: the app does not go on trying by itself
-      // what was given up by hand.
+      // It may have been switched all the same, and that is saved. One that could not be
+      // turned on is left off: the app does not go on trying by itself what was given up by
+      // hand. And one that could not be turned off is saved as it was before the press: a
+      // saved off stays, and one that only an autoload list started is not taken for the switch.
       const is = await asked()
       setMode(is ?? 'stay')
-      if (is) keep(is)
+      if (is === 'off') keep('off')
+      else if (is) keep(wanted === 'off' ? before : 'stay')
     }
     setBusy(false)
   }

@@ -91,7 +91,7 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 | --- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------ |
 | 10  | Switch on _Use as home screen_ in Settings, start a game and close it                    | The app is back a few seconds after the game has gone                         | ✅     |
 | 11  | Hold the PS button in the app, then wait                                                 | The app is back about three seconds later, as you left it                     | ✅     |
-| 12  | Leave the switch on, restart the console, jailbreak it, open the app, then open Settings | The switch is on again by itself. Hold the PS button then: the app comes back | 🧪     |
+| 12  | Leave the switch on, restart the console, jailbreak it, open the app, then open Settings | The switch is on again by itself. Hold the PS button then: the app comes back | ✅     |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -139,8 +139,8 @@ in it.
 
 **After a restart of the console,** start your jailbreak as always and open Kura Launcher once. It switches this on again by
 itself: about ten seconds after your games have appeared, or at once when you open Settings or start a game. Until then
-the switch reads off. A safe start (L2 held while the app opens) leaves it off, and so does _Start games from this app_
-switched off: the app tells you, and you use the switch.
+the switch reads off. A safe start (L2 held while the app opens) leaves it off: use the switch then. So does _Start games
+from this app_ switched off, and there the app tells you.
 
 **Good to know**
 - **To stay on the console's own home screen,** close this app, or hold the PS button again within six seconds after it has

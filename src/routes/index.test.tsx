@@ -478,12 +478,13 @@ it('says that a game is not installed only when it is not', async () => {
 
 it('sends nothing for a press while games are not started from this app', async () => {
   launching = false
+  // The switch was left on: the press does not start its program either.
+  homeMode = 'stay'
   await open('Showcase')
   await send('shelf', 'press')
   await wait(50)
   expect(launch).not.toHaveBeenCalled()
   expect(set).not.toHaveBeenCalled()
-  expect(renew).not.toHaveBeenCalled()
   expect(writeSettings).not.toHaveBeenCalled()
   expect(view.find('starting')).toBeNull()
   expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
