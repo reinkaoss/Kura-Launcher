@@ -220,7 +220,7 @@ describe('the way around the gate', () => {
     expect(having(rust, /launch\.elf/)).toEqual(['native/shelf/src/launcher.rs'])
   })
 
-  it('is taken by the switch for opening by itself, and to replace what that has started', () => {
+  it('is taken by the switch for opening by itself, to replace what that has started, and to start it again', () => {
     const home = 'native/shelf/src/home.rs'
     expect(having(rust, /home\.elf/)).toEqual([home])
     expect(having(rust, /9021|\bLOADER\b/)).toEqual([home, 'native/shelf/src/launcher.rs'])
@@ -229,8 +229,16 @@ describe('the way around the gate', () => {
       'custom.home.state',
       'custom.home.renew',
       'custom.home.set',
+      'custom.home.set',
     ])
-    // It is only sent when the switch is pressed, or when an older one answers.
+    // It is only sent when the switch is pressed, when an older one answers, or by the app itself
+    // where the switch was left on and none runs, as after a restart of the console. That last
+    // one never where it was not left on, and never while starting games from this app is off.
+    const again = app.get('src/lib/home.ts')?.match(/^async function asLeft\([\s\S]*?\n\}$/m)?.[0]
+    expect(again).toMatch(
+      /if \(saved\.homeMode !== 'stay'\) return\n[\s\S]*if \(!saved\.launching\) \{[\s\S]*?\n {4}return\n {2}\}\n {2}try \{\n\s*await native\.custom\.home\.set\(\{ mode: 'stay', ownTitleId \}\)/,
+    )
+    expect(again?.match(/custom\.home\.\w+/g)).toEqual(['custom.home.set'])
     const renew = rust.get(home)?.match(/^fn renew\([\s\S]*?\n\}$/m)?.[0]
     expect(renew).toMatch(
       /mode == Mode::Off \{\s*return Ok\(false\)[\s\S]*runs >= VERSION \{\s*return Ok\(false\)/,

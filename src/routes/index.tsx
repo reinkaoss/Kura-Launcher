@@ -142,8 +142,8 @@ function ShelfPage() {
   const dockRef = useRef<NativeHandle | null>(null)
   const bellRef = useRef<NativeHandle | null>(null)
 
-  // Not while a game starts: that is sent to the same loader.
-  useNewestHome(ready && !BUSY[mode])
+  // Not while a game starts: that is sent to the same loader. So a game waits for it instead.
+  const homeFirst = useNewestHome(ready && !BUSY[mode])
   const { preferences, save, ready: layoutReady } = useLayout()
   const online = useOnline()
   const logos = useLogos()
@@ -399,7 +399,11 @@ function ShelfPage() {
     setStarts({ game: g, atOnce: reduced || mode === 'ambient' || mode === 'details' })
     setMode('launching')
     try {
-      // First of all: websrv closes this app before it answers, and the helper waits for it.
+      // Where this app is the home screen, the program for that must be there before the game: it
+      // is told of the game, and brings this app back after it.
+      await homeFirst()
+      // Before the game is asked for: websrv closes this app before it answers, and the helper
+      // waits for it.
       await readyToLeave(client, () => update({ place: { shelf: tabOf(g), game: g.id } }))
       const { exit } = await native.custom.launcher.launch({
         titleId: g.id,

@@ -74,6 +74,14 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   console's own home screen: to change that, Sony's software would have to be patched, and this app never does that. The
   program notices it instead, and about three seconds later it asks the home screen for this app, as its tile there does. The
   app comes back as you left it. A short press only opens the Control Centre and does not count.
+- **After a restart of the console** that program is gone, like everything else the jailbreak had started. The switch stays as
+  you left it: if it was on, the app starts the program again a few seconds after you open it, or sooner when you start a
+  game or open Settings before that. With `home.elf` in your autoload list the list starts it, and the app opens by itself
+  too.
+- **If it cannot be started again,** the app says why, and tries once more the next time you open it. If you then press the
+  switch and it still cannot be turned on, it is left off, and the app stops trying by itself.
+- **While _Start games from this app_ is _Off_,** the app does not start that program again by itself. It tells you that
+  the switch is not on yet, and you can turn it on by hand.
 - **After a game** it comes back two seconds after the console has closed that, and ten when anything looks like a game that
   is just starting. A busy console is asked again each second, but only once while a game may be starting.
 - **After the jailbreak** it waits five seconds in which nothing else opens, and until a page of the browser is closed: an
@@ -112,11 +120,12 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   [the same has frozen consoles](https://github.com/drakmor/ShadowMountPlus/issues/184), so those still wait until this app
   has closed. If the game has not come after some seconds, it is started the usual way.
 - **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs
-  with its own newer one, a few seconds after it opens. It keeps running, also while you play. It asks the console what is
-  open, what is in front and whether it is going to sleep, looks through the names of the running programs for the browser
-  before it opens this app, and it opens this app or brings it back to the front. It never closes anything. To bring the app back it loads one library of the
-  console's home screen, into itself only. In its own folder `/data/ps5-theme` it writes `home.txt`, which holds your
-  choice, `home.log` and `home.old.log`.
+  with its own newer one, a few seconds after it opens. After a restart of the console it sends it again in the same way,
+  as long as the switch was left on and _Start games from this app_ is not _Off_. It keeps running, also while you play.
+  It asks the console what is open, what is in front and whether it is going to sleep, looks through the names of the
+  running programs for the browser before it opens this app, and it opens this app or brings it back to the front. It
+  never closes anything. To bring the app back it loads one library of the console's home screen, into itself only. In its
+  own folder `/data/ps5-theme` it writes `home.txt`, which holds your choice, `home.log` and `home.old.log`.
 
 Like every payload they are started with the loader's kernel access, so they carry the same small risk as any other.
 

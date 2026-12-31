@@ -33,6 +33,11 @@ export const settingsSchema = z.object({
   avatar: z.string().max(40).catch(''),
   /** Where the shelf was left, so it opens there after a game. */
   place: z.object({ shelf: z.string(), game: z.string() }).optional().catch(undefined),
+  /**
+   * How “Use as home screen” was left. The program for it is gone after a restart of the console,
+   * so the app starts it again when this says `stay`. Nothing until it was switched or seen once.
+   */
+  homeMode: z.enum(['off', 'stay']).optional().catch(undefined),
 })
 
 export type Settings = z.infer<typeof settingsSchema>

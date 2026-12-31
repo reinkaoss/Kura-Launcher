@@ -87,8 +87,9 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 | --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------- |
 | 10  | Switch on _Use as home screen_ in Settings, start a game and close it                                              | The app is back about two seconds after the game has gone   | ✅ Quicker than before 🧪 |
 | 11  | Hold the PS button in the app, then wait                                                                           | The app is back about three seconds later, as you left it   | ✅                        |
-| 12  | Have it [open after every jailbreak](#open-it-after-every-jailbreak), then restart the console and jailbreak it    | The app opens by itself some seconds after the last payload | 🧪                        |
-| 13  | _Start games from this app_ → **Quick (test)**, then start a game that is **installed**, not mounted from an image | Less of the home screen, or none, before the game opens     | 🧪                        |
+| 12  | Leave the switch on, restart the console, jailbreak it, open the app, and a little later hold the PS button        | The app is back, and the switch in Settings is still on     | 🧪                        |
+| 13  | Have it [open after every jailbreak](#open-it-after-every-jailbreak), then restart the console and jailbreak it    | The app opens by itself some seconds after the last payload | 🧪                        |
+| 14  | _Start games from this app_ → **Quick (test)**, then start a game that is **installed**, not mounted from an image | Less of the home screen, or none, before the game opens     | 🧪                        |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -130,8 +131,9 @@ contain addresses in your home network.
 
 Optional, and off until you switch it on. The console's own home screen stays as it is: this app only opens in front of it.
 1. **Turn on _Use as home screen_** in Settings. The app then comes back when you close a game, and when you hold the PS button
-   in it. This works until you restart the console.
-2. **To have it after every jailbreak too,** [add one small file to your autoload list](#open-it-after-every-jailbreak).
+   in it. The switch stays as you left it: after a restart of the console it is on again a few seconds after you open the app.
+2. **To have the app open by itself after every jailbreak too,**
+   [add one small file to your autoload list](#open-it-after-every-jailbreak).
 
 ### Open it after every jailbreak
 
@@ -179,6 +181,7 @@ More about [how it works and what can still go wrong](docs/guide.md#how-use-as-h
 | No background on some games              | Start websrv, then open the app again.                                                                                                  |
 | No sounds                                | Start websrv, then open the app again. Not every game has music.                                                                        |
 | No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
+| “Use as home screen” is not on yet       | The message says why. If no payload loader runs, start it and open the app again, or use the switch in Settings.                        |
 | It does not open by itself               | Close every other app, the browser too, and check the switch in Settings. Nothing else open? Restart the console.                       |
 | It does not return after the PS button   | Hold it until the home screen shows. After two failed tries it stops: switch it off and on in Settings. `home.log` says why.            |
 

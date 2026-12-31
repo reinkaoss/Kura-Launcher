@@ -15,16 +15,18 @@ const nothing = async () => null
 let cases3d = false
 let launching = true
 let quickStart = false
+/** How “Use as home screen” was left. */
+let homeMode: 'off' | 'stay' | undefined
 /** What was said about looking for covers. */
 let art = { artTold: true, onlineArt: false }
 /** The list from last time, and what the console says now. */
 let known = installed
 let answer: typeof installed | null = installed
-const writeSettings = vi.fn(async (_: { data: { place?: object } }) => {})
+const writeSettings = vi.fn(async (_: { data: { place?: object; homeMode?: string } }) => {})
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, quickStart, ...art },
+    settings: { ...defaultSettings, cases3d, launching, quickStart, homeMode, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -60,6 +62,10 @@ vi.mock('@/server/start', () => server)
 
 const launch = vi.fn()
 const renew = vi.fn(async () => ({ renewed: true }))
+/** What the program for the home screen does on the console. */
+let runs = 'off'
+const state = vi.fn(async () => ({ mode: runs }))
+const set = vi.fn(async ({ mode }: { mode: string; ownTitleId: string }) => ({ mode }))
 const exit = vi.fn()
 const cue = vi.fn()
 const useMusic = vi.fn()
@@ -70,7 +76,11 @@ vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
   pad: { state: async () => ({ buttons: 0, connected: true }), setLightBar: nothing },
   app: { exit },
-  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) }, home: { renew } },
+  custom: {
+    launcher: { launch },
+    shelf: { user: async () => ({ id: 1 }) },
+    home: { renew, state, set },
+  },
 }))
 vi.mock('@/lib/collection', () => ({ LISTED: [], findArt: () => undefined }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -127,6 +137,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   launch.mockReset()
   renew.mockClear()
+  state.mockReset()
+  set.mockReset()
+  runs = 'off'
+  homeMode = undefined
   exit.mockReset()
   cue.mockReset()
   useMusic.mockReset()
@@ -156,6 +170,44 @@ it('has an older helper replaced once, a few seconds after the start', async () 
   await wait(60_000)
   expect(renew).toHaveBeenCalledTimes(1)
   expect(toast).not.toHaveBeenCalled()
+  // Nobody has switched it on, so none is sent and nothing is saved.
+  expect(set).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+})
+
+it('has the helper started again when it was left on and the console was restarted', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  await open('Showcase')
+  await wait(2000)
+  expect(set, 'the shelf comes first').not.toHaveBeenCalled()
+  await wait(5000)
+  expect(set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+  await wait(60_000)
+  expect(set).toHaveBeenCalledTimes(1)
+  expect(toast).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+})
+
+it('saves that the helper is on when one runs that was never saved', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  runs = 'stay'
+  await open('Showcase')
+  await wait(5000)
+  expect(writeSettings.mock.calls.map(([{ data }]) => data.homeMode)).toEqual(['stay'])
+  expect(set).not.toHaveBeenCalled()
+})
+
+it('sends no helper by itself while games are not started from this app', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  launching = false
+  await open('Showcase')
+  await wait(60_000)
+  expect(set).not.toHaveBeenCalled()
+  expect(toast.mock.calls.map(([said]) => said.title)).toEqual([
+    '“Use as home screen” is not on yet',
+  ])
 })
 
 it('leaves the helper alone while a game starts', async () => {
@@ -167,6 +219,67 @@ it('leaves the helper alone while a game starts', async () => {
   await wait(10_000)
   expect(launch).toHaveBeenCalledTimes(1)
   expect(renew).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+})
+
+it('has the helper there before a game that is started sooner, when it was left on', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  let started = (_: { mode: string }) => {}
+  set.mockReturnValueOnce(
+    new Promise((resolve) => {
+      started = resolve
+    }),
+  )
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(1000)
+  // Or the game would run without it, and this app would not come back afterwards.
+  expect(set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+  expect(launch, 'both go to the same loader, one after the other').not.toHaveBeenCalled()
+  await act(async () => started({ mode: 'stay' }))
+  await wait(1000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  await wait(60_000)
+  expect(set).toHaveBeenCalledTimes(1)
+  expect(renew).not.toHaveBeenCalled()
+  expect(toast).not.toHaveBeenCalled()
+})
+
+it('starts the game all the same when the helper takes too long', async () => {
+  homeMode = 'stay'
+  set.mockReturnValueOnce(new Promise(() => {}))
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(4000)
+  expect(launch).not.toHaveBeenCalled()
+  await wait(2000)
+  expect(launch).toHaveBeenCalledTimes(1)
+})
+
+it('starts the game all the same when the helper cannot be started, and says so', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  homeMode = 'stay'
+  set.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'ENOLOADER' }))
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(1000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
+    ['“Use as home screen” is not on yet', 'No payload loader (port 9021) is running.'],
+  ])
+  expect(writeSettings.mock.calls.every(([{ data }]) => data.homeMode === 'stay')).toBe(true)
+  expect(log).toHaveBeenCalledTimes(1)
+  log.mockRestore()
 })
 
 it('stays on the last row while Down is held', async () => {

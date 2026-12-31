@@ -7,9 +7,14 @@ const navigate = vi.fn(async () => {})
 const toast = vi.fn()
 const update = vi.fn<(patch: Partial<Settings>) => Promise<boolean>>()
 let settings: Settings
+/** What the program on the console does, until a test says otherwise. */
+let runs = 'off'
 const home = {
-  state: vi.fn(async () => ({ mode: 'off' })),
-  set: vi.fn(async ({ mode }: { mode: string }) => ({ mode })),
+  state: vi.fn(async () => ({ mode: runs })),
+  set: vi.fn(async ({ mode }: { mode: string }) => {
+    runs = mode
+    return { mode }
+  }),
 }
 let online = false
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -28,7 +33,7 @@ vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('@/components/shelf/appearance', () => ({ Appearance: () => null }))
 vi.mock('@/components/shelf/keyboard', () => ({ askText: async () => 'a key' }))
 vi.mock('@/lib/library', () => ({
-  useSettings: () => ({ settings, update }),
+  useSettings: () => ({ settings, update, read: async () => settings }),
   useOnline: () => online,
 }))
 
@@ -50,8 +55,17 @@ describe('Settings', () => {
     // The platform is asked for once.
     vi.resetModules()
     vi.clearAllMocks()
+    // Also what a test has it say that was never asked for.
+    home.state.mockReset()
+    home.set.mockReset()
     settings = defaultSettings
     online = false
+    runs = 'off'
+    // What is saved is what every page has from then on.
+    update.mockImplementation(async (patch) => {
+      settings = { ...settings, ...patch }
+      return true
+    })
   })
 
   it.each([
@@ -113,18 +127,161 @@ describe('Settings', () => {
       return { ...view, switched, press }
     }
 
-    it('is switched by what runs on the console, not by what is saved', async () => {
+    it('shows what runs on the console, and saves how it was left', async () => {
       const { press, switched } = await open_()
       expect(switched()).toBe(false)
+      expect(update, 'looking at it changes nothing').not.toHaveBeenCalled()
       await press()
       expect(home.set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
       expect(toast.mock.lastCall?.[0].description).toContain('home.elf')
       expect(switched()).toBe(true)
+      expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }]])
       await press()
       expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
       expect(toast).toHaveBeenLastCalledWith('This app no longer opens by itself.')
       expect(switched()).toBe(false)
+      expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }], [{ homeMode: 'off' }]])
+    })
+
+    it('saves nothing that the console has not said', async () => {
+      settings = { ...defaultSettings, homeMode: 'off' }
+      const { press, switched } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      // It does not say what it does.
+      home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
+      home.state.mockRejectedValueOnce(new Error('silent'))
+      await press()
+      expect(switched()).toBe(true)
       expect(update).not.toHaveBeenCalled()
+    })
+
+    it('leaves it as it was when it could not be turned off', async () => {
+      settings = { ...defaultSettings, homeMode: 'stay' }
+      runs = 'stay'
+      const { press, switched } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
+      await press()
+      expect(switched()).toBe(true)
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('saves that it is on when it had started after all', async () => {
+      const { press, switched } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
+      home.state.mockResolvedValueOnce({ mode: 'stay' })
+      await press()
+      expect(switched()).toBe(true)
+      expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }]])
+    })
+
+    it('saves that it is off when only the program could not keep that', async () => {
+      settings = { ...defaultSettings, homeMode: 'stay' }
+      home.state.mockResolvedValueOnce({ mode: 'stay' })
+      const { press, switched } = await open_()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'EKEEP' }))
+      await press()
+      expect(switched()).toBe(false)
+      // Or the app would start it again, now or the next time it is opened.
+      expect(update.mock.calls).toEqual([[{ homeMode: 'off' }]])
+      await act(async () => {})
+      expect(home.set).toHaveBeenCalledTimes(1)
+    })
+
+    describe('when it was left on and the console was restarted', () => {
+      beforeEach(() => {
+        settings = { ...defaultSettings, homeMode: 'stay' }
+      })
+      /** Until everything that was asked has been answered. */
+      const calm = async () => {
+        for (let turn = 0; turn < 5; turn++) await act(async () => {})
+      }
+
+      it('is on again when this page is opened before the shelf has seen to it', async () => {
+        let started = (_: { mode: string }) => {}
+        home.set.mockReturnValueOnce(
+          new Promise((resolve) => {
+            started = resolve
+          }),
+        )
+        const { row, switched, press } = await open_()
+        await calm()
+        expect(home.set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+        expect(switched()).toBe(false)
+        expect(row('home').text).toContain('One moment…')
+        // Nothing else is sent meanwhile.
+        await press()
+        expect(home.set).toHaveBeenCalledTimes(1)
+        runs = 'stay'
+        await act(async () => started({ mode: 'stay' }))
+        await calm()
+        expect(switched()).toBe(true)
+        expect(row('home').text).not.toContain('One moment…')
+        expect(toast).not.toHaveBeenCalled()
+        expect(update).not.toHaveBeenCalled()
+      })
+
+      it('says once why it is not on, and stays saved for the next time', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        home.set.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'ENOLOADER' }))
+        const first = await open_()
+        await calm()
+        expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
+          ['“Use as home screen” is not on yet', 'No payload loader (port 9021) is running.'],
+        ])
+        expect(first.switched()).toBe(false)
+        expect(first.row('home').text).not.toContain('One moment…')
+        expect(update).not.toHaveBeenCalled()
+        first.unmount()
+        // However often the page is opened, until the app is started anew.
+        const { press, switched } = await open_()
+        await calm()
+        expect(home.set).toHaveBeenCalledTimes(1)
+        expect(toast).toHaveBeenCalledTimes(1)
+        // The switch itself is as ever.
+        await press()
+        expect(home.set).toHaveBeenCalledTimes(2)
+        expect(switched()).toBe(true)
+      })
+
+      it('is left off when it cannot be turned on by hand either', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        home.set.mockRejectedValue(Object.assign(new Error('refused'), { code: 'ENOLOADER' }))
+        const { press, switched } = await open_()
+        await calm()
+        expect(update, 'by itself it stays saved').not.toHaveBeenCalled()
+        await press()
+        expect(toast.mock.lastCall?.[0].title).toBe('It could not be turned on')
+        expect(switched()).toBe(false)
+        // Or the app would say so each time it is opened, with no way to end that.
+        expect(update.mock.calls).toEqual([[{ homeMode: 'off' }]])
+      })
+
+      it('sends nothing by itself while games are not started from this app', async () => {
+        settings = { ...settings, launching: false }
+        const { press, switched } = await open_()
+        await calm()
+        expect(home.set).not.toHaveBeenCalled()
+        expect(toast.mock.calls.map(([said]) => said.description)).toEqual([
+          'While “Start games from this app” is off, this app does not turn it on by itself. Use the switch in Settings.',
+        ])
+        expect(switched()).toBe(false)
+        expect(update).not.toHaveBeenCalled()
+        // The switch itself is the way then.
+        await press()
+        expect(home.set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+        expect(switched()).toBe(true)
+      })
+
+      it('is left alone in the preview', async () => {
+        await open('host')
+        await calm()
+        expect(home.state).not.toHaveBeenCalled()
+        expect(home.set).not.toHaveBeenCalled()
+      })
     })
 
     it('turns off what an older version has started, and is whole when it is on again', async () => {

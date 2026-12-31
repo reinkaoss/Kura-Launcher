@@ -128,7 +128,9 @@ export function useSettings() {
     },
     [client, mutateAsync],
   )
-  return { settings: data?.settings ?? UNKNOWN, ready: isFetched || overdue, update }
+  /** What is saved now, read first if need be: a page only has what it was drawn with. */
+  const read = useCallback(async () => (await saved(client)).settings, [client])
+  return { settings: data?.settings ?? UNKNOWN, ready: isFetched || overdue, update, read }
 }
 
 const CONSOLE = ['console', 'games']
