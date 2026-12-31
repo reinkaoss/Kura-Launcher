@@ -461,6 +461,18 @@ describe('useSafeStart', () => {
     expect([marked.mock.calls.length, allowed]).toEqual([0, false])
   })
 
+  it('knows seconds later that L2 was held at opening, also where neither 3D nor sounds are wanted', async () => {
+    pad.state.mockImplementation(async () => ({ ...none, buttons: L2 }))
+    use = null
+    sound = false
+    await open()
+    await wait(1000)
+    // Let go long before the program for the home screen is thought of.
+    pad.state.mockImplementation(async () => none)
+    await wait(4000)
+    expect(await hooks.heldAtStart()).toBe(true)
+  })
+
   it('leaves no marker in the preview, which is closed all the time', async () => {
     await open('host')
     await wait()

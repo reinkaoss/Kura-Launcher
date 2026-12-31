@@ -100,6 +100,12 @@ async function isHeld(): Promise<boolean> {
  */
 const wasHeld = () => (held ??= isHeld())
 
+/**
+ * The same for what the marker does not guard, and what a safe start is to keep away all the
+ * same: anything the app would send to the payload loader by itself.
+ */
+export const heldAtStart = (): Promise<boolean> => wasHeld().catch(() => false)
+
 function tell(): void {
   for (const listener of [...waiting]) listener()
 }
@@ -299,7 +305,8 @@ function useGuarded(
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, whoever asks
   useEffect(() => {
     if (use === undefined) return
-    if (guarded && use !== null) void wasHeld()
+    // Also where neither 3D nor sounds are wanted: `heldAtStart` is asked seconds later.
+    if (guarded) void wasHeld()
     if (!use || !guarded || isClear(use)) return decide()
     let leave = () => {}
     let isWanted = true

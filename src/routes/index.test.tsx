@@ -14,16 +14,18 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 const nothing = async () => null
 let cases3d = false
 let launching = true
+/** How “Use as home screen” was left. */
+let homeMode: 'off' | 'stay' | undefined
 /** What was said about looking for covers. */
 let art = { artTold: true, onlineArt: false }
 /** The list from last time, and what the console says now. */
 let known = installed
 let answer: typeof installed | null = installed
-const writeSettings = vi.fn(async (_: { data: { place?: object } }) => {})
+const writeSettings = vi.fn(async (_: { data: { place?: object; homeMode?: string } }) => {})
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, ...art },
+    settings: { ...defaultSettings, cases3d, launching, homeMode, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -59,6 +61,10 @@ vi.mock('@/server/start', () => server)
 
 const launch = vi.fn()
 const renew = vi.fn(async () => ({ renewed: true }))
+/** What the program for the home screen does on the console. */
+let runs = 'off'
+const state = vi.fn(async () => ({ mode: runs }))
+const set = vi.fn(async ({ mode }: { mode: string; ownTitleId: string }) => ({ mode }))
 const exit = vi.fn()
 const cue = vi.fn()
 const useMusic = vi.fn()
@@ -69,7 +75,11 @@ vi.mock('@prosperokit/native/client', async (original) => ({
   ...(await original<object>()),
   pad: { state: async () => ({ buttons: 0, connected: true }), setLightBar: nothing },
   app: { exit },
-  custom: { launcher: { launch }, shelf: { user: async () => ({ id: 1 }) }, home: { renew } },
+  custom: {
+    launcher: { launch },
+    shelf: { user: async () => ({ id: 1 }) },
+    home: { renew, state, set },
+  },
 }))
 vi.mock('@/lib/collection', () => ({ LISTED: [], findArt: () => undefined }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -126,6 +136,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   launch.mockReset()
   renew.mockClear()
+  state.mockReset()
+  set.mockReset()
+  runs = 'off'
+  homeMode = undefined
   exit.mockReset()
   cue.mockReset()
   useMusic.mockReset()
@@ -154,6 +168,44 @@ it('has an older helper replaced once, a few seconds after the start', async () 
   await wait(60_000)
   expect(renew).toHaveBeenCalledTimes(1)
   expect(toast).not.toHaveBeenCalled()
+  // Nobody has switched it on, so none is sent and nothing is saved.
+  expect(set).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+})
+
+it('has the helper started again when it was left on and the console was restarted', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  await open('Showcase')
+  await wait(2000)
+  expect(set, 'the shelf comes first').not.toHaveBeenCalled()
+  await wait(5000)
+  expect(set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+  await wait(60_000)
+  expect(set).toHaveBeenCalledTimes(1)
+  expect(toast).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+})
+
+it('saves that the helper is on when one runs that was never saved', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  runs = 'stay'
+  await open('Showcase')
+  await wait(5000)
+  expect(writeSettings.mock.calls.map(([{ data }]) => data.homeMode)).toEqual(['stay'])
+  expect(set).not.toHaveBeenCalled()
+})
+
+it('sends no helper by itself while games are not started from this app', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  launching = false
+  await open('Showcase')
+  await wait(60_000)
+  expect(set).not.toHaveBeenCalled()
+  expect(toast.mock.calls.map(([said]) => said.title)).toEqual([
+    '“Use as home screen” is not on yet',
+  ])
 })
 
 it('leaves the helper alone while a game starts', async () => {
@@ -165,6 +217,67 @@ it('leaves the helper alone while a game starts', async () => {
   await wait(10_000)
   expect(launch).toHaveBeenCalledTimes(1)
   expect(renew).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+})
+
+it('has the helper there before a game that is started sooner, when it was left on', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  homeMode = 'stay'
+  let started = (_: { mode: string }) => {}
+  set.mockReturnValueOnce(
+    new Promise((resolve) => {
+      started = resolve
+    }),
+  )
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(1000)
+  // Or the game would run without it, and this app would not come back afterwards.
+  expect(set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
+  expect(launch, 'both go to the same loader, one after the other').not.toHaveBeenCalled()
+  await act(async () => started({ mode: 'stay' }))
+  await wait(1000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  await wait(60_000)
+  expect(set).toHaveBeenCalledTimes(1)
+  expect(renew).not.toHaveBeenCalled()
+  expect(toast).not.toHaveBeenCalled()
+})
+
+it('starts the game all the same when the helper takes too long', async () => {
+  homeMode = 'stay'
+  set.mockReturnValueOnce(new Promise(() => {}))
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(4000)
+  expect(launch).not.toHaveBeenCalled()
+  await wait(2000)
+  expect(launch).toHaveBeenCalledTimes(1)
+})
+
+it('starts the game all the same when the helper cannot be started, and says so', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  homeMode = 'stay'
+  set.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'ENOLOADER' }))
+  launch.mockReturnValueOnce(new Promise(() => {}))
+  await open('Showcase')
+  await key('cross', 'down')
+  await key('cross', 'up')
+  await send('shelf', 'press')
+  await wait(1000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
+    ['“Use as home screen” is not on yet', 'No payload loader (port 9021) is running.'],
+  ])
+  expect(writeSettings.mock.calls.every(([{ data }]) => data.homeMode === 'stay')).toBe(true)
+  expect(log).toHaveBeenCalledTimes(1)
+  log.mockRestore()
 })
 
 it('stays on the last row while Down is held', async () => {
@@ -363,6 +476,22 @@ it('says that a game is not installed only when it is not', async () => {
   expect(view.find('play')).toBeNull()
 })
 
+it('sends nothing for a press while games are not started from this app', async () => {
+  launching = false
+  // The switch was left on: the press does not start its program either.
+  homeMode = 'stay'
+  await open('Showcase')
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+  expect(view.find('starting')).toBeNull()
+  expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
+    ['Game 10 was not started', 'Turn on “Start games from this app” in Settings.'],
+  ])
+})
+
 it.each(['options', 'triangle'])('says what the game is beside a panel (%s)', async (button) => {
   await open('Bookshelf')
   await send('dock-home', 'focus')
@@ -395,6 +524,60 @@ it('works as before after a game that did not start', async () => {
   await send('shelf', 'press')
   await wait(1000)
   expect(launch).toHaveBeenCalledTimes(2)
+})
+
+it('shows the picture of a game while that starts, and the shelf again when it does not', async () => {
+  await open('Showcase')
+  let fail: (e: Error) => void = () => {}
+  launch.mockReturnValueOnce(new Promise((_, no) => (fail = no)))
+  await send('shelf', 'press')
+  await wait(50)
+  expect(at('starting').text).toBe('Game 10Starting…')
+  expect(launch.mock.lastCall, 'the console changes to the game by itself').toEqual([
+    { titleId: expect.any(String), ownTitleId: 'X', quick: true },
+  ])
+  fail(new Error('no'))
+  await wait(50)
+  expect(view.find('starting')).toBeNull()
+  await open('Showcase')
+  launch.mockResolvedValueOnce({ exit: true })
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch.mock.lastCall?.[0]).toMatchObject({ quick: true })
+  expect(exit).toHaveBeenCalledTimes(1)
+  expect(view.find('starting'), 'until this app is gone').not.toBeNull()
+  known = answer = installed.map((g) => ({ ...g, system: 'media' as const }))
+  await open('Showcase', { hidden: ['recent', 'all'] })
+  launch.mockResolvedValueOnce({ exit: true })
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch).toHaveBeenCalledTimes(3)
+  expect(launch.mock.lastCall?.[0], 'not for an app').toMatchObject({ quick: false })
+})
+
+it('shows the game that starts, also when a filter leaves that out by then', async () => {
+  const { filters } = await import('@/components/shelf/home')
+  for (const others of [{}, { PPSA00011: 'Playing' }]) {
+    filters.all = { status: 'Playing' }
+    await open('Showcase', { progress: { PPSA00010: 'Playing', ...others } })
+    await pad('square')
+    await wait(50)
+    save.mockImplementationOnce((next) => {
+      preferences = next
+      return true
+    })
+    await send('game-status', 'press')
+    let fail: (e: Error) => void = () => {}
+    launch.mockReturnValueOnce(new Promise((_, no) => (fail = no)))
+    await send('game-play', 'press')
+    await wait(50)
+    expect(launch.mock.lastCall?.[0]).toMatchObject({ titleId: 'PPSA00010' })
+    // On the case that is drawn for it, too.
+    expect(at('starting').text).toMatch(/^(Game 10)+Starting…$/)
+    fail(new Error('no'))
+    await wait(50)
+    expect(view.find('starting')).toBeNull()
+  }
 })
 
 it('starts the 3D shelf, and its guard, with the first game', async () => {

@@ -1,6 +1,7 @@
 import { type NativeHandle, Text, useAppInfo, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
 import { rowTextClass, useOnSelection } from '@prosperokit/ui/primitives'
+import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
@@ -12,10 +13,41 @@ import { toast } from '@/components/ui/toast'
 import { LISTED } from '@/lib/collection'
 import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
+import { lookLater } from '@/lib/look-ups'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
+import { isNewer, VERSION } from '@/lib/version'
+import { latestRelease } from '@/server/update'
 
 export const Route = createFileRoute('/settings')({ component: SettingsPage })
+
+/** Asked once each time the app is started, and only while going online is switched on. */
+let newest: Promise<string | null> | undefined
+
+/**
+ * A later release than this one, if GitHub knows of one. Nothing is downloaded: the page only
+ * says so, and the new folder is copied to the console as the first one was.
+ *
+ * It takes its turn among the artwork look-ups, and the last one: the console runs one server
+ * function at a time, so asked beside one of them a change would wait for both to be saved,
+ * and asked under the marker of a start that marker would stay for longer.
+ */
+function useNewerRelease(online: boolean): string | undefined {
+  const client = useQueryClient()
+  const [newer, setNewer] = useState<string>()
+  useEffect(() => {
+    if (!online) return
+    let here = true
+    newest ??= lookLater(client, () => latestRelease()).catch(() => null)
+    void newest.then((tag) => {
+      if (here && tag && isNewer(tag)) setNewer(tag)
+    })
+    return () => {
+      here = false
+    }
+  }, [online, client])
+  return newer
+}
 
 type Toggle = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]
 
@@ -104,6 +136,7 @@ function SettingsPage() {
   const online = useOnline()
   const preview = useAppInfo().platform !== 'ps5'
   const home = useHome()
+  const newer = useNewerRelease(online)
 
   const askKey = async () => {
     const typed = await askText({
@@ -161,7 +194,14 @@ function SettingsPage() {
 
   return (
     <View className="flex-1 gap-5 px-[96px] pb-[30px] pt-[48px]">
-      <Text className="px-6 text-3xl font-bold text-ps-text">Settings</Text>
+      <View className="flex-row items-end justify-between px-6">
+        <Text className="text-3xl font-bold text-ps-text">Settings</Text>
+        <Text testID="version" className="text-sm leading-[26px] text-ps-text-muted">
+          {newer
+            ? `Version ${VERSION} · ${newer} is out: github.com/reinkaoss/Kura-Launcher`
+            : `Version ${VERSION}`}
+        </Text>
+      </View>
       {appearance ? <Appearance close={() => show(false)} anchor={anchor} /> : null}
       <SettingsList
         items={[
@@ -186,7 +226,7 @@ function SettingsPage() {
             title: 'Look for artwork online',
             description: preview
               ? 'When enabled, the preview also asks the PlayStation Store.'
-              : 'Finds covers, backgrounds, logos and descriptions. PlayStation is never contacted.',
+              : 'Finds covers, backgrounds, logos and descriptions, and a newer version of this app. PlayStation is never contacted.',
             on: online,
           }),
           {

@@ -335,3 +335,97 @@ index 5e006a3..86cc779 100644
          contentVersion: app.version,
          downloadDataSize: app.downloadDataSizeMB,
      };
+diff --git a/rust/crates/pk-platform/src/ps5/video.rs b/rust/crates/pk-platform/src/ps5/video.rs
+index 3218133..9350db5 100644
+--- a/rust/crates/pk-platform/src/ps5/video.rs
++++ b/rust/crates/pk-platform/src/ps5/video.rs
+@@ -6,8 +6,13 @@
+ //! Two buffers alternate, so the back buffer is one frame older than the one on
+ //! screen: the tiles to copy are the union of this frame's and the previous
+ //! frame's dirty tiles. A buffer that was never written gets a full copy.
++//!
++//! The console shows the start picture of the app until it is told to hide it.
++//! That is done once there is something else to see, so nothing black comes in
++//! between, and after five seconds in any case.
+ 
+ use std::arch::x86_64::{_mm_clflush, _mm_mfence};
++use std::cell::Cell;
+ use std::ffi::c_void;
+ use std::ptr;
+ 
+@@ -20,6 +25,10 @@ use crate::PlatformError;
+ const FRAME_BYTES: usize = 0x100_0000;
+ const MEMORY_BYTES: usize = FRAME_BYTES * 2;
+ const MEMORY_ALIGNMENT: usize = 0x20_0000;
++/// In vertical blanks: how long the start picture may stay when nothing is drawn, and how
++/// long it still does after the first frame that shows something.
++const SPLASH_LONGEST: u32 = 300;
++const SPLASH_AFTER_FRAME: u32 = 2;
+ const PIXELS: usize = (SCREEN_WIDTH * SCREEN_HEIGHT) as usize;
+ 
+ pub struct Ps5Video {
+@@ -32,6 +41,13 @@ pub struct Ps5Video {
+     valid: [bool; 2],
+     prev_dirty: TileSet,
+     flip_argument: i64,
++    /// Vertical blanks until the start picture goes. 0: it is gone.
++    splash: Cell<u32>,
++}
++
++fn hide_splash() {
++    // SAFETY: plain FFI call without arguments.
++    unsafe { sys::sceSystemServiceHideSplashScreen() };
+ }
+ 
+ fn failed(what: &str, code: i32) -> PlatformError {
+@@ -48,9 +64,16 @@ impl Ps5Video {
+     }
+ 
+     pub fn new() -> Result<Ps5Video, PlatformError> {
++        let video = Ps5Video::open();
++        if video.is_err() {
++            hide_splash();
++        }
++        video
++    }
++
++    fn open() -> Result<Ps5Video, PlatformError> {
+         // SAFETY: plain FFI calls with valid out-pointers.
+         unsafe {
+-            sys::sceSystemServiceHideSplashScreen();
+             let handle = sys::sceVideoOutOpen(0xff, 0, 0, ptr::null());
+             if handle < 0 {
+                 return Err(failed("sceVideoOutOpen", handle));
+@@ -123,6 +146,7 @@ impl Ps5Video {
+                 valid: [false; 2],
+                 prev_dirty: TileSet::empty(),
+                 flip_argument: 1,
++                splash: Cell::new(SPLASH_LONGEST),
+             })
+         }
+     }
+@@ -131,6 +155,13 @@ impl Ps5Video {
+     pub fn wait_vblank(&self) {
+         // SAFETY: plain FFI call on an open handle.
+         unsafe { sys::sceVideoOutWaitVblank(self.handle) };
++        let left = self.splash.get();
++        if left > 0 {
++            self.splash.set(left - 1);
++            if left == 1 {
++                hide_splash();
++            }
++        }
+     }
+ 
+     /// Copies `dirty` (plus last frame's dirty tiles) of `frame` to the back
+@@ -162,6 +193,10 @@ impl Ps5Video {
+         if flipped >= 0 {
+             self.shown = back;
+             self.prev_dirty = *dirty;
++            // The first frames have one colour only: the interface is still being loaded.
++            if self.splash.get() > SPLASH_AFTER_FRAME && frame.iter().any(|p| *p != frame[0]) {
++                self.splash.set(SPLASH_AFTER_FRAME);
++            }
+         } else {
+             // The buffer was written but is not on screen: its content no longer
+             // follows the frame sequence.

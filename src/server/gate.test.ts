@@ -220,7 +220,7 @@ describe('the way around the gate', () => {
     expect(having(rust, /launch\.elf/)).toEqual(['native/shelf/src/launcher.rs'])
   })
 
-  it('is taken by the switch for opening by itself, and to replace what that has started', () => {
+  it('is taken by the switch for opening by itself, to replace what that has started, and to start it again', () => {
     const home = 'native/shelf/src/home.rs'
     expect(having(rust, /home\.elf/)).toEqual([home])
     expect(having(rust, /9021|\bLOADER\b/)).toEqual([home, 'native/shelf/src/launcher.rs'])
@@ -229,8 +229,22 @@ describe('the way around the gate', () => {
       'custom.home.state',
       'custom.home.renew',
       'custom.home.set',
+      'custom.home.set',
     ])
-    // It is only sent when the switch is pressed, or when an older one answers.
+    // It is only sent when the switch is pressed, when an older one answers, or by the app itself
+    // where the switch was left on and none runs, as after a restart of the console. That last
+    // one never where it was not left on, never while starting games from this app is off, and
+    // never in a safe start, in which an older one is not replaced either.
+    const again = app.get('src/lib/home.ts')?.match(/^async function asLeft\([\s\S]*?\n\}$/m)?.[0]
+    expect(again).toMatch(
+      /if \(saved\.homeMode !== 'stay'\) return\n {2}if \(await heldAtStart\(\)\) return\n[\s\S]*if \(!saved\.launching\) \{[\s\S]*?\n {4}return\n {2}\}\n {2}try \{\n\s*await native\.custom\.home\.set\(\{ mode: 'stay', ownTitleId \}\)/,
+    )
+    expect(again?.match(/custom\.home\.\w+/g)).toEqual(['custom.home.set'])
+    const older = app.get('src/lib/home.ts')?.match(/^async function renew\([\s\S]*?\n\}$/m)?.[0]
+    expect(older).toMatch(/\{\n {2}if \(await heldAtStart\(\)\) return\n[\s\S]*custom\.home\.renew/)
+    // And a saved “off” is never written over by what runs.
+    expect(again).toMatch(/if \(runs === 'stay' && saved\.homeMode === undefined\) await update/)
+    expect(again?.match(/update\(/g)).toHaveLength(1)
     const renew = rust.get(home)?.match(/^fn renew\([\s\S]*?\n\}$/m)?.[0]
     expect(renew).toMatch(
       /mode == Mode::Off \{\s*return Ok\(false\)[\s\S]*runs >= VERSION \{\s*return Ok\(false\)/,
@@ -268,22 +282,30 @@ describe('the way around the gate', () => {
       '"/dev/null"',
       '"/home.log"',
       '"/home.new"',
+      '"/home.old.log"',
       '"/home.txt"',
+      '"/launch.log"',
+      '"/mnt/ext0/user"',
+      '"/mnt/ext1/user"',
       '"/mnt/sandbox"',
       '"/mnt/sandbox/%s"',
       '"/system_ex/common_ex/lib/libSceShellUIUtil.sprx"',
+      '"/user"',
+      '"/user/app/%s/%s"',
     ])
-    expect(code.match(/\b(mkdir|open|rename)\([^)]*\)/g)).toEqual([
+    expect(code.match(/\b(mkdir|open|rename)\s*\([^)]*\)/g)).toEqual([
       'mkdir(FOLDER, 0755)',
       'open(FOLDER "/home.new", O_WRONLY | O_CREAT | O_TRUNC, 0644)',
       'rename(FOLDER "/home.new", FOLDER "/home.txt")',
       'open(FOLDER "/home.txt", O_RDONLY)',
+      'rename(FOLDER "/home.log", FOLDER "/home.old.log")',
       'mkdir(FOLDER, 0755)',
-      'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (lines++ ? O_APPEND : O_TRUNC)',
+      'open(FOLDER "/home.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
       'open("/dev/null", O_RDWR)',
+      'open(FOLDER "/launch.log", O_WRONLY | O_CREAT | (anew ? O_TRUNC : O_APPEND)',
     ])
     expect(code).not.toMatch(
-      /\b(unlink|remove|rmdir|fopen|f?chmod|f?chown|n?mount|unmount|kill|ptrace|syscall|ioctl|exec\w*|fork|system|popen|dlopen|dlsym|mmap|mprotect|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
+      /\b(unlink|remove|rmdir|f(re)?open|(open|rename|unlink|mkdir|(sym)?link|mknod|mkfifo|f?chmod|f?chown)at|mkd?s?temp\w*|creat|f?truncate|(sym)?link|mkfifo|mknod|f?chmod|f?chown|n?mount|unmount|kill(pg)?|ptrace|syscall|ioctl|exec\w*|\w*spawn\w*|[rv]?fork|system|popen|dlopen|dlsym|mmap|mprotect|sysctlbyname|jailbreak\w*|kernel_(?!dynlib_dlsym)\w+)\s*\(/,
     )
     // Where the two functions of that library are is all that the kernel is asked. The payload SDK
     // finds every other function of the list above in the same way.
@@ -294,6 +316,53 @@ describe('the way around the gate', () => {
     expect(code.match(/\bsceKernelLoadStartModule\((?!const)/g)).toHaveLength(1)
     expect(code.match(/"\w+:[^"]*"/g), 'the one link').toEqual(['"psgm:play?id=%s"'])
     expect(code).not.toMatch(/INADDR_(?!LOOPBACK)|inet_|gethost|getaddrinfo/)
+    // Of the programs that run they only ask for the list, and of an installed game only whether
+    // its files are there.
+    expect(code.match(/\bsysctl\((?!const)[^)]*\)/g)).toEqual([
+      'sysctl(all, 4, 0, &size, 0, 0)',
+      'sysctl(all, 4, list, &size, 0, 0)',
+    ])
+    expect(code.match(/\bl?stat\([^)]*\)/g)).toEqual([
+      'stat(FOLDER "/home.log", &log)',
+      'stat(FOLDER "/launch.log", &log)',
+      'lstat(path, &file)',
+      'lstat(path, &file)',
+    ])
+    // Every way in which an app is started, each once.
+    const plain = (name: string) =>
+      (c.get(`native/shelf/launcher/${name}`) ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
+    const starts = plain('launch.c')
+    const asks = /\bsce\w*Launch(?!ByUri)\w*\s*\((?!const)[^)]*\)/g
+    expect(starts.match(asks)).toEqual([
+      'sceSystemServiceLaunchApp(title, (char **)',
+      'sceLncUtilLaunchApp(title, argv, param)',
+      'sceSystemServiceLaunchApp(title, (char **)',
+      'sceLncUtilLaunchApp(game, argv, param)',
+    ])
+    expect(starts.match(/(?<!static outcome )\bstart\s*\((?:[^()]|\([^()]*\))*\)/g)).toEqual([
+      'start(game, shelf, &param, said, quick, had)',
+      'start(shelf, shelf, &param, back, 0, has_sandbox(shelf) == 1)',
+    ])
+    // A game that came and has ended is only said so: the shelf is started after a refusal alone,
+    // as home.c brings it back after a game, and two that ask would ask twice.
+    expect(starts).toMatch(/if \(end == ENDED\) return ended\(game, shelf\);/)
+    expect(starts.match(/static int ended\([^{]*\{[\s\S]*?\n\}/)?.[0]).not.toMatch(
+      /start\s*\(|Launch/,
+    )
+    expect(plain('home.c').match(asks)).toEqual(['sceLncUtilLaunchApp(shelf, argv, &param)'])
+    // And home.c asks for the shelf from one place only.
+    expect(plain('home.c').match(/(?<!static int )\bopen_shelf\s*\([^)]*\)/g)).toEqual([
+      'open_shelf(enough == CALM ? 0 : first ? 1 : BUSY_ASKS, &before, first, works)',
+    ])
+    // A game is asked for in front of the shelf in one place only, once, and when it is installed.
+    expect(starts.match(/(?<!int )\bask_for\(/g)).toHaveLength(1)
+    expect(starts).toMatch(
+      /int asked = quick && installed && front && !is_running\(game\) &&\s+ask_for\(game, shelf, &param\);/,
+    )
+    // Whether it still is in front is looked at right before that.
+    expect(starts).toMatch(
+      /if \(hung_up\(\) \|\| sceLncUtilGetAppId\(shelf\) != shelf_app \|\|\s+sceLncUtilGetAppIdOfRunningBigApp\(\) != shelf_app\) \{[^{}]*return 0;\s+\}\s+int said = sceLncUtilLaunchApp\(game, argv, param\);/,
+    )
     // Starting an app closes a paused game. So the return after the PS button only asks for the shelf
     // while that runs and nothing else is open, and has no other way.
     const home = c.get('native/shelf/launcher/home.c') ?? ''

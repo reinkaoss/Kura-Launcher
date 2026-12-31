@@ -16,7 +16,7 @@ use crate::launcher::{LOADER, answer, is_title_id, reach};
 static PROGRAM: &[u8] = include_bytes!("../launcher/home.elf");
 
 /// The `VERSION` of `home.c`.
-const VERSION: u32 = 1;
+const VERSION: u32 = 4;
 
 /// Where the program listens, on this console only.
 pub const HOME: u16 = 9167;
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn an_older_one_is_replaced_without_being_asked_for() {
         for (mode, line) in [("stay\n", "\nstay\n"), ("on\n", "\non\n")] {
-            for version in ["", "0\n"] {
+            for version in ["", "1\n", "3\n"] {
                 let (home, asked) = serve(vec![(10, mode), (14, version)]);
                 let request = format!("HOME1 {} {OWN}\n", mode.trim_end());
                 let (loader, t) = serve(vec![(PROGRAM.len() + request.len(), line)]);
@@ -274,7 +274,7 @@ mod tests {
         let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
         let loader = nobody.local_addr().unwrap().port();
         assert!(!renew(OWN, loader, closed()).unwrap());
-        for version in ["1\n", "2\n"] {
+        for version in ["4\n", "5\n"] {
             let (home, _t) = serve(vec![(10, "stay\n"), (14, version)]);
             assert!(!renew(OWN, loader, home).unwrap());
         }
@@ -296,7 +296,7 @@ mod tests {
             .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
         assert_eq!(
             (VERSION, hash),
-            (1, 0x40d0_ef07_1893_0dae),
+            (4, 0xe9e7_2732_48c1_af99),
             "home.elf has changed: raise VERSION in home.c and here, build it, then enter {hash:#x}"
         );
     }

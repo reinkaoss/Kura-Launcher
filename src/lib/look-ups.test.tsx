@@ -15,7 +15,7 @@ vi.mock('./safe-start', () => ({
       }
     }),
 }))
-const { freeLookUps, holdLookUps, lookNow, useLookUps } = await import('./look-ups')
+const { freeLookUps, holdLookUps, lookLater, lookNow, useLookUps } = await import('./look-ups')
 
 let client: QueryClient
 /** Those that have started, and what ends each. */
@@ -61,6 +61,30 @@ it('starts one at a time, whatever kind it is, and first what somebody waits for
     end[name]?.()
     await soon()
   }
+})
+
+it('starts one that nobody waits for last, never beside another, and not under the marker', async () => {
+  starting = true
+  const version = lookLater(client, look('version'))
+  await soon()
+  expect(started, 'the marker of a start is there').toEqual([])
+  kind('covers').run('a', look('cover'))
+  void lookNow(client, look('search'))
+  endStart()
+  await soon()
+  for (const [i, name] of ['search', 'version', 'cover'].entries()) {
+    expect(started, 'one at a time').toHaveLength(i + 1)
+    expect(started.at(-1)).toBe(name)
+    end[name]?.()
+    await soon()
+  }
+  await expect(version).resolves.toBeUndefined()
+  // And none once the app is closing.
+  holdLookUps(client)
+  void lookLater(client, look('again'))
+  await soon()
+  expect(started).not.toContain('again')
+  freeLookUps(client)
 })
 
 it('goes on after one that failed', async () => {

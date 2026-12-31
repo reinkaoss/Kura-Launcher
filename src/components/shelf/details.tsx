@@ -223,6 +223,7 @@ export function Details({ game, games, anchor, close, choose, play, canPlay }: P
               // Not white by itself: here only the button in focus is.
               <Button
                 ref={button}
+                testID="game-play"
                 autoFocus
                 variant="outline"
                 className={SOFT}

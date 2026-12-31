@@ -2,8 +2,9 @@
 //!
 //! A sandboxed app may not start another title, so a small helper does it from
 //! outside the sandbox: the console's payload loader runs it, it waits for this
-//! app to close, then starts the game (`launcher/launch.c`). Where no loader
-//! answers, websrv's launch page is used instead.
+//! app to close, then starts the game (`launcher/launch.c`). Told to be quick, it
+//! may have the console change from this app to the game instead. Where no loader
+//! answers, websrv's launch page is used.
 
 use std::io::{Error, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
@@ -29,7 +30,8 @@ pub fn register(reg: &mut ModuleRegistry) {
         Arc::new(|args| {
             let title = args.get_str("titleId").unwrap_or_default();
             let own = args.get_str("ownTitleId").unwrap_or_default();
-            let exit = launch(title, own, LOADER, WEBSRV, HOME)?;
+            let quick = args.get_bool("quick").unwrap_or_default();
+            let exit = launch(title, own, quick, LOADER, WEBSRV, HOME)?;
             Ok(Value::obj([("exit", Value::Bool(exit))]))
         }),
     );
@@ -47,6 +49,7 @@ pub fn is_title_id(s: &str) -> bool {
 fn launch(
     title: &str,
     own: &str,
+    quick: bool,
     loader: u16,
     websrv: u16,
     home: u16,
@@ -56,10 +59,9 @@ fn launch(
     }
     let no_loader = match connect(loader) {
         Ok(s) => {
-            return ask_helper(s, title, own)
+            return ask_helper(s, title, own, quick, home)
                 // Open until this app ends: that is how the helper knows that it has.
                 .map(std::mem::forget)
-                .map(|()| makes_way(home))
                 .map(|()| true)
                 .map_err(|e| NativeError::new("EHELPER", format!("the launch helper failed: {e}")));
         }
@@ -146,18 +148,35 @@ fn plain(ip: Ipv4Addr, port: u16) -> std::io::Result<TcpStream> {
     TcpStream::connect((ip, port))
 }
 
-fn ask_helper(mut s: TcpStream, title: &str, own: &str) -> std::io::Result<TcpStream> {
+fn ask_helper(
+    mut s: TcpStream,
+    title: &str,
+    own: &str,
+    quick: bool,
+    home: u16,
+) -> std::io::Result<TcpStream> {
     s.write_all(HELPER)?;
-    s.write_all(format!("SHELF2 {own} {title}\n").as_bytes())?;
+    let how = if quick { "quick" } else { "after" };
+    s.write_all(format!("SHELF3 {own} {title} {how}\n").as_bytes())?;
     // Only close this app once the helper has the request.
     if answer(&mut s, &["ready", "blind"], LONGEST)? != "ready" {
         return Err(Error::other("it cannot tell when this app has closed"));
     }
+    // The console may close this app as soon as the helper goes on.
+    makes_way(home);
     // A helper that was slow to start may answer when nobody waits for it any more.
     // Without this it leaves the game alone.
     s.write_all(b"go\n")?;
-    Ok(s)
+    // One that has ended starts nothing, and then this app had better stay. Otherwise it is
+    // time to close, whether that was heard or not.
+    match answer(&mut s, &["leave"], LONGEST) {
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => Err(e),
+        _ => Ok(s),
+    }
 }
+
+const GONE: [ErrorKind; 3] =
+    [ErrorKind::ConnectionReset, ErrorKind::ConnectionAborted, ErrorKind::BrokenPipe];
 
 /// The most that is read, and waited, for the helper's word.
 const MOST_SAID: usize = 4096;
@@ -174,15 +193,17 @@ pub fn answer<'a>(
     let since = Instant::now();
     let mut said = Vec::new();
     let mut byte = [0u8; 1];
-    let why = loop {
+    let (kind, why) = loop {
         if said.len() >= MOST_SAID || since.elapsed() > longest {
-            break "no answer from it".to_owned();
+            break (ErrorKind::InvalidData, "no answer from it".to_owned());
         }
         match s.read(&mut byte) {
-            Ok(0) => break "it ended without an answer".to_owned(),
+            Ok(0) => break (ErrorKind::UnexpectedEof, "it ended without an answer".to_owned()),
             Ok(_) => said.push(byte[0]),
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => break e.to_string(),
+            // A helper that has died may leave the connection like this: that is an end too.
+            Err(e) if GONE.contains(&e.kind()) => break (ErrorKind::UnexpectedEof, e.to_string()),
+            Err(e) => break (ErrorKind::InvalidData, e.to_string()),
         }
         let line = said.strip_suffix(b"\n").and_then(|l| l.rsplit(|b| *b == b'\n').next());
         if let Some(word) = words.iter().find(|w| line == Some(w.as_bytes())) {
@@ -192,7 +213,7 @@ pub fn answer<'a>(
     let text = String::from_utf8_lossy(&said);
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let text: String = text.chars().filter(|c| !c.is_control()).take(300).collect();
-    Err(Error::new(ErrorKind::InvalidData, format!("{why}; it said {text:?}")))
+    Err(Error::new(kind, format!("{why}; it said {text:?}")))
 }
 
 fn ask_websrv(mut s: TcpStream, title: &str) -> std::io::Result<()> {
@@ -240,6 +261,7 @@ mod tests {
                 let mut go = [0u8; 3];
                 s.read_exact(&mut go).unwrap();
                 got.extend_from_slice(&go);
+                s.write_all(b"leave\n").unwrap();
                 // Still open: the app has not ended.
                 s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
                 assert!(s.read(&mut buf).is_err());
@@ -256,18 +278,56 @@ mod tests {
 
     #[test]
     fn the_helper_gets_its_program_then_the_request() {
-        let line = b"SHELF2 PPSA91671 CUSA12345\n";
+        let line = b"SHELF3 PPSA91671 CUSA12345 after\n";
         let (port, t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
-        assert!(launch("CUSA12345", OWN, port, closed(), closed()).unwrap());
+        assert!(launch("CUSA12345", OWN, false, port, closed(), closed()).unwrap());
         let got = t.join().unwrap();
         assert!(got.starts_with(HELPER));
         assert_eq!(got[HELPER.len()..], [&line[..], b"go\n"].concat());
     }
 
+    /// Says that it is ready, and after "go" only this.
+    fn then(says: &'static [u8]) -> (u16, JoinHandle<Vec<u8>>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = vec![0u8; HELPER.len()];
+            s.read_exact(&mut got).unwrap();
+            let mut said = Vec::new();
+            while !said.ends_with(b"\n") {
+                let mut one = [0u8; 1];
+                s.read_exact(&mut one).unwrap();
+                said.push(one[0]);
+            }
+            s.write_all(b"ready\n").unwrap();
+            let mut go = [0u8; 3];
+            s.read_exact(&mut go).unwrap();
+            s.write_all(says).unwrap();
+            said
+        });
+        (port, t)
+    }
+
+    #[test]
+    fn it_is_told_when_it_may_be_quick() {
+        let (port, t) = then(b"noise\nleave\n");
+        assert!(launch("CUSA12345", OWN, true, port, closed(), closed()).unwrap());
+        assert_eq!(t.join().unwrap(), b"SHELF3 PPSA91671 CUSA12345 quick\n");
+    }
+
+    #[test]
+    fn a_helper_that_ends_before_it_says_leave_keeps_the_app_open() {
+        let (port, t) = then(b"");
+        let e = launch("CUSA12345", OWN, true, port, closed(), closed()).unwrap_err();
+        assert_eq!(e.code, "EHELPER");
+        t.join().unwrap();
+    }
+
     #[test]
     fn a_helper_that_says_nothing_keeps_the_app_open() {
         let (port, t) = serve(Some(HELPER.len()), b"");
-        assert_eq!(launch("CUSA12345", OWN, port, closed(), closed()).unwrap_err().code, "EHELPER");
+        assert_eq!(launch("CUSA12345", OWN, false, port, closed(), closed()).unwrap_err().code, "EHELPER");
         t.join().unwrap();
     }
 
@@ -278,21 +338,21 @@ mod tests {
 
     #[test]
     fn the_program_that_brings_this_app_back_makes_way_for_a_game() {
-        let line = b"SHELF2 PPSA91671 CUSA12345\n";
+        let line = b"SHELF3 PPSA91671 CUSA12345 after\n";
         let (loader, _t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
         let (port, told) = home();
-        assert!(launch("CUSA12345", OWN, loader, closed(), port).unwrap());
+        assert!(launch("CUSA12345", OWN, false, loader, closed(), port).unwrap());
         assert_eq!(told.join().unwrap(), b"HOME1 game\n");
 
         let (websrv, _t) = serve(None, b"HTTP/1.1 200 OK\r\n\r\n");
         let (port, told) = home();
-        assert!(!launch("CUSA12345", OWN, closed(), websrv, port).unwrap());
+        assert!(!launch("CUSA12345", OWN, false, closed(), websrv, port).unwrap());
         assert_eq!(told.join().unwrap(), b"HOME1 game\n");
 
         // An older one hangs up without a word, and the game starts all the same.
         let (loader, _t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
         let (port, _told) = serve(Some(11), b"");
-        assert!(launch("CUSA12345", OWN, loader, closed(), port).unwrap());
+        assert!(launch("CUSA12345", OWN, false, loader, closed(), port).unwrap());
     }
 
     #[test]
@@ -300,7 +360,7 @@ mod tests {
         let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = nobody.local_addr().unwrap().port();
         let (loader, _t) = serve(Some(HELPER.len()), b"blind\n");
-        assert!(launch("CUSA12345", OWN, loader, closed(), port).is_err());
+        assert!(launch("CUSA12345", OWN, false, loader, closed(), port).is_err());
         nobody.set_nonblocking(true).unwrap();
         assert_eq!(nobody.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
     }
@@ -333,7 +393,7 @@ mod tests {
     #[test]
     fn a_helper_that_cannot_watch_this_app_starts_nothing() {
         let (port, t) = serve(Some(HELPER.len()), b"blind\n");
-        let e = launch("CUSA12345", OWN, port, closed(), closed()).unwrap_err();
+        let e = launch("CUSA12345", OWN, false, port, closed(), closed()).unwrap_err();
         assert!(e.code == "EHELPER" && e.message.contains("cannot tell"), "{e:?}");
         t.join().unwrap();
     }
@@ -341,24 +401,24 @@ mod tests {
     #[test]
     fn websrv_is_the_fallback_and_its_503_is_not_a_failure() {
         let (port, t) = serve(None, b"HTTP/1.1 503 Service Unavailable\r\n\r\n");
-        assert!(!launch("CUSA12345", OWN, closed(), port, closed()).unwrap());
+        assert!(!launch("CUSA12345", OWN, false, closed(), port, closed()).unwrap());
         assert!(t.join().unwrap().starts_with(b"GET /launch?titleId=CUSA12345 "));
         for failed in [&b"HTTP/1.1 404 Not Found\r\n\r\n"[..], b"HTTP/1.1 500 Oops\r\n\r\n", b""] {
             let (port, _t) = serve(None, failed);
-            assert_eq!(launch("CUSA12345", OWN, closed(), port, closed()).unwrap_err().code, "EWEBSRV");
+            assert_eq!(launch("CUSA12345", OWN, false, closed(), port, closed()).unwrap_err().code, "EWEBSRV");
         }
     }
 
     #[test]
     fn refuses_anything_that_is_not_a_title_id() {
         for bad in ["", "cusa12345", "CUSA1234", "CUSA12345\n", "CUSA1234 ", "../../etc"] {
-            assert_eq!(launch(bad, OWN, 1, 1, closed()).unwrap_err().code, "EINVAL", "{bad:?}");
+            assert_eq!(launch(bad, OWN, false, 1, 1, closed()).unwrap_err().code, "EINVAL", "{bad:?}");
         }
     }
 
     #[test]
     fn says_so_when_nothing_can_launch() {
-        let e = launch("CUSA12345", OWN, closed(), closed(), closed()).unwrap_err();
+        let e = launch("CUSA12345", OWN, false, closed(), closed(), closed()).unwrap_err();
         assert_eq!(e.code, "ENOLAUNCHER");
     }
 
@@ -374,11 +434,11 @@ mod tests {
 
     #[test]
     fn a_connection_that_the_console_forbids_is_made_without_options() {
-        let line = b"SHELF2 PPSA91671 CUSA12345\n";
+        let line = b"SHELF3 PPSA91671 CUSA12345 after\n";
         let (port, t) = serve(Some(HELPER.len() + line.len()), b"ready\n");
         let forbidden = || Err(ErrorKind::InvalidInput.into());
         let s = or_plain(forbidden(), Ipv4Addr::LOCALHOST, port).unwrap();
-        let s = ask_helper(s, "CUSA12345", OWN).unwrap();
+        let s = ask_helper(s, "CUSA12345", OWN, false, closed()).unwrap();
         assert!(t.join().unwrap().starts_with(HELPER));
         drop(s);
 

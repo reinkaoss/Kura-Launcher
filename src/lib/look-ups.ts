@@ -168,6 +168,13 @@ export const freeLookUps = (client: QueryClient) => sessionOf(client).line.free(
 export const lookNow = <T>(client: QueryClient, look: () => Promise<T>) =>
   sessionOf(client).line.run(look, true)
 
+/**
+ * One that nobody waits for: after those that wait, and like them never beside one, never while
+ * the marker of a start is there, and not once the app is closing.
+ */
+export const lookLater = <T>(client: QueryClient, look: () => Promise<T>) =>
+  sessionOf(client).line.run(look)
+
 /** The look-ups of this session, whichever page asks. Draws again when one has ended. */
 export function useLookUps(client: QueryClient, kind: Kind) {
   const lookUps = sessionOf(client)[kind]

@@ -105,8 +105,15 @@ declare module '@prosperokit/native' {
       renew(args: { ownTitleId: string }): Promise<{ renewed: boolean }>
     }
     launcher: {
-      /** Asks the console to start a title. `exit`: it starts once this app has closed. */
-      launch(args: { titleId: string; ownTitleId: string }): Promise<{ exit: boolean }>
+      /**
+       * Asks the console to start a title. `exit`: it starts once this app has closed. `quick`: the
+       * console may close this app for it before there is any answer.
+       */
+      launch(args: {
+        titleId: string
+        ownTitleId: string
+        quick: boolean
+      }): Promise<{ exit: boolean }>
     }
   }
 }
