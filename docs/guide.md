@@ -67,8 +67,9 @@ may need websrv.
 
 ## Extra details and screenshots of a game
 
-Optional: `game-details.json` in the app's own folder can give a game a `genre`, a `release` date and up to three
-`screenshots`, which are file names in the `screenshots` folder beside it.
+Optional: `game-details.json` can give a game a `genre`, a `release` date and up to three `screenshots`, which are file names
+in the `screenshots` folder beside it. It goes where the app keeps your settings, `/user/download/PPSA91671`, and not into
+`/data/homebrew/PPSA91671`. Nobody has tried yet to put it there by FTP.
 
 ## How _Use as home screen_ works
 

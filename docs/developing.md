@@ -39,11 +39,11 @@ node scripts/archive-names.mjs   # optional: renews the names that libretro uses
 | `native/shelf/render/`      | draws each case in 3D; `cargo run --release --example shots` to look                                           |
 | `native/shelf/sound/`       | reads the console's sound files                                                                                |
 | `native/shelf/src/`         | the render thread, sounds, and starting games                                                                  |
-| `native/shelf/launcher/`    | starts a game; `home.c` opens the app by itself. `build.sh` rebuilds both, `--check` compares them             |
+| `native/shelf/launcher/`    | starts a game; `home.c` is behind _Use as home screen_. `build.sh` rebuilds both, `--check` compares them      |
 | `prosperokit.config.ts`     | app name, title ID, icon, FTP port                                                                             |
 
-Four things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), the switch for opening the app by
-itself (`native/shelf/src/home.rs`), reading the console's sounds (`native/shelf/src/console_files.rs`), and the small
+Four things do not go through `gate.ts`: starting a game (`native/shelf/src/launcher.rs`), the switch _Use as home screen_
+(`native/shelf/src/home.rs`), reading the console's sounds (`native/shelf/src/console_files.rs`), and the small
 pictures to choose a cover from, which the engine fetches itself. There are none of those while online look-ups are off.
 
 ## Build it and put it on your console

@@ -179,6 +179,7 @@ tried on a console yet.
 | “Use as home screen” is not on yet       | The message says why. If no payload loader runs, start it and open the app again, or use the switch in Settings.                        |
 | It does not come back after a game       | Close every other app, the browser too, and check the switch in Settings. Nothing else open? Restart the console.                       |
 | It does not return after the PS button   | Hold it until the home screen shows. After two failed tries it stops: switch it off and on in Settings. `home.log` says why.            |
+| “does not open by itself”                | That is _Use as home screen_, which has stopped: the message says why. Open the app yourself, then check the switch in Settings.        |
 
 ## What it can do
 
@@ -197,7 +198,7 @@ The [guide](docs/guide.md) explains each of them.
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | ![Moving picture of the list of views: the one in focus is shown at once beside it](docs/screenshots/views.webp)<br>**Seven views to choose from** | ![The page of a game, with its story, play time and a table of its trophies](docs/screenshots/details.jpg)<br>**Game details** |
 | ![Games in a list, with the selected cover beside it](docs/screenshots/list.jpg)<br>**List view**                                                  | ![The page to rename, move and hide tabs](docs/screenshots/tabs.jpg)<br>**Customise tabs**                                     |
-| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings**                                                                                | ![The picture of a game on the whole screen, and how long it was played](docs/screenshots/cinema.jpg)<br>**Cinema**            |
+| ![The settings page](docs/screenshots/settings.jpg)<br>**Settings, in the desktop preview**                                                        | ![The picture of a game on the whole screen, and how long it was played](docs/screenshots/cinema.jpg)<br>**Cinema**            |
 
 ## Is it safe?
 
