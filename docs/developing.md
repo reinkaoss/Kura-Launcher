@@ -3,6 +3,9 @@
 Built with [ProsperoKit](https://github.com/AdamGoodApp/prosperokit): React 19 and TanStack, Tailwind class names, a Rust
 engine, and a software renderer for the cases.
 
+The rules the project was built under, what has been seen on a real console and what is left open are in the
+[maintainer notes](maintainer-notes.md).
+
 ```sh
 pnpm dev                         # desktop window with live reload
 pnpm preview                     # production build in the desktop window
