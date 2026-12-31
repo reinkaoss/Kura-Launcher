@@ -233,12 +233,18 @@ describe('the way around the gate', () => {
     ])
     // It is only sent when the switch is pressed, when an older one answers, or by the app itself
     // where the switch was left on and none runs, as after a restart of the console. That last
-    // one never where it was not left on, and never while starting games from this app is off.
+    // one never where it was not left on, never while starting games from this app is off, and
+    // never in a safe start, in which an older one is not replaced either.
     const again = app.get('src/lib/home.ts')?.match(/^async function asLeft\([\s\S]*?\n\}$/m)?.[0]
     expect(again).toMatch(
-      /if \(saved\.homeMode !== 'stay'\) return\n[\s\S]*if \(!saved\.launching\) \{[\s\S]*?\n {4}return\n {2}\}\n {2}try \{\n\s*await native\.custom\.home\.set\(\{ mode: 'stay', ownTitleId \}\)/,
+      /if \(saved\.homeMode !== 'stay'\) return\n {2}if \(await heldAtStart\(\)\) return\n[\s\S]*if \(!saved\.launching\) \{[\s\S]*?\n {4}return\n {2}\}\n {2}try \{\n\s*await native\.custom\.home\.set\(\{ mode: 'stay', ownTitleId \}\)/,
     )
     expect(again?.match(/custom\.home\.\w+/g)).toEqual(['custom.home.set'])
+    const older = app.get('src/lib/home.ts')?.match(/^async function renew\([\s\S]*?\n\}$/m)?.[0]
+    expect(older).toMatch(/\{\n {2}if \(await heldAtStart\(\)\) return\n[\s\S]*custom\.home\.renew/)
+    // And a saved “off” is never written over by what runs.
+    expect(again).toMatch(/if \(runs === 'stay' && saved\.homeMode === undefined\) await update/)
+    expect(again?.match(/update\(/g)).toHaveLength(1)
     const renew = rust.get(home)?.match(/^fn renew\([\s\S]*?\n\}$/m)?.[0]
     expect(renew).toMatch(
       /mode == Mode::Off \{\s*return Ok\(false\)[\s\S]*runs >= VERSION \{\s*return Ok\(false\)/,

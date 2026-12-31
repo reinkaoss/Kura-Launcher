@@ -21,7 +21,11 @@ vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
   useRouter: () => ({ navigate }),
 }))
-vi.mock('@prosperokit/native/client', () => ({ custom: { home } }))
+vi.mock('@prosperokit/native/client', () => ({
+  custom: { home },
+  // L2 is not held.
+  pad: { state: async () => ({ buttons: 0, connected: true, intercepted: false }) },
+}))
 vi.mock('@/components/ui/switch', async () => {
   const { Text } = await import('@prosperokit/react')
   return {
@@ -162,7 +166,38 @@ describe('Settings', () => {
       home.set.mockRejectedValueOnce(Object.assign(new Error('late'), { code: 'EHOME' }))
       await press()
       expect(switched()).toBe(true)
-      expect(update).not.toHaveBeenCalled()
+      // Off was saved first, and is taken back as the program still runs.
+      expect(update.mock.calls).toEqual([[{ homeMode: 'off' }], [{ homeMode: 'stay' }]])
+      expect(settings.homeMode).toBe('stay')
+    })
+
+    it('switches nothing off when that cannot be saved', async () => {
+      settings = { ...defaultSettings, homeMode: 'stay' }
+      runs = 'stay'
+      const { press, switched } = await open_()
+      // That is said on screen by whoever saves.
+      update.mockResolvedValueOnce(false)
+      await press()
+      expect(home.set, 'or the app would start it again the next time').not.toHaveBeenCalled()
+      expect(switched()).toBe(true)
+      expect(toast).not.toHaveBeenCalled()
+      // The switch works again afterwards, and off is saved before the program is told.
+      const order: string[] = []
+      update.mockImplementationOnce(async (patch) => {
+        order.push('saved')
+        settings = { ...settings, ...patch }
+        return true
+      })
+      home.set.mockImplementationOnce(async ({ mode }) => {
+        order.push('told')
+        runs = mode
+        return { mode }
+      })
+      await press()
+      expect(order).toEqual(['saved', 'told'])
+      expect(home.set.mock.calls).toEqual([[{ mode: 'off', ownTitleId: 'X' }]])
+      expect(switched()).toBe(false)
+      expect(settings.homeMode).toBe('off')
     })
 
     it('saves that it is on when it had started after all', async () => {

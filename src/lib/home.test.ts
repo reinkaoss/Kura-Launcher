@@ -29,10 +29,12 @@ const read = vi.fn(async () => {
 })
 const toast = vi.fn()
 let starting = false
+/** L2 was held while the app opened. */
+let held = false
 vi.mock('@prosperokit/native/client', () => ({ custom: { home } }))
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('./library', () => ({ useSettings: () => ({ settings, update, read }) }))
-vi.mock('./safe-start', () => ({ useStarting: () => starting }))
+vi.mock('./safe-start', () => ({ useStarting: () => starting, heldAtStart: async () => held }))
 
 /** The shelf is there, and no game is being started. */
 let ready = true
@@ -48,6 +50,23 @@ function Shelf() {
   again = () => draw((n) => n + 1)
   beforeAGame = hooks.useNewestHome(ready)
   return null
+}
+
+/** The switch, as the page with the settings has it. */
+let page: ReturnType<typeof hooks.useHome>
+
+function Page() {
+  const [, draw] = useState(0)
+  again = () => draw((n) => n + 1)
+  page = hooks.useHome()
+  return null
+}
+
+/** Opens the page with the settings, in the app as it is. */
+function showPage() {
+  const bridge = installMockBridge()
+  bridge.syncResults['app.info'] = { platform: 'ps5', titleId: 'X', version: '1', uptimeMs: 0 }
+  close = renderNative(createElement(Page), { bridge }).unmount
 }
 
 /** Opens the page with the shelf. */
@@ -77,6 +96,7 @@ describe('the switch that was left on, after a restart of the console', () => {
     settings = defaultSettings
     readable = true
     starting = false
+    held = false
     ready = true
     vi.spyOn(console, 'info').mockImplementation(() => {})
   })
@@ -134,23 +154,130 @@ describe('the switch that was left on, after a restart of the console', () => {
     expect(toast).not.toHaveBeenCalled()
   })
 
+  it('saves that it is on where one runs in the way of the switch and nothing is saved', async () => {
+    // Switched on with a version of this app that did not save it.
+    runs = 'stay'
+    await open()
+    await wait()
+    expect(saved()).toEqual([{ homeMode: 'stay' }])
+    expect(sent()).toEqual([])
+    expect(toast).not.toHaveBeenCalled()
+  })
+
   it.each([
-    ['stay', {}],
+    // Switched off here, and started once more by an autoload list that still holds it.
     ['stay', { homeMode: 'off' }],
-    // From an older version of this app, which did not mind the PS button.
+    // Only ever started by an autoload list, never by the switch.
     ['on', {}],
-  ] as const)(
-    'saves that it is on where one runs (%s) that is not saved: %j',
-    async (mode, left) => {
-      runs = mode
-      settings = { ...defaultSettings, ...left }
-      await open()
-      await wait()
-      expect(saved()).toEqual([{ homeMode: 'stay' }])
-      expect(sent()).toEqual([])
-      expect(toast).not.toHaveBeenCalled()
-    },
-  )
+    ['on', { homeMode: 'off' }],
+  ] as const)('does not take one that runs (%s) for the switch left on: %j', async (mode, left) => {
+    runs = mode
+    settings = { ...defaultSettings, ...left }
+    await open()
+    await wait()
+    expect(saved()).toEqual([])
+    close()
+    // Taken off that list, and the console restarted: the app does not start it instead.
+    runs = 'off'
+    await open()
+    await wait(60_000)
+    expect(sent()).toEqual([])
+    expect(saved()).toEqual([])
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing by itself in a safe start', async () => {
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    held = true
+    await open()
+    await wait(60_000)
+    await act(() => beforeAGame())
+    expect(home.renew, 'an older one is left alone too').not.toHaveBeenCalled()
+    expect(sent()).toEqual([])
+    // It stays as it was left, for the next time the app is opened.
+    expect(saved()).toEqual([])
+    close()
+    held = false
+    await open()
+    await wait()
+    expect(sent()).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
+  })
+
+  it('leaves the switch to the hand in a safe start', async () => {
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    held = true
+    vi.resetModules()
+    hooks = await import('./home')
+    showPage()
+    await wait(0)
+    await wait(0)
+    expect(sent()).toEqual([])
+    expect([page.on, page.busy]).toEqual([false, false])
+    await act(() => page.flip())
+    expect(sent()).toEqual([{ mode: 'stay', ownTitleId: 'X' }])
+    expect(page.on).toBe(true)
+  })
+
+  it('asks what runs only after an older one has been replaced', async () => {
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    runs = 'on'
+    let renewed = (_: { renewed: boolean }) => {}
+    home.renew.mockReturnValueOnce(
+      new Promise((resolve) => {
+        renewed = resolve
+      }),
+    )
+    await open()
+    await wait(4100)
+    expect(home.renew).toHaveBeenCalledTimes(1)
+    // The older one has left and the new one does not listen yet: nothing answers on its port.
+    runs = 'off'
+    void beforeAGame()
+    await wait(0)
+    expect(home.state, 'or a second one would be sent beside it').not.toHaveBeenCalled()
+    expect(sent()).toEqual([])
+    runs = 'stay'
+    await act(async () => renewed({ renewed: true }))
+    await wait(0)
+    expect(home.state).toHaveBeenCalled()
+    expect(sent()).toEqual([])
+  })
+
+  it('sends one only when the switch is pressed while the marker of a start is there', async () => {
+    settings = { ...defaultSettings, homeMode: 'stay' }
+    starting = true
+    // The loader takes its time, and nothing listens for the program meanwhile.
+    let started = (_: { mode: 'stay' }) => {}
+    home.set.mockReturnValueOnce(
+      new Promise((resolve) => {
+        started = resolve
+      }),
+    )
+    vi.resetModules()
+    hooks = await import('./home')
+    showPage()
+    await wait(0)
+    expect([page.on, page.known, page.busy]).toEqual([false, true, false])
+    await act(async () => {
+      void page.flip()
+    })
+    await wait(0)
+    expect(sent()).toHaveLength(1)
+    // The marker goes while the loader is still at it.
+    starting = false
+    await act(async () => again())
+    await wait(0)
+    expect(sent(), 'none beside it').toHaveLength(1)
+    runs = 'stay'
+    await act(async () => started({ mode: 'stay' }))
+    await wait(0)
+    expect(page.on).toBe(true)
+    // Nor from the shelf afterwards: the press has settled it.
+    close()
+    show()
+    await wait(60_000)
+    expect(sent()).toHaveLength(1)
+  })
 
   it('leaves one that runs and is saved as it is', async () => {
     runs = 'stay'

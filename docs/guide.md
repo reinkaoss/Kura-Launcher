@@ -74,9 +74,10 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   console's own home screen: to change that, Sony's software would have to be patched, and this app never does that. The
   program notices it instead, and about three seconds later it asks the home screen for this app, as its tile there does. The
   app comes back as you left it. A short press only opens the Control Centre and does not count.
-- **After a restart of the console** that program is gone, like everything else the jailbreak had started. The switch stays as
-  you left it: if it was on, the app starts the program again a few seconds after you open it, or sooner when you start a
-  game or open Settings before that.
+- **After a restart of the console** that program is gone, like everything else the jailbreak had started. What you chose
+  is saved: if it was on, the app starts the program again about ten seconds after the shelf is there, longer when the
+  games take long to appear, or at once when you start a game or open Settings before that. Until then the switch reads
+  off. Not in a safe start (L2 held while the app opens): the app sends nothing by itself then, and the switch is the way.
 - **If it cannot be started again,** the app says why, and tries once more the next time you open it. If you then press the
   switch and it still cannot be turned on, it is left off, and the app stops trying by itself.
 - **While _Start games from this app_ is _Off_,** the app does not start that program again by itself. It tells you that
@@ -131,7 +132,8 @@ After that, restart the console and jailbreak it as always.
 ## What guards against a crash
 
 - _3D cases_ and _Sounds_ in Settings switch them off for good.
-- Holding **L2 while the app opens** switches both off before any of their code runs.
+- Holding **L2 while the app opens** switches both off before any of their code runs. The app then also sends nothing to
+  the payload loader by itself: an older program for _Use as home screen_ is not replaced, and none is started again.
 - If the app closed before it drew its first shelf, both are off the next time and the app says so. Closing it by hand
   that early looks the same.
 - If the shelf stops drawing for a few seconds, the flat shelf takes over.
@@ -149,7 +151,8 @@ After that, restart the console and jailbreak it as always.
   has closed and show the home screen for a second. If a game has not come after some seconds, it is started that way too.
 - **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs
   with its own newer one, a few seconds after it opens. After a restart of the console it sends it again in the same way,
-  as long as the switch was left on and _Start games from this app_ is not _Off_. It keeps running, also while you play.
+  as long as the switch was left on, _Start games from this app_ is on and L2 was not held while the app opened. It keeps
+  running, also while you play.
   It asks the console what is open, what is in front and whether it is going to sleep, looks through the names of the
   running programs for the browser before it opens this app, and it opens this app or brings it back to the front. It
   never closes anything. To bring the app back it loads one library of the console's home screen, into itself only. In its

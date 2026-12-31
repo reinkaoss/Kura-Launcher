@@ -3,7 +3,7 @@ import { useAppInfo } from '@prosperokit/react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from '@/components/ui/toast'
 import { useSettings } from './library'
-import { useStarting } from './safe-start'
+import { heldAtStart, useStarting } from './safe-start'
 import type { Settings } from './settings'
 
 /** `on` is what an older version of this app may have started: it does not mind the PS button. */
@@ -53,12 +53,23 @@ const BEFORE_A_GAME_MS = 5000
 
 // Each is done once each time the app is started: an older program is looked for, and the switch
 // is made what it was left at.
-let looked = false
+let renewing: Promise<void> | undefined
 let settled = false
 /** While the program is being started again, for whoever shows the switch meanwhile. */
 let settling: Promise<void> | undefined
 
 type Saving = (patch: Partial<Settings>) => Promise<boolean>
+
+/** An older program makes way for the one of this app. Not in a safe start: see `asLeft`. */
+async function renew(ownTitleId: string): Promise<void> {
+  if (await heldAtStart()) return
+  try {
+    const { renewed } = await native.custom.home.renew({ ownTitleId })
+    if (renewed) console.info('home: an older program was replaced')
+  } catch (e) {
+    console.warn('home: an older program may still run', e)
+  }
+}
 
 /**
  * After an update the program from before still runs, and an autoload list may hold an older one.
@@ -74,18 +85,10 @@ export function useNewestHome(ready: boolean): () => Promise<void> {
   const starting = useStarting()
   const { update, read } = useSettings()
   useEffect(() => {
-    if (platform !== 'ps5' || !ready || starting || (looked && settled)) return
+    if (platform !== 'ps5' || !ready || starting || (renewing && settled)) return
     let here = true
     const timer = setTimeout(async () => {
-      if (!looked) {
-        looked = true
-        try {
-          const { renewed } = await native.custom.home.renew({ ownTitleId: titleId })
-          if (renewed) console.info('home: an older program was replaced')
-        } catch (e) {
-          console.warn('home: an older program may still run', e)
-        }
-      }
+      renewing ??= renew(titleId)
       // A game may be starting by now, which is sent to the same loader, or the marker of a
       // start is there again: then it waits until that is over.
       await settle(titleId, read, update, () => here)
@@ -115,6 +118,9 @@ async function settle(
   update: Saving,
   still: () => boolean,
 ): Promise<void> {
+  // An older one that is being replaced has left before the new one listens. Asked in between,
+  // the console would say that none runs, and a second one would be sent beside it.
+  await renewing
   if (!settled) {
     // What runs is asked now, as an older one may just have been replaced. And before anything
     // is saved, the settings must have been read.
@@ -136,8 +142,14 @@ async function settle(
 /**
  * The program ends with the console, and the switch is to stay as it was left. Where it was left
  * on and none runs, the app starts it again by itself. Not while “Start games from this app” is
- * off, which promises that nothing is sent to the payload loader: then the switch is the way.
- * One that runs is how it was left too: it is from before this was saved, or from an autoload list.
+ * off, which promises that nothing is sent to the payload loader, and not in a safe start (L2
+ * held while the app opens), which is the way in when something stops the console: then the
+ * switch is the way.
+ *
+ * One that runs in the way of the switch (`stay`) while nothing is saved is from before this was
+ * saved, and is saved as left on. A saved “off” is never written over, and one that only an
+ * autoload list has started (`on`) is not the switch: or taking it off that list again would
+ * leave the app starting it.
  */
 async function asLeft(
   runs: Mode,
@@ -146,11 +158,12 @@ async function asLeft(
   update: Saving,
 ): Promise<void> {
   if (runs !== 'off') {
-    if (saved.homeMode !== 'stay') await update({ homeMode: 'stay' })
+    if (runs === 'stay' && saved.homeMode === undefined) await update({ homeMode: 'stay' })
     return
   }
   // Nobody left it on, so none is sent.
   if (saved.homeMode !== 'stay') return
+  if (await heldAtStart()) return
   if (!saved.launching) {
     toast({
       ...NOT_YET,
@@ -199,7 +212,7 @@ export function useHome() {
 
   // Left on, and this page is opened before the shelf has had the program started again: the
   // switch waits for that, so that it shows how it was left.
-  const leftOn = onConsole && !starting && mode === 'off' && settings.homeMode === 'stay'
+  const leftOn = onConsole && !starting && !busy && mode === 'off' && settings.homeMode === 'stay'
   useEffect(() => {
     if (!leftOn || (settled && !settling)) return
     let here = true
@@ -217,15 +230,26 @@ export function useHome() {
     }
   }, [leftOn, titleId, read, update])
 
-  /** How a press has left it is saved: only ever what the console has said itself. */
-  const keep = (is: Mode) => {
-    if (settings.homeMode !== left(is)) void update({ homeMode: left(is) })
-  }
-
   const flip = async () => {
     if (busy || waiting || mode === undefined) return
     setBusy(true)
+    // A press settles it for this start of the app: nothing is sent by itself beside it.
+    settled = true
     const wanted = mode === 'off' ? 'stay' : 'off'
+    let kept = settings.homeMode
+    /** How a press has left it is saved: what the console has said itself. */
+    const keep = (is: Mode) => {
+      if (kept === left(is)) return
+      kept = left(is)
+      void update({ homeMode: kept })
+    }
+    // Off is saved first. Saved only afterwards, and not saved then, the app would start the
+    // program again the next time it is opened. Not saved now, nothing is switched: that has
+    // been said on screen, and the switch stays on.
+    if (wanted === 'off' && kept !== 'off') {
+      if (!(await update({ homeMode: 'off' }))) return setBusy(false)
+      kept = 'off'
+    }
     try {
       const is = (await native.custom.home.set({ mode: wanted, ownTitleId: titleId })).mode
       setMode(is)
@@ -239,8 +263,9 @@ export function useHome() {
         ...WHY[(e as { code?: string }).code ?? ''],
         variant: 'destructive',
       })
-      // It may have been switched all the same. And one that could not be turned on is left off:
-      // the app does not go on trying by itself what was given up by hand.
+      // It may have been switched all the same: one that still runs is saved as on again. And
+      // one that could not be turned on is left off: the app does not go on trying by itself
+      // what was given up by hand.
       const is = await asked()
       setMode(is ?? 'stay')
       if (is) keep(is)

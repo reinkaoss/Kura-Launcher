@@ -86,11 +86,11 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 
 **Only when all of that works,** try it [as your home screen](#use-it-as-your-home-screen):
 
-|     | Try this                                                                                                    | This should happen                                        | So far |
-| --- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------ |
-| 10  | Switch on _Use as home screen_ in Settings, start a game and close it                                       | The app is back a few seconds after the game has gone     | ✅     |
-| 11  | Hold the PS button in the app, then wait                                                                    | The app is back about three seconds later, as you left it | ✅     |
-| 12  | Leave the switch on, restart the console, jailbreak it, open the app, and a little later hold the PS button | The app is back, and the switch in Settings is still on   | 🧪     |
+|     | Try this                                                                                 | This should happen                                                            | So far |
+| --- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------ |
+| 10  | Switch on _Use as home screen_ in Settings, start a game and close it                    | The app is back a few seconds after the game has gone                         | ✅     |
+| 11  | Hold the PS button in the app, then wait                                                 | The app is back about three seconds later, as you left it                     | ✅     |
+| 12  | Leave the switch on, restart the console, jailbreak it, open the app, then open Settings | The switch is on again by itself. Hold the PS button then: the app comes back | 🧪     |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -133,10 +133,11 @@ contain addresses in your home network.
 Optional, and off until you switch it on. The console's own home screen stays as it is: this app only opens in front of it.
 
 **Turn on _Use as home screen_** in Settings. The app then comes back when you close a game, and when you hold the PS button
-in it. The switch stays as you left it.
+in it.
 
-**After a restart of the console,** start your jailbreak as always and open Kura Launcher once. A few seconds later it is
-your home screen again.
+**After a restart of the console,** start your jailbreak as always and open Kura Launcher once. It switches this on again by
+itself: about ten seconds after your games have appeared, or at once when you open Settings or start a game. Until then
+the switch reads off. A safe start (L2 held while the app opens) leaves it off: use the switch then.
 
 **Good to know**
 - **To stay on the console's own home screen,** close this app, or hold the PS button again within six seconds after it has
