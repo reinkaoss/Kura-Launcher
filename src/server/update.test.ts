@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const request = vi.fn()
 vi.mock('./gate', () => ({ http: { request } }))
@@ -14,6 +14,9 @@ const answer = (status: number, body: unknown) => ({
 
 beforeEach(() => {
   request.mockReset()
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 it('asks GitHub for the newest release, and nothing else', async () => {
@@ -37,6 +40,7 @@ it('asks GitHub for the newest release, and nothing else', async () => {
 it.each([
   ['no release yet', () => answer(404, { message: 'Not Found' })],
   ['asked too often', () => answer(403, { message: 'rate limit' })],
+  ['an error that names a tag', () => answer(403, { tag_name: 'v9.9.9' })],
   ['an answer that is not JSON', () => answer(200, '<html>')],
   ['no tag in it', () => answer(200, {})],
   ['a tag that is no version', () => answer(200, { tag_name: 'nightly' })],
@@ -51,4 +55,23 @@ it('knows of none, without an error, while going online is off or GitHub does no
   await expect(newestRelease()).resolves.toBeNull()
   request.mockRejectedValue(new Error('timed out'))
   await expect(newestRelease()).resolves.toBeNull()
+})
+
+it('gives up after four seconds in all, however long the request itself goes on', async () => {
+  vi.useFakeTimers()
+  // On the console each step of a request has the four seconds to itself.
+  request.mockReturnValue(new Promise(() => {}))
+  const known = vi.fn()
+  void newestRelease().then(known)
+  await vi.advanceTimersByTimeAsync(3900)
+  expect(known).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(known.mock.calls).toEqual([[null]])
+})
+
+it('leaves no timer behind once GitHub has answered', async () => {
+  vi.useFakeTimers()
+  request.mockResolvedValue(answer(200, { tag_name: 'v0.0.2' }))
+  expect(await newestRelease()).toBe('0.0.2')
+  expect(vi.getTimerCount()).toBe(0)
 })

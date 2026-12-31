@@ -1,6 +1,7 @@
 import { type NativeHandle, Text, useAppInfo, View } from '@prosperokit/react'
 import { SettingsList } from '@prosperokit/ui'
 import { rowTextClass, useOnSelection } from '@prosperokit/ui/primitives'
+import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Appearance } from '@/components/shelf/appearance'
@@ -12,6 +13,7 @@ import { toast } from '@/components/ui/toast'
 import { LISTED } from '@/lib/collection'
 import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
+import { lookLater } from '@/lib/look-ups'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 import { isNewer, VERSION } from '@/lib/version'
@@ -25,20 +27,25 @@ let newest: Promise<string | null> | undefined
 /**
  * A later release than this one, if GitHub knows of one. Nothing is downloaded: the page only
  * says so, and the new folder is copied to the console as the first one was.
+ *
+ * It takes its turn among the artwork look-ups, and the last one: the console runs one server
+ * function at a time, so asked beside one of them a change would wait for both to be saved,
+ * and asked under the marker of a start that marker would stay for longer.
  */
 function useNewerRelease(online: boolean): string | undefined {
+  const client = useQueryClient()
   const [newer, setNewer] = useState<string>()
   useEffect(() => {
     if (!online) return
     let here = true
-    newest ??= latestRelease().catch(() => null)
+    newest ??= lookLater(client, () => latestRelease()).catch(() => null)
     void newest.then((tag) => {
       if (here && tag && isNewer(tag)) setNewer(tag)
     })
     return () => {
       here = false
     }
-  }, [online])
+  }, [online, client])
   return newer
 }
 
@@ -219,7 +226,7 @@ function SettingsPage() {
             title: 'Look for artwork online',
             description: preview
               ? 'When enabled, the preview also asks the PlayStation Store.'
-              : 'Finds covers, backgrounds, logos and descriptions. PlayStation is never contacted.',
+              : 'Finds covers, backgrounds, logos and descriptions, and a newer version of this app. PlayStation is never contacted.',
             on: online,
           }),
           {

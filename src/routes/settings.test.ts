@@ -1,4 +1,5 @@
 import { act, installMockBridge, renderNative } from '@prosperokit/testing'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type FunctionComponent } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, type Settings } from '@/lib/settings'
@@ -37,6 +38,13 @@ vi.mock('@/components/ui/switch', async () => {
 })
 vi.mock('@/components/ui/toast', () => ({ toast }))
 vi.mock('@/server/update', () => ({ latestRelease }))
+/** Whether it is the turn of one that nobody waits for: see `lookLater`. */
+let turn: Promise<void> = Promise.resolve()
+const lookLater = vi.fn(async (_: QueryClient, look: () => Promise<unknown>) => {
+  await turn
+  return look()
+})
+vi.mock('@/lib/look-ups', () => ({ lookLater }))
 vi.mock('@/components/shelf/appearance', () => ({ Appearance: () => null }))
 vi.mock('@/components/shelf/keyboard', () => ({ askText: async () => 'a key' }))
 vi.mock('@/lib/library', () => ({
@@ -48,7 +56,14 @@ async function open(platform: 'ps5' | 'host') {
   const bridge = installMockBridge()
   bridge.syncResults['app.info'] = { platform, titleId: 'X', version: '1', uptimeMs: 0 }
   const { Route } = await import('./settings')
-  const view = renderNative(createElement(Route.options.component as FunctionComponent), { bridge })
+  const view = renderNative(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Route.options.component as FunctionComponent),
+    ),
+    { bridge },
+  )
   const row = (key: string) => {
     const found = view.find(`settings-item-${key}`)
     if (!found) throw new Error(`There is no row ${key}.`)
@@ -67,6 +82,7 @@ describe('Settings', () => {
     home.set.mockReset()
     latestRelease.mockReset()
     latestRelease.mockResolvedValue(null)
+    turn = Promise.resolve()
     settings = defaultSettings
     online = false
     runs = 'off'
@@ -95,6 +111,23 @@ describe('Settings', () => {
       latestRelease.mockResolvedValue('0.0.2')
       expect(await shown()).toBe('Version 0.0.1 · 0.0.2 is out: github.com/reinkaoss/Kura-Launcher')
       // Once each time the app is started, however often the page is opened.
+      expect(await shown()).toContain('0.0.2 is out')
+      expect(latestRelease).toHaveBeenCalledTimes(1)
+    })
+
+    it('is asked for only when it is its turn among the look-ups', async () => {
+      online = true
+      latestRelease.mockResolvedValue('0.0.2')
+      let itsTurn = () => {}
+      turn = new Promise((now) => {
+        itsTurn = now
+      })
+      expect(await shown(), 'a look-up is under way, or the marker of a start is there').toBe(
+        'Version 0.0.1',
+      )
+      expect(latestRelease).not.toHaveBeenCalled()
+      expect(lookLater).toHaveBeenCalledTimes(1)
+      await act(async () => itsTurn())
       expect(await shown()).toContain('0.0.2 is out')
       expect(latestRelease).toHaveBeenCalledTimes(1)
     })
