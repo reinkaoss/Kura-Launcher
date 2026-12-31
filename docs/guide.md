@@ -20,6 +20,9 @@ console. While it is off, a game shows the icon from its tile, or a case with it
   or Kraken Mount can hand it out. For the rest: SteamGridDB if you enter your own free key in Settings, then Nintendo's site,
   Steam, libretro and Wikimedia Commons.
 - **Descriptions:** a set that comes with the app, then Nintendo's site, Steam and Wikipedia.
+- **A newer version:** while it is on, the app also asks GitHub which release of Kura Launcher is the newest, once each
+  time it is started and only when you open Settings. If there is a later one, Settings says so at the top right. Nothing
+  is downloaded or installed: you copy the new folder to the console as you did the first one.
 
 **To choose a cover yourself,** press **Options → Cover**. A cover that you chose is never replaced.
 

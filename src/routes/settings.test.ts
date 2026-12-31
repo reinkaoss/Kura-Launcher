@@ -17,6 +17,8 @@ const home = {
   }),
 }
 let online = false
+/** What GitHub says the newest release is, or that it is not known. */
+const latestRelease = vi.fn(async (): Promise<string | null> => null)
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
   useRouter: () => ({ navigate }),
@@ -34,6 +36,7 @@ vi.mock('@/components/ui/switch', async () => {
   }
 })
 vi.mock('@/components/ui/toast', () => ({ toast }))
+vi.mock('@/server/update', () => ({ latestRelease }))
 vi.mock('@/components/shelf/appearance', () => ({ Appearance: () => null }))
 vi.mock('@/components/shelf/keyboard', () => ({ askText: async () => 'a key' }))
 vi.mock('@/lib/library', () => ({
@@ -62,6 +65,8 @@ describe('Settings', () => {
     // Also what a test has it say that was never asked for.
     home.state.mockReset()
     home.set.mockReset()
+    latestRelease.mockReset()
+    latestRelease.mockResolvedValue(null)
     settings = defaultSettings
     online = false
     runs = 'off'
@@ -69,6 +74,40 @@ describe('Settings', () => {
     update.mockImplementation(async (patch) => {
       settings = { ...settings, ...patch }
       return true
+    })
+  })
+
+  describe('the version', () => {
+    const shown = async () => {
+      const view = await open('ps5')
+      for (let turn = 0; turn < 3; turn++) await act(async () => {})
+      return view.find('version')?.text
+    }
+
+    it('is on the page, and nothing is asked while going online is off', async () => {
+      latestRelease.mockResolvedValue('9.9.9')
+      expect(await shown()).toBe('Version 0.0.1')
+      expect(latestRelease).not.toHaveBeenCalled()
+    })
+
+    it('says that a later release is out, once going online is on', async () => {
+      online = true
+      latestRelease.mockResolvedValue('0.0.2')
+      expect(await shown()).toBe('Version 0.0.1 · 0.0.2 is out: github.com/reinkaoss/Kura-Launcher')
+      // Once each time the app is started, however often the page is opened.
+      expect(await shown()).toContain('0.0.2 is out')
+      expect(latestRelease).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['the same one', async () => '0.0.1'],
+      ['an older one', async () => '0.0.0'],
+      ['none that is known', async () => null],
+      ['no answer', async () => Promise.reject(new Error('offline'))],
+    ])('says nothing more with %s', async (_, answer) => {
+      online = true
+      latestRelease.mockImplementation(answer)
+      expect(await shown()).toBe('Version 0.0.1')
     })
   })
 

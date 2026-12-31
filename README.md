@@ -53,7 +53,8 @@ You do not have to build anything, and there is no payload for you to send.
 That is all. It is an app that you open from the home screen, like a game. Nothing is added to your jailbreak or to the
 list of payloads that it starts.
 
-**To update it,** close the app and copy the new folder over the old one. What you saved stays.
+**To update it,** close the app and copy the new folder over the old one. What you saved stays. Settings shows your
+version at the top right, and with _Look for artwork online_ switched on it also says there when a newer release is out.
 
 ## 3. Open it
 

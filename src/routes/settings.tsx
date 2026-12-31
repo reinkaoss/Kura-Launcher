@@ -14,8 +14,33 @@ import { useHome } from '@/lib/home'
 import { useOnline, useSettings } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
+import { isNewer, VERSION } from '@/lib/version'
+import { latestRelease } from '@/server/update'
 
 export const Route = createFileRoute('/settings')({ component: SettingsPage })
+
+/** Asked once each time the app is started, and only while going online is switched on. */
+let newest: Promise<string | null> | undefined
+
+/**
+ * A later release than this one, if GitHub knows of one. Nothing is downloaded: the page only
+ * says so, and the new folder is copied to the console as the first one was.
+ */
+function useNewerRelease(online: boolean): string | undefined {
+  const [newer, setNewer] = useState<string>()
+  useEffect(() => {
+    if (!online) return
+    let here = true
+    newest ??= latestRelease().catch(() => null)
+    void newest.then((tag) => {
+      if (here && tag && isNewer(tag)) setNewer(tag)
+    })
+    return () => {
+      here = false
+    }
+  }, [online])
+  return newer
+}
 
 type Toggle = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]
 
@@ -104,6 +129,7 @@ function SettingsPage() {
   const online = useOnline()
   const preview = useAppInfo().platform !== 'ps5'
   const home = useHome()
+  const newer = useNewerRelease(online)
 
   const askKey = async () => {
     const typed = await askText({
@@ -161,7 +187,14 @@ function SettingsPage() {
 
   return (
     <View className="flex-1 gap-5 px-[96px] pb-[30px] pt-[48px]">
-      <Text className="px-6 text-3xl font-bold text-ps-text">Settings</Text>
+      <View className="flex-row items-end justify-between px-6">
+        <Text className="text-3xl font-bold text-ps-text">Settings</Text>
+        <Text testID="version" className="text-sm leading-[26px] text-ps-text-muted">
+          {newer
+            ? `Version ${VERSION} · ${newer} is out: github.com/reinkaoss/Kura-Launcher`
+            : `Version ${VERSION}`}
+        </Text>
+      </View>
       {appearance ? <Appearance close={() => show(false)} anchor={anchor} /> : null}
       <SettingsList
         items={[
