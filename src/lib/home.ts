@@ -12,7 +12,7 @@ type Mode = 'off' | 'on' | 'stay'
 const ON = {
   title: 'This app is your home screen now',
   description:
-    'It comes back after a game and after the PS button. To open it after each jailbreak too, add home.elf to your autoload list. The README says how.',
+    'It comes back after a game and after the PS button. After a restart of the console, open it once and it is on again.',
   duration: 8000,
 }
 
@@ -22,7 +22,8 @@ const WHY: Record<string, { title?: string; description: string }> = {
   ESAVE: { description: 'Your choice could not be saved, so nothing has changed.' },
   EKEEP: {
     title: 'It is off until you restart the console',
-    description: 'That could not be saved. Remove home.elf from your autoload list to keep it off.',
+    description:
+      'That could not be saved on the console. If home.elf is in an autoload list, take it out to keep it off.',
   },
 }
 

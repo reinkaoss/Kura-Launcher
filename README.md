@@ -41,20 +41,23 @@ On newer firmware the app may open, but games have to be started from the consol
 
 ## 2. Install it
 
-You do not have to build anything.
-1. Sign in to GitHub and open the [list of finished builds](https://github.com/reinkaoss/Kura-Launcher/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess).
-   Click the one at the top. Under _Artifacts_, at the bottom of that page, download **ps5-package**.
-2. Unzip it, then unzip the `PPSA91671.zip` inside. You now have a folder called `PPSA91671`.
+You do not have to build anything, and there is no payload to send.
+1. Open the [latest release](https://github.com/reinkaoss/Kura-Launcher/releases/latest) and download the `.zip` under
+   _Assets_.
+2. Unzip it. You now have a folder called `PPSA91671`.
 3. Connect an FTP program, such as FileZilla, to the IP address of your console, port 2121.
 4. Copy the **whole folder** into `/data/homebrew/`, so that you get `/data/homebrew/PPSA91671`. If the copy is interrupted,
    copy it again before you open the app.
 5. Wait for ShadowMountPlus to add **Kura Launcher** to the home screen.
 
+That is all. It is an app that you open from the home screen, like a game. Nothing is added to your jailbreak or to the
+list of payloads that it starts.
+
 **To update it,** close the app and copy the new folder over the old one. What you saved stays.
 
 ## 3. Open it
 
-1. Open **Kura Launcher** from the home screen. Your games appear after a few seconds.
+1. Start your jailbreak as always, then open **Kura Launcher** from the home screen. Your games appear after a few seconds.
 2. It asks once whether to look for covers online. _Look for covers_ takes a few minutes the first time. With _Not now_ nothing
    goes online, and your games show their own icon, or a case with the title on it.
 3. Left and Right choose a game, **✕** starts it, **Options** has everything else for that game.
@@ -69,27 +72,25 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 
 ✅ works on my PS5 (firmware 13.60) · ⚠️ not always · 🧪 not tried on a console yet: **your result helps most here**
 
-|     | Try this                                    | This should happen                                                                    | So far                            |
-| --- | ------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------- |
-| 1   | Look through your games                     | They are all there, each under the right console                                      | ✅                                |
-| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again | 🧪 The question is new. Covers ✅ |
-| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move        | ✅ Music. 🧪 The sounds           |
-| 4   | Press **✕** on a game                       | The game's picture, the console's home screen for a moment, then the game             | ✅ The picture is new 🧪          |
-| 5   | Close that game and open the app again      | It is still on the same game                                                          | 🧪                                |
-| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                    | ✅                                |
-| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen          | ✅                                |
-| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back | 🧪                                |
-| 9   | **Options → Show files**                    | You see the folder of the game. Nothing in it can be changed                          | ✅                                |
+|     | Try this                                    | This should happen                                                                                          | So far                            |
+| --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 1   | Look through your games                     | They are all there, each under the right console                                                            | ✅                                |
+| 2   | Answer _Look for covers_                    | Covers, backgrounds and logos appear one after the other, and you are not asked again                       | 🧪 The question is new. Covers ✅ |
+| 3   | Select a game and wait a moment             | You hear its music, if it has any, and your console's own sounds when you move                              | ✅ Music. 🧪 The sounds           |
+| 4   | Press **✕** on a game                       | The game's picture, then the game. One that ShadowMountPlus mounts shows the home screen for a moment first | ✅                                |
+| 5   | Close that game and open the app again      | It is still on the same game                                                                                | 🧪                                |
+| 6   | Press **△**, then _View_, and try each one  | Holding Left or Right stays smooth                                                                          | ✅                                |
+| 7   | Press **□**, then go back and press **R2**  | The page of the game with its trophies, then its picture on the whole screen                                | ✅                                |
+| 8   | **Options → Console**, and pick another one | The game gets that console's box and moves to its tab. _Undo my changes_ puts it back                       | 🧪                                |
+| 9   | **Options → Show files**                    | You see the folder of the game. Nothing in it can be changed                                                | ✅                                |
 
 **Only when all of that works,** try it [as your home screen](#use-it-as-your-home-screen):
 
-|     | Try this                                                                                                           | This should happen                                          | So far                    |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------- |
-| 10  | Switch on _Use as home screen_ in Settings, start a game and close it                                              | The app is back about two seconds after the game has gone   | ✅ Quicker than before 🧪 |
-| 11  | Hold the PS button in the app, then wait                                                                           | The app is back about three seconds later, as you left it   | ✅                        |
-| 12  | Leave the switch on, restart the console, jailbreak it, open the app, and a little later hold the PS button        | The app is back, and the switch in Settings is still on     | 🧪                        |
-| 13  | Have it [open after every jailbreak](#open-it-after-every-jailbreak), then restart the console and jailbreak it    | The app opens by itself some seconds after the last payload | 🧪                        |
-| 14  | _Start games from this app_ → **Quick (test)**, then start a game that is **installed**, not mounted from an image | Less of the home screen, or none, before the game opens     | 🧪                        |
+|     | Try this                                                                                                    | This should happen                                        | So far |
+| --- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------ |
+| 10  | Switch on _Use as home screen_ in Settings, start a game and close it                                       | The app is back a few seconds after the game has gone     | ✅     |
+| 11  | Hold the PS button in the app, then wait                                                                    | The app is back about three seconds later, as you left it | ✅     |
+| 12  | Leave the switch on, restart the console, jailbreak it, open the app, and a little later hold the PS button | The app is back, and the switch in Settings is still on   | 🧪     |
 
 **Leave rest mode out for now:** close the app before you use it.
 
@@ -130,28 +131,12 @@ contain addresses in your home network.
 ## Use it as your home screen
 
 Optional, and off until you switch it on. The console's own home screen stays as it is: this app only opens in front of it.
-1. **Turn on _Use as home screen_** in Settings. The app then comes back when you close a game, and when you hold the PS button
-   in it. The switch stays as you left it: after a restart of the console it is on again a few seconds after you open the app.
-2. **To have the app open by itself after every jailbreak too,**
-   [add one small file to your autoload list](#open-it-after-every-jailbreak).
 
-### Open it after every jailbreak
+**Turn on _Use as home screen_** in Settings. The app then comes back when you close a game, and when you hold the PS button
+in it. The switch stays as you left it.
 
-Download [`home.elf`](native/shelf/launcher/home.elf) and make it the **last** entry of your autoload list, after kstuff and
-ShadowMountPlus.
-
-**In Payload Manager,** on the console or in a browser on your PC (port 8084 of your console):
-1. Import `home.elf`.
-2. On the Autoload tab, add it as the last entry, and save. Leave everything else in the list as it is.
-3. In its settings, switch on **Go Home After Autoload**. It closes the page of Payload Manager at the end, and this app waits
-   for that. If you have switched off _auto browser open_, there is no such page and you can skip this.
-4. If you like, shorten the countdown before the list starts. **Do not press the PS button during it:** that can stop the
-   whole list, with kstuff and ShadowMountPlus.
-
-**With an `autoload.txt`:** copy `home.elf` to the `ps5_autoloader` folder and put `home.elf` on the last line.
-
-After that, restart the console and jailbreak it as always. The console's own home screen still comes first: nothing can
-open before the jailbreak has run. After an update of this app, import the new `home.elf` too.
+**After a restart of the console,** start your jailbreak as always and open Kura Launcher once. A few seconds later it is
+your home screen again.
 
 **Good to know**
 - **To stay on the console's own home screen,** close this app, or hold the PS button again within six seconds after it has
@@ -159,11 +144,14 @@ open before the jailbreak has run. After an update of this app, import the new `
 - **A paused game is never closed.** While a game or another app is open, nothing happens. That includes the app you used for the
   jailbreak: close it first.
 - **After an update,** open the app once: it replaces the older helper that still runs.
-- **You still see the console's home screen for a moment** when a game starts or closes. Sony's software shows it while it
-  closes one app and opens the next, and this app does not patch that.
+- **You still see the console's home screen for a moment** when a game closes, and when a game starts that ShadowMountPlus
+  mounts. Sony's software shows it while it closes one app and opens the next, and this app does not patch that. Games that
+  are installed open straight from the app.
 - **To turn it off,** use the same switch. It stays off after a restart too.
 
-More about [how it works and what can still go wrong](docs/guide.md#how-use-as-home-screen-works).
+More about [how it works and what can still go wrong](docs/guide.md#how-use-as-home-screen-works). The guide also says how
+the app could [open by itself after the jailbreak](docs/guide.md#opening-by-itself-after-the-jailbreak), which nobody has
+tried on a console yet.
 
 ## Something is wrong
 
@@ -174,7 +162,7 @@ More about [how it works and what can still go wrong](docs/guide.md#how-use-as-h
 | "3D cases and sounds are turned off"     | The app closed too early last time, or you held L2. Switch them on again in Settings.                                                   |
 | "Your installed games could not be read" | Start ShadowMountPlus 1.7 or newer. The app goes on asking for some minutes, and shows the games from last time until it has an answer. |
 | No button does anything                  | Wait a few seconds: the app keeps looking for the controller.                                                                           |
-| A game does not start                    | Give it half a minute. In Settings, set _Start games from this app_ to _On_. Then check your payload loader and ShadowMountPlus.        |
+| A game does not start                    | Give it half a minute. Check that _Start games from this app_ is on in Settings, then your payload loader and ShadowMountPlus.          |
 | "Something else is open"                 | Another game or app is open or starting. Close it and try again: this app never closes it for you.                                      |
 | "did not stay open"                      | The game closed itself right after it started. With _Use as home screen_ on, this app comes back by itself.                             |
 | No covers                                | Switch on _Look for artwork online_ in Settings. A game that is not found can get one through Options → Cover.                          |
@@ -182,7 +170,7 @@ More about [how it works and what can still go wrong](docs/guide.md#how-use-as-h
 | No sounds                                | Start websrv, then open the app again. Not every game has music.                                                                        |
 | No play time or trophies                 | Start websrv. Trophies are shown for PS5 games only.                                                                                    |
 | “Use as home screen” is not on yet       | The message says why. If no payload loader runs, start it and open the app again, or use the switch in Settings.                        |
-| It does not open by itself               | Close every other app, the browser too, and check the switch in Settings. Nothing else open? Restart the console.                       |
+| It does not come back after a game       | Close every other app, the browser too, and check the switch in Settings. Nothing else open? Restart the console.                       |
 | It does not return after the PS button   | Hold it until the home screen shows. After two failed tries it stops: switch it off and on in Settings. `home.log` says why.            |
 
 ## What it can do
@@ -223,7 +211,8 @@ No homebrew is free of risk, but this app is built to stay out of the way:
 Nothing keeps running, unless you switched on _Use as home screen_: switch that off first.
 
 **Remove it:**
-1. If you used _Use as home screen_: switch it off, take `home.elf` out of your autoload list, and delete `/data/ps5-theme`.
+1. If you used _Use as home screen_: switch it off and delete `/data/ps5-theme`. If you ever put `home.elf` in an autoload
+   list, take it out.
 2. Close the app.
 3. Delete the folder `/data/homebrew/PPSA91671` by FTP.
 4. Delete its tile on the console. That also deletes what the app saved: settings, your changes, play times, artwork and your

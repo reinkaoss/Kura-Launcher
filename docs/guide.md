@@ -76,16 +76,13 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   app comes back as you left it. A short press only opens the Control Centre and does not count.
 - **After a restart of the console** that program is gone, like everything else the jailbreak had started. The switch stays as
   you left it: if it was on, the app starts the program again a few seconds after you open it, or sooner when you start a
-  game or open Settings before that. With `home.elf` in your autoload list the list starts it, and the app opens by itself
-  too.
+  game or open Settings before that.
 - **If it cannot be started again,** the app says why, and tries once more the next time you open it. If you then press the
   switch and it still cannot be turned on, it is left off, and the app stops trying by itself.
 - **While _Start games from this app_ is _Off_,** the app does not start that program again by itself. It tells you that
   the switch is not on yet, and you can turn it on by hand.
 - **After a game** it comes back two seconds after the console has closed that, and ten when anything looks like a game that
   is just starting. A busy console is asked again each second, but only once while a game may be starting.
-- **After the jailbreak** it waits five seconds in which nothing else opens, and until a page of the browser is closed: an
-  app that is opened then stays behind that page. When that takes more than ten seconds, it says so on the screen.
 - **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the
   console's home screen just before this app comes back can still collide with it: this app may be in front of it until the
   game has started.
@@ -100,6 +97,36 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   `home.old.log`.
   Both stay on your console.
 - If it still opens while the switch shows off, switch it on and off again once, or take `home.elf` out of your autoload list.
+
+## Opening by itself after the jailbreak
+
+> [!WARNING]
+> **Nobody has tried this on a console yet.** It adds a program to the list that your jailbreak starts, and that is the
+> moment at which a console is most easily upset. Everything else works without it: you open the app once after the
+> jailbreak.
+
+The small program of _Use as home screen_ can also be started by your autoload list instead of by the app. It then opens
+the app by itself when the list is done.
+
+Download [`home.elf`](../native/shelf/launcher/home.elf) and make it the **last** entry of your autoload list, after kstuff
+and ShadowMountPlus.
+
+**In Payload Manager,** on the console or in a browser on your PC (port 8084 of your console):
+1. Import `home.elf`.
+2. On the Autoload tab, add it as the last entry, and save. Leave everything else in the list as it is.
+3. When the list is done, close the page of Payload Manager: this app waits for that. Its setting _Go Home After Autoload_
+   closes that page for you, but has not been tried with this app.
+4. If you like, shorten the countdown before the list starts. **Do not press the PS button during it:** that can stop the
+   whole list, with kstuff and ShadowMountPlus.
+
+**With an `autoload.txt`:** copy `home.elf` to the `ps5_autoloader` folder and put `home.elf` on the last line.
+
+After that, restart the console and jailbreak it as always.
+- The console's own home screen still comes first: nothing can open before the jailbreak has run.
+- The program waits five seconds in which nothing else opens, and until a page of the browser is closed: an app that is
+  opened then stays behind that page. When that takes more than ten seconds, it says so on the screen.
+- After an update of this app, import the new `home.elf` too.
+- To undo it, take `home.elf` out of the list.
 
 ## What guards against a crash
 

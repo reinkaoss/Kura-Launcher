@@ -132,7 +132,7 @@ describe('Settings', () => {
       expect(update, 'looking at it changes nothing').not.toHaveBeenCalled()
       await press()
       expect(home.set.mock.calls).toEqual([[{ mode: 'stay', ownTitleId: 'X' }]])
-      expect(toast.mock.lastCall?.[0].description).toContain('home.elf')
+      expect(toast.mock.lastCall?.[0].description).toContain('open it once')
       expect(switched()).toBe(true)
       expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }]])
       await press()
