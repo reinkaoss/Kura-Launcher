@@ -48,7 +48,6 @@ console, and what was left open at 0.0.1 (31/12/2026). Written for whoever picks
 ## Seen on a console
 
 One PS5, firmware 13.60, ShadowMountPlus 1.7 beta 12, helper version 4.
-
 - **Starting a game:** an installed PS4 or PS5 game opens about 3 s after ✕, straight from the app; the console answers the
   request with `0x80940010` and the game comes anyway. A game that ShadowMountPlus mounts from an image has to wait until
   the app has closed, so the home screen shows for about a second.
@@ -87,7 +86,6 @@ One PS5, firmware 13.60, ShadowMountPlus 1.7 beta 12, helper version 4.
 ## Known and left for a later version
 
 Found by reviews, each confirmed by a second reader. None of them is in the normal use of the app.
-
 - A press on _Use as home screen_ before the settings have been read (the first seconds of a slow start) can leave the switch
   unsaved, so it is not on again after a restart. Fix: read what is saved at the top of `flip()` in `src/lib/home.ts`.
 - A save of "off" that fails writes twice.
