@@ -115,10 +115,11 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   starts the game, brings it to the front and ends. It does not touch the jailbreak. If you use the app as your home screen,
   it writes down what the console answered in `/data/ps5-theme/launch.log`, otherwise nothing. Set _Start games from this
   app_ to _Off_ in Settings and it is never sent.
-- **Quick (test)** in the same setting has the console change from this app to the game directly. That is only done with
-  games that are installed on the console or on an external drive. With games that ShadowMountPlus mounts from an image,
+- **Straight to the game:** for a game that is installed on the console or on an external drive, the helper asks while this
+  app is still open, and the console changes from this app to the game by itself, with little or nothing of the home screen
+  in between. With games that ShadowMountPlus mounts,
   [the same has frozen consoles](https://github.com/drakmor/ShadowMountPlus/issues/184), so those still wait until this app
-  has closed. If the game has not come after some seconds, it is started the usual way.
+  has closed and show the home screen for a second. If a game has not come after some seconds, it is started that way too.
 - **To come back:** only if you switch on _Use as home screen_. After an update, the app replaces the one that still runs
   with its own newer one, a few seconds after it opens. After a restart of the console it sends it again in the same way,
   as long as the switch was left on and _Start games from this app_ is not _Off_. It keeps running, also while you play.

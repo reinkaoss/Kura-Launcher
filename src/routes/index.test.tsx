@@ -14,7 +14,6 @@ const installed = Array.from({ length: 14 }, (_, i) => ({
 const nothing = async () => null
 let cases3d = false
 let launching = true
-let quickStart = false
 /** How “Use as home screen” was left. */
 let homeMode: 'off' | 'stay' | undefined
 /** What was said about looking for covers. */
@@ -26,7 +25,7 @@ const writeSettings = vi.fn(async (_: { data: { place?: object; homeMode?: strin
 const beginStart = vi.fn(async () => ({ crashed: false }))
 const server = {
   readShelf: async () => ({
-    settings: { ...defaultSettings, cases3d, launching, quickStart, homeMode, ...art },
+    settings: { ...defaultSettings, cases3d, launching, homeMode, ...art },
     edits: {},
     installed: known,
     found: {},
@@ -150,7 +149,6 @@ beforeEach(() => {
   writeSettings.mockClear()
   cases3d = false
   launching = true
-  quickStart = false
   art = { artTold: true, onlineArt: false }
   known = answer = installed
 })
@@ -519,13 +517,12 @@ it('shows the picture of a game while that starts, and the shelf again when it d
   await send('shelf', 'press')
   await wait(50)
   expect(at('starting').text).toBe('Game 10Starting…')
-  expect(launch.mock.lastCall).toEqual([
-    { titleId: expect.any(String), ownTitleId: 'X', quick: false },
+  expect(launch.mock.lastCall, 'the console changes to the game by itself').toEqual([
+    { titleId: expect.any(String), ownTitleId: 'X', quick: true },
   ])
   fail(new Error('no'))
   await wait(50)
   expect(view.find('starting')).toBeNull()
-  quickStart = true
   await open('Showcase')
   launch.mockResolvedValueOnce({ exit: true })
   await send('shelf', 'press')

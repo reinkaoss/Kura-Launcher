@@ -408,8 +408,9 @@ function ShelfPage() {
       const { exit } = await native.custom.launcher.launch({
         titleId: g.id,
         ownTitleId: titleId,
-        // An app may stay open beside this one, which then waits for its own end in vain.
-        quick: settings.quickStart && !isTile(g.system),
+        // The console changes from this app to a game by itself. An app may stay open beside this
+        // one, which then waits for its own end in vain.
+        quick: !isTile(g.system),
       })
       if (exit) {
         // The game starts once this app is gone. Until then nothing else may be started.

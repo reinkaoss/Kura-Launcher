@@ -82,14 +82,13 @@ describe('Settings', () => {
   })
 
   it.each([
-    [{}, 'On', { launching: true, quickStart: true }],
-    [{ quickStart: true }, 'Quick (test)', { launching: false, quickStart: false }],
-    [{ launching: false }, 'Off', { launching: true, quickStart: false }],
-    [{ launching: false, quickStart: true }, 'Off', { launching: true, quickStart: false }],
-  ])('says how games start, and goes on to the next: %s', async (saved, name, next) => {
+    [{}, 'switched on', { launching: false }],
+    [{ launching: false }, 'switched off', { launching: true }],
+  ])('starting games is one switch: %s', async (saved, shown, next) => {
     settings = { ...defaultSettings, ...saved }
     const { row, fireEvent } = await open('ps5')
-    expect(row('launching').text.endsWith(name)).toBe(true)
+    expect(row('launching').text.endsWith(shown)).toBe(true)
+    expect(row('launching').text, 'no way of starting to choose').not.toMatch(/Quick|test/)
     await act(async () => fireEvent(row('launching'), 'press'))
     expect(update.mock.calls).toEqual([[next]])
   })
