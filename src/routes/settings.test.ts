@@ -141,7 +141,7 @@ describe('Settings', () => {
       expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }]])
       await press()
       expect(home.set.mock.lastCall).toEqual([{ mode: 'off', ownTitleId: 'X' }])
-      expect(toast).toHaveBeenLastCalledWith('This app no longer opens by itself.')
+      expect(toast).toHaveBeenLastCalledWith('This app no longer comes back by itself.')
       expect(switched()).toBe(false)
       expect(update.mock.calls).toEqual([[{ homeMode: 'stay' }], [{ homeMode: 'off' }]])
     })
@@ -380,7 +380,7 @@ describe('Settings', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       home.set.mockRejectedValueOnce(Object.assign(new Error('not saved'), { code: 'EKEEP' }))
       await press()
-      expect(toast.mock.lastCall?.[0].title).toBe('It is off until you restart the console')
+      expect(toast.mock.lastCall?.[0].title).toBe('It is off now')
     })
 
     it('can be switched off when the program is there but does not answer', async () => {

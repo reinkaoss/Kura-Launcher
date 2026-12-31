@@ -476,6 +476,21 @@ it('says that a game is not installed only when it is not', async () => {
   expect(view.find('play')).toBeNull()
 })
 
+it('sends nothing for a press while games are not started from this app', async () => {
+  launching = false
+  await open('Showcase')
+  await send('shelf', 'press')
+  await wait(50)
+  expect(launch).not.toHaveBeenCalled()
+  expect(set).not.toHaveBeenCalled()
+  expect(renew).not.toHaveBeenCalled()
+  expect(writeSettings).not.toHaveBeenCalled()
+  expect(view.find('starting')).toBeNull()
+  expect(toast.mock.calls.map(([said]) => [said.title, said.description])).toEqual([
+    ['Game 10 was not started', 'Turn on “Start games from this app” in Settings.'],
+  ])
+})
+
 it.each(['options', 'triangle'])('says what the game is beside a panel (%s)', async (button) => {
   await open('Bookshelf')
   await send('dock-home', 'focus')

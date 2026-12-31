@@ -41,9 +41,9 @@ On newer firmware the app may open, but games have to be started from the consol
 
 ## 2. Install it
 
-You do not have to build anything, and there is no payload to send.
-1. Open the [latest release](https://github.com/reinkaoss/Kura-Launcher/releases/latest) and download the `.zip` under
-   _Assets_.
+You do not have to build anything, and there is no payload for you to send.
+1. Open the [latest release](https://github.com/reinkaoss/Kura-Launcher/releases/latest) and download the file whose
+   name starts with `Kura-Launcher` under _Assets_, not _Source code_.
 2. Unzip it. You now have a folder called `PPSA91671`.
 3. Connect an FTP program, such as FileZilla, to the IP address of your console, port 2121.
 4. Copy the **whole folder** into `/data/homebrew/`, so that you get `/data/homebrew/PPSA91671`. If the copy is interrupted,
@@ -70,7 +70,7 @@ list of payloads that it starts.
 
 Go from top to bottom, one thing at a time. That way you know what caused a problem.
 
-✅ works on my PS5 (firmware 13.60) · ⚠️ not always · 🧪 not tried on a console yet: **your result helps most here**
+✅ works on my PS5 (firmware 13.60) · 🧪 not tried on a console yet: **your result helps most here**
 
 |     | Try this                                    | This should happen                                                                                          | So far                            |
 | --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
@@ -99,6 +99,7 @@ Go from top to bottom, one thing at a time. That way you know what caused a prob
 It helps to hear what works too. [Open an issue](https://github.com/reinkaoss/Kura-Launcher/issues/new) and copy this into it:
 
 ```text
+Kura Launcher (the release you downloaded, for example 0.0.1):
 Firmware:
 Jailbreak:
 Running (ShadowMountPlus, websrv, payload loader, with versions if you know them):
@@ -137,7 +138,8 @@ in it.
 
 **After a restart of the console,** start your jailbreak as always and open Kura Launcher once. It switches this on again by
 itself: about ten seconds after your games have appeared, or at once when you open Settings or start a game. Until then
-the switch reads off. A safe start (L2 held while the app opens) leaves it off: use the switch then.
+the switch reads off. A safe start (L2 held while the app opens) leaves it off, and so does _Start games from this app_
+switched off: the app tells you, and you use the switch.
 
 **Good to know**
 - **To stay on the console's own home screen,** close this app, or hold the PS button again within six seconds after it has
@@ -145,6 +147,9 @@ the switch reads off. A safe start (L2 held while the app opens) leaves it off: 
 - **A paused game is never closed.** While a game or another app is open, nothing happens. That includes the app you used for the
   jailbreak: close it first.
 - **After an update,** open the app once: it replaces the older helper that still runs.
+- **Before you start a game from the console's own home screen,** close this app if that game is mounted from an image
+  (`.exfat`, `.ffpkg`). Changing from one mounted app to another
+  [has frozen consoles](https://github.com/drakmor/ShadowMountPlus/issues/184).
 - **You still see the console's home screen for a moment** when a game closes, and when a game starts that ShadowMountPlus
   mounts. Sony's software shows it while it closes one app and opens the next, and this app does not patch that. Games that
   are installed open straight from the app.

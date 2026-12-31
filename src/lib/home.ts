@@ -21,7 +21,7 @@ const WHY: Record<string, { title?: string; description: string }> = {
   ENOLOADER: { description: 'No payload loader (port 9021) is running.' },
   ESAVE: { description: 'Your choice could not be saved, so nothing has changed.' },
   EKEEP: {
-    title: 'It is off until you restart the console',
+    title: 'It is off now',
     description:
       'That could not be saved on the console. If home.elf is in an autoload list, take it out to keep it off.',
   },
@@ -253,7 +253,7 @@ export function useHome() {
     try {
       const is = (await native.custom.home.set({ mode: wanted, ownTitleId: titleId })).mode
       setMode(is)
-      toast(is === 'off' ? 'This app no longer opens by itself.' : ON)
+      toast(is === 'off' ? 'This app no longer comes back by itself.' : ON)
       keep(is)
     } catch (e) {
       console.error('home:', e)

@@ -80,10 +80,11 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
   off. Not in a safe start (L2 held while the app opens): the app sends nothing by itself then, and the switch is the way.
 - **If it cannot be started again,** the app says why, and tries once more the next time you open it. If you then press the
   switch and it still cannot be turned on, it is left off, and the app stops trying by itself.
-- **While _Start games from this app_ is _Off_,** the app does not start that program again by itself. It tells you that
+- **While _Start games from this app_ is switched off,** the app does not start that program again by itself. It tells you that
   the switch is not on yet, and you can turn it on by hand.
-- **After a game** it comes back two seconds after the console has closed that, and ten when anything looks like a game that
-  is just starting. A busy console is asked again each second, but only once while a game may be starting.
+- **After a game** it asks for this app once nothing has changed for two seconds, so the app is back a few seconds after
+  the game has gone. It waits ten when anything looks like a game that is just starting. A busy console is asked again each
+  second, but only once while a game may be starting.
 - **Starting another game right after one?** It waits when it sees another one coming. A game that you start from the
   console's home screen just before this app comes back can still collide with it: this app may be in front of it until the
   game has started.
@@ -108,6 +109,10 @@ How to switch it on is in the [README](../README.md#use-it-as-your-home-screen).
 
 The small program of _Use as home screen_ can also be started by your autoload list instead of by the app. It then opens
 the app by itself when the list is done.
+
+Switch on _Use as home screen_ in Settings first, and leave it on: the program does what that switch was left at. If you
+switched it off, it ends at once. If you never used the switch, it opens the app but does not bring it back after the PS
+button.
 
 Download [`home.elf`](../native/shelf/launcher/home.elf) and make it the **last** entry of your autoload list, after kstuff
 and ShadowMountPlus.
@@ -140,10 +145,12 @@ After that, restart the console and jailbreak it as always.
 
 ## The two small payloads
 
-- **To start a game:** when you press ✕, a small helper is sent to your payload loader. It waits until this app has closed,
-  starts the game, brings it to the front and ends. It does not touch the jailbreak. If you use the app as your home screen,
-  it writes down what the console answered in `/data/ps5-theme/launch.log`, otherwise nothing. Set _Start games from this
-  app_ to _Off_ in Settings and it is never sent.
+- **To start a game:** when you press ✕, a small helper is sent to your payload loader. It starts the game, brings it to
+  the front and ends. For a game that ShadowMountPlus mounts it first waits until this app has closed. It does not touch the
+  jailbreak. While the folder `/data/ps5-theme` exists, which _Use as home screen_ makes and which stays after you switch
+  that off, it writes down what the console answered in `launch.log` there, otherwise nothing. In that log, `mounted` only
+  says that it found no package of the console's own for the game. Switch off _Start games from this app_ in Settings and
+  the helper is never sent.
 - **Straight to the game:** for a game that is installed on the console or on an external drive, the helper asks while this
   app is still open, and the console changes from this app to the game by itself, with little or nothing of the home screen
   in between. With games that ShadowMountPlus mounts,

@@ -55,18 +55,18 @@ must be running. The desktop preview also needs [Rust](https://rustup.rs).
 git clone https://github.com/reinkaoss/Kura-Launcher.git
 cd Kura-Launcher
 pnpm install
-pnpm deploy 192.168.1.50   # the IP address of your console, with the app closed
+pnpm deploy <ip>   # the IP address of your console, with the app closed
 ```
 
 The last line builds the app and copies it to the console. To check your setup first, run
-`pnpm exec prosperokit doctor --ps5 192.168.1.50`. To take the app off again: `pnpm exec prosperokit undeploy 192.168.1.50`.
+`pnpm exec prosperokit doctor --ps5 <ip>`. To take the app off again: `pnpm exec prosperokit undeploy <ip>`.
 
 ## The desktop preview
 
 - **Keys:** arrows to move, Enter = ✕, Esc = ○, Space = □, Tab = △, Q / E = L1 / R1, Z / C = L2 / R2, F1 = Options,
   F2 = touchpad. A controller connected to your computer works too.
 - **Sounds:** it is silent, unless you give it the address of a console on your own network on which websrv is running:
-  `SHELF_CONSOLE=192.168.1.50 pnpm preview`. The music of games plays on the console only.
+  `SHELF_CONSOLE=<ip> pnpm preview`. The music of games plays on the console only.
 - **Games you own but have not installed:** list them in `games.json`, by console, before you build. Settings can then show or
   hide them. Give a game an `"about"` to write its description yourself. The list is empty at first; `samples.json` shows how
   it is written.

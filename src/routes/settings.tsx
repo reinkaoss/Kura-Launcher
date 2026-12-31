@@ -52,6 +52,12 @@ const TOGGLES: ToggleRow[] = [
     description: 'On the 3D shelf, the light bar takes the colour of the selected game.',
   },
   {
+    key: 'launching',
+    title: 'Start games from this app',
+    description:
+      'This app closes and the game opens, with the help of your payload loader or websrv.',
+  },
+  {
     key: 'showCollection',
     title: 'Show games that are not installed',
     description: 'Also shows the games you own that are not on this console.',
@@ -60,12 +66,6 @@ const TOGGLES: ToggleRow[] = [
     key: 'showHidden',
     title: 'Show hidden games',
     description: 'To put one back for good, press Options on it.',
-  },
-  {
-    key: 'launching',
-    title: 'Start games from this app',
-    description:
-      'The console goes straight from this app to the game, with the help of your payload loader or websrv. Off: this app only shows your games.',
   },
 ]
 
